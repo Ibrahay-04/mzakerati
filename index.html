@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#050505">
 <meta name="description" content="مذاكرتي — سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -696,6 +696,81 @@
   }
   .sFoot b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums}
 
+  /* ---------- v9: precision pass ---------- */
+  .hdrEnd{display:inline-flex;align-items:center;gap:8px;min-width:0;flex:none}
+  .hdrEnd .today{font-size:11.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  header .brand{flex:0 1 auto}
+
+  /* 30 bars in one card: tighter gaps and padding keep every capsule inside */
+  .bars.span30{gap:2px}
+  .bars.span30 .col{padding:1.5px}
+  .bars.span30 .col i{min-height:4px}
+
+  /* the odd subject card reads as one balanced row, no empty half */
+  .subj.wide{grid-column:1 / -1;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px}
+  .subj.wide .top{flex:1 1 auto;min-width:0}
+  .subj.wide .tm{margin-inline-start:10px;flex:none;white-space:nowrap}
+  .subj.wide::before{top:14px;bottom:14px}
+
+  /* live dial: room for a long clock, the subject pill and the target line */
+  .dial.liveDial .in{padding:18px 22px 26px}
+  .live .dial .clock{font-size:34px;margin-top:5px}
+  #liveArc{transition:stroke .6s var(--ease),stroke-dashoffset .6s cubic-bezier(.22,1,.36,1)}
+  .live.done #liveArc{stroke:#3DDC97}
+  .live.done .ringBtn{box-shadow:0 8px 20px -8px rgba(61,220,151,.9),0 0 0 4px var(--card)}
+
+  /* daily goals: the subject's own colour on the track, green once it is done */
+  .goal .gl .pc{
+    margin-inline-start:8px;flex:none;font-size:10.5px;font-weight:700;color:#C9BC9B;
+    background:rgba(229,185,76,.12);border-radius:999px;padding:2px 7px;
+    font-variant-numeric:tabular-nums;
+  }
+  .goal.full .gl .pc{color:#6ee89a;background:rgba(61,220,151,.14)}
+
+  /* streak card: a gold level pill once the chain passes a week */
+  .lvlPill{
+    display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;
+    color:var(--gold-bright);background:rgba(229,185,76,.14);border:1px solid var(--accent-line);
+    border-radius:999px;padding:3px 9px;font-variant-numeric:tabular-nums;white-space:nowrap;
+  }
+
+  /* sessions: subject filter strip, running total, CSV button */
+  .sesFilters{
+    display:flex;gap:7px;overflow-x:auto;padding:2px 0 4px;margin-top:14px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  }
+  .sesFilters::-webkit-scrollbar{display:none}
+  .sesFilters button{
+    flex:none;height:32px;border-radius:999px;padding:0 13px;cursor:pointer;white-space:nowrap;
+    background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--muted);
+    font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;
+  }
+  .sesFilters button b{font-weight:700;opacity:.75}
+  .sesFilters button.on{
+    background:var(--gold-grad);border-color:transparent;color:var(--accent-ink);font-weight:750;
+    box-shadow:0 8px 18px -12px rgba(229,185,76,.95);
+  }
+  .sesFilters button.on b{opacity:.9}
+  .sesTot{
+    margin-top:10px;font-size:12px;color:#EBD9A6;background:rgba(229,185,76,.1);
+    border:1px solid rgba(229,185,76,.18);border-radius:16px;padding:9px 13px;
+    font-variant-numeric:tabular-nums;line-height:1.5;
+  }
+  .sesTools{margin-top:16px}
+
+  /* live duration readout under the من / لـ inputs */
+  .sesPrev{
+    margin-top:10px;font-size:12px;color:#EBD9A6;font-variant-numeric:tabular-nums;line-height:1.5;
+    background:rgba(229,185,76,.1);border:1px solid rgba(229,185,76,.18);border-radius:16px;
+    padding:9px 13px;min-height:36px;display:flex;align-items:center;
+  }
+  .sesPrev:empty{display:none}
+
+  /* chime toggle in the target sheet */
+  #sndToggle{margin-top:9px;width:100%;justify-content:center}
+  #sndToggle .sndDot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--green);box-shadow:0 0 8px rgba(61,220,151,.8)}
+  #sndToggle.muted .sndDot{background:var(--muted-2);box-shadow:none}
+
   /* ---------- micro-interactions (v7) ---------- */
   @keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
   .body,.hero,.subjects{animation:viewIn .22s var(--ease) both}
@@ -776,6 +851,7 @@
     <div><label for="sesFrom">من</label><input id="sesFrom" type="time"></div>
     <div><label for="sesTo">لـ</label><input id="sesTo" type="time"></div>
   </div>
+  <div class="sesPrev" id="sesPreview" aria-live="polite"></div>
   <div class="field"><label for="sesNote">ملاحظة (اختياري)</label><input id="sesNote" type="text" maxlength="40" autocomplete="off" placeholder="مثلاً: مراجعة الفصل 3"></div>
   <div class="err" id="sesErr"></div>
   <button class="bigBtn pri" type="button" id="sesSave">حفظ</button>
@@ -798,11 +874,15 @@
   <div class="top"><h2 id="tgtTitle">هدف الجلسة</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <p style="font-size:12.5px;color:#9A9282;line-height:1.75;margin:0">اختار مدة الهدف، والتطبيق ينبهك لما توصلها. الوقت بيكمل عادي بعد الهدف لو كمّلت.</p>
   <div class="picks" id="tgtPicks">
+    <button class="pick" type="button" data-t="15">15 دقيقة</button>
     <button class="pick" type="button" data-t="25">25 دقيقة</button>
+    <button class="pick" type="button" data-t="45">45 دقيقة</button>
     <button class="pick" type="button" data-t="50">50 دقيقة</button>
+    <button class="pick" type="button" data-t="60">60 دقيقة</button>
     <button class="pick" type="button" data-t="90">90 دقيقة</button>
-    <button class="pick" type="button" data-t="0">من غير هدف</button>
+    <button class="pick wide" type="button" data-t="0">من غير هدف</button>
   </div>
+  <button class="pick wide" type="button" id="sndToggle" aria-pressed="true"><span class="sndDot"></span><span class="nm" id="sndLabel">صوت التنبيه: شغّال</span></button>
   <div class="field"><label for="tgtCustom">مدة مخصصة بالدقايق</label><input id="tgtCustom" type="number" inputmode="numeric" min="1" max="600" step="5" autocomplete="off" placeholder="مثلاً 40"></div>
   <button class="bigBtn pri" type="button" id="tgtSave">حفظ</button>
 </div>
@@ -886,7 +966,9 @@
     playBig: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<path d="M8.4 5.2 18.8 12 8.4 18.8V5.2Z" fill="currentColor"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-      '<path d="M5.4 12.4 10 17l8.6-9.6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      '<path d="M5.4 12.4 10 17l8.6-9.6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    stopSq: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<rect x="5.6" y="5.6" width="12.8" height="12.8" rx="3.4" fill="currentColor"/></svg>'
   };
 
   /* ---------- dates ---------- */
@@ -1402,7 +1484,25 @@
 
   var audioCtx = null;
   // A soft three-note chime from the Web Audio API: no file to download, works offline.
+  // Muting is a stored preference, so the target chime and the preview obey it.
+  function isMuted(){
+    try{ return localStorage.getItem('study.mute') === '1'; }catch(e){ return false; }
+  }
+  function setMuted(v){
+    try{ localStorage.setItem('study.mute', v ? '1' : '0'); }catch(e){}
+    paintSnd();
+  }
+  function paintSnd(){
+    var b = document.getElementById('sndToggle');
+    if(!b) return;
+    var m = isMuted();
+    b.classList.toggle('muted', m);
+    b.setAttribute('aria-pressed', m ? 'false' : 'true');
+    var l = document.getElementById('sndLabel');
+    if(l) l.textContent = m ? 'صوت التنبيه: مكتوم' : 'صوت التنبيه: شغّال';
+  }
   function chime(){
+    if(isMuted()) return;
     try{
       var AC = window.AudioContext || window.webkitAudioContext;
       if(!AC) return;
@@ -1527,15 +1627,19 @@
     var totalMs = todayStudy.ms + todayBrk.ms;
     var brkPct = totalMs > 0 ? Math.round((todayBrk.ms / totalMs) * 100) : 0;
 
-    // Header pill: streak and the share of today's goal already studied.
+    // Header pill: streak and the share of today's goal already studied. The
+    // date keeps its own slot beside the pill, so it never disappears from the
+    // bar once a streak or a daily goal is running.
     var goalPct = dg ? Math.min(100, Math.round((todayStudy.ms / (dg * 60000)) * 100)) : null;
     var pill = '';
     if(stk.current > 0) pill += '<span class="fl">' + ICO.flame + dayCount(stk.current) + '</span>';
     if(goalPct !== null) pill += (pill ? '<span class="sep">·</span>' : '') + '<span id="hPct" dir="ltr">' + goalPct + '%</span>';
-    if(!pill) pill = '<span class="today">' + fmtDayLong(now) + '</span>';
 
     var html = '<div class="wrap">' +
-      '<header><span class="brand">مذاكرتي</span><span class="streak" id="hPill">' + pill + '</span></header>' +
+      '<header><span class="brand">مذاكرتي</span>' +
+        '<span class="hdrEnd"><span class="today">' + fmtDayLong(now) + '</span>' +
+        (pill ? '<span class="streak" id="hPill">' + pill + '</span>' : '') +
+        '</span></header>' +
       '<div class="weekStrip">' + weekStrip(state, now) + '</div>' +
       (storageOK ? '' : '<div class="warnBox">المتصفح ده مش بيحفظ البيانات. افتح التطبيق من Chrome أو Safari عشان الجلسات تفضل محفوظة.</div>');
 
@@ -1584,7 +1688,7 @@
           '<div class="noteWrap"><input class="noteIn" id="liveNote" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
           '<button class="noteX' + (String(act.note || '').trim() ? ' on' : '') + '" id="btnClearNote" type="button" aria-label="مسح الملاحظة">&times;</button></div>') +
         '<div class="acts">' +
-          '<button class="stop" type="button" id="btnStop">إيقاف</button>' +
+          '<button class="stop withIco" type="button" id="btnStop"><span class="btnIco">' + ICO.stopSq + '</span><span>إيقاف وحفظ</span></button>' +
         '</div>' +
         '<button class="cancel" type="button" id="btnDiscard">' + (isBrk ? 'إلغاء الاستراحة' : 'إلغاء الجلسة') + '</button>' +
       '</div>';
@@ -1666,19 +1770,23 @@
           (dg ? 'هدف اليوم الكلي · تعديل' : 'حدّد هدف يومي كلي') + '</button></div>';
       if(dg){
         var dpct = Math.min(100, Math.round((todayStudy.ms / (dg * 60000)) * 100));
-        html += '<div class="goal">' +
+        html += '<div class="goal' + (dpct >= 100 ? ' full' : '') + '">' +
           '<div class="gl"><span class="dot" style="background:var(--accent)"></span><span class="nm">إجمالي المذاكرة</span>' +
-          '<span class="vl" id="dayGoalVl">' + fmtDur(todayStudy.ms) + ' / ' + fmtDur(dg * 60000) + '</span></div>' +
+          '<span class="vl" id="dayGoalVl">' + fmtDur(todayStudy.ms) + ' / ' + fmtDur(dg * 60000) + '</span>' +
+          '<span class="pc" id="dayGoalPc">' + dpct + '%</span></div>' +
           '<div class="track' + (dpct >= 100 ? ' full' : '') + '"><i id="dayGoalBar" style="width:' + dpct + '%"></i></div>' +
         '</div>';
       }
       for(var g = 0; g < goals.length; g++){
         var sub = goals[g], done = todayStudy.bySubj[sub.id] || 0;
         var pct = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
-        html += '<div class="goal" data-goal-sid="' + esc(sub.id) + '" role="button" tabindex="0">' +
+        // Each goal track carries its own subject colour, so a glance down the
+        // card tells you which subject each bar belongs to.
+        html += '<div class="goal' + (pct >= 100 ? ' full' : '') + '" data-goal-sid="' + esc(sub.id) + '" role="button" tabindex="0">' +
           '<div class="gl"><span class="dot" style="background:' + sub.color + '"></span><span class="nm">' + esc(sub.name) + '</span>' +
-          '<span class="vl" id="gvl_' + esc(sub.id) + '">' + fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000) + '</span></div>' +
-          '<div class="track' + (pct >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + pct + '%"></i></div>' +
+          '<span class="vl" id="gvl_' + esc(sub.id) + '">' + fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000) + '</span>' +
+          '<span class="pc" id="gpc_' + esc(sub.id) + '">' + pct + '%</span></div>' +
+          '<div class="track' + (pct >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + pct + '%;background:' + (pct >= 100 ? 'var(--green)' : sub.color) + '"></i></div>' +
         '</div>';
       }
       html += '</div>';
@@ -1772,16 +1880,58 @@
         showToast(fmtDayLong(parseDay(k)) + (v > 0 ? ' — ذاكرت ' + fmtDur(v) : ' — مفيش مذاكرة مسجلة'));
       });
     }
+    syncTitle();
+    syncWakeLock();
     startTick();
+  }
+
+  // The tab title carries the running timer, so a background tab still shows
+  // how long the session has been going.
+  function syncTitle(now){
+    now = now || Date.now();
+    var a = state && state.active;
+    if(a){
+      document.title = fmtClock(now - a.s) + ' · ' +
+        (a.type === 'break' ? 'استراحة' : subjectName(state, a.sid)) + ' — مذاكرتي';
+    }else{
+      document.title = 'مذاكرتي';
+    }
+  }
+
+  // Keep the screen awake while a session runs, and only then. Every call is
+  // safe: unsupported browsers and refused requests simply do nothing.
+  var wakeSentinel = null;
+  function syncWakeLock(){
+    try{
+      var want = !!(state && state.active) && !document.hidden;
+      if(want){
+        if(!wakeSentinel && navigator.wakeLock && navigator.wakeLock.request){
+          navigator.wakeLock.request('screen').then(function(sent){
+            wakeSentinel = sent;
+            try{ sent.addEventListener('release', function(){ if(wakeSentinel === sent) wakeSentinel = null; }); }catch(e){}
+            // The session may have ended while the request was in flight.
+            if(!(state && state.active)) releaseWakeLock();
+          }).catch(function(){});
+        }
+      }else{
+        releaseWakeLock();
+      }
+    }catch(e){}
+  }
+  function releaseWakeLock(){
+    if(!wakeSentinel) return;
+    try{ wakeSentinel.release(); }catch(e){}
+    wakeSentinel = null;
   }
 
   function startTick(){
     clearInterval(tickTimer);
     tickTimer = setInterval(function(){
-      if(!state || !state.active){ clearInterval(tickTimer); return; }
-      var el = document.getElementById('liveClock');
-      if(!el){ clearInterval(tickTimer); return; }
+      if(!state || !state.active){ syncTitle(); clearInterval(tickTimer); return; }
       var now = Date.now(), act = state.active;
+      syncTitle(now);
+      var el = document.getElementById('liveClock');
+      if(!el) return;   // another screen is open: the title still ticks
       el.textContent = fmtClock(now - act.s);
 
       // Everything on the home screen that a running timer changes is updated
@@ -1811,10 +1961,15 @@
         if(sub && sub.goal){
           var gp = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
           setTxt('gvl_' + act.sid, fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000));
+          setTxt('gpc_' + act.sid, gp + '%');
           var gb = document.getElementById('gbar_' + act.sid);
           if(gb){
             gb.style.width = gp + '%';
+            gb.style.background = gp >= 100 ? 'var(--green)' : subjectColor(state, act.sid);
             if(gb.parentElement) gb.parentElement.classList.toggle('full', gp >= 100);
+            if(gb.parentElement && gb.parentElement.parentElement){
+              gb.parentElement.parentElement.classList.toggle('full', gp >= 100);
+            }
           }
         }
         setTxt('subjTm_' + act.sid, 'شغالة دلوقتي · ' + fmtDur(done));
@@ -1824,10 +1979,14 @@
       if(dg){
         var dp = Math.min(100, Math.round((sAcc.ms / (dg * 60000)) * 100));
         setTxt('dayGoalVl', fmtDur(sAcc.ms) + ' / ' + fmtDur(dg * 60000));
+        setTxt('dayGoalPc', dp + '%');
         var db = document.getElementById('dayGoalBar');
         if(db){
           db.style.width = dp + '%';
           if(db.parentElement) db.parentElement.classList.toggle('full', dp >= 100);
+          if(db.parentElement && db.parentElement.parentElement){
+            db.parentElement.parentElement.classList.toggle('full', dp >= 100);
+          }
         }
       }
 
@@ -1851,7 +2010,11 @@
     var bar = document.getElementById('tgtBar');
     if(bar) bar.style.width = Math.min(100, Math.round((el / tms) * 100)) + '%';
     var arc = document.getElementById('liveArc');
-    if(arc) arc.setAttribute('stroke-dashoffset', ((2 * Math.PI * 106) * (1 - Math.min(1, el / tms))).toFixed(2));
+    if(arc){
+      arc.setAttribute('stroke-dashoffset', ((2 * Math.PI * 106) * (1 - Math.min(1, el / tms))).toFixed(2));
+      // Hitting the target turns the whole ring emerald, not just the bar.
+      arc.style.stroke = done ? '#3DDC97' : '';
+    }
     setTxt('tgtLabel', done ? 'خلص الهدف — +' + fmtClock(el - tms) + ' زيادة' : 'باقي ' + fmtClock(tms - el));
     var box = document.getElementById('tgtBox');
     if(box) box.classList.toggle('done', done);
@@ -1953,12 +2116,17 @@
           '<span>نسبة الراحة ' + cur.breakPct + '%</span></div>' +
       '</div>';
 
-    /* streak: a 7-segment capsule meter */
-    var lit = Math.min(7, stk.current), pills = '';
+    /* streak: a 7-segment capsule meter that keeps moving past a week */
+    var cycle = stk.current > 7 ? ((stk.current - 1) % 7) + 1 : stk.current;
+    var lit = Math.max(0, Math.min(7, cycle)), pills = '';
     for(var si = 0; si < 7; si++){ pills += '<i class="' + (si < lit ? 'on' : '') + '"></i>'; }
-    html += '<div class="card"><div class="cardTitle">سلسلة الأيام</div>' +
+    var lvlPill = stk.current > 7
+      ? '<span class="lvlPill">المستوى ' + (Math.floor((stk.current - 1) / 7) + 1) + ' · ' + dayCount(stk.current) + '</span>'
+      : '';
+    html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+      '<span>سلسلة الأيام</span>' + lvlPill + '</div>' +
       '<div class="smeter">' +
-        '<div class="sTop"><span>0%</span><span>100%</span></div>' +
+        '<div class="sTop"><span>بداية السلسلة</span><span>7 أيام متواصلة</span></div>' +
         '<div class="sBars">' + pills + '</div>' +
         '<div class="sFoot"><span>streak حالي <b>' + dayCount(stk.current) + '</b></span>' +
           '<span>أطول streak <b>' + dayCount(stk.best) + '</b></span></div>' +
@@ -2047,7 +2215,7 @@
       '<div class="chartWrap">' +
         '<div class="yTop">' + fmtDur(maxV) + '</div>' +
         '<div class="grid"><i></i><i></i><i></i></div>' +
-        '<div class="bars">' + barsHtml + '</div>' +
+        '<div class="bars' + (chartSpan === 30 ? ' span30' : '') + '">' + barsHtml + '</div>' +
         '<div class="avgLine" style="bottom:' + avgPct + '%"><span>المتوسط</span></div>' +
       '</div>' +
       '<div class="axis"><span>' + fmtDayShort(start) + '</span><span>النهاردة</span></div>' +
@@ -2205,6 +2373,7 @@
   }
 
   /* ---------- sessions screen ---------- */
+  var sesFilter = null;   // null = every subject
   function openSessions(){ screen = 'sessions'; renderSessions(); }
 
   function renderSessions(){
@@ -2222,6 +2391,45 @@
     }
     items.sort(function(x, y){ return y.s - x.s; });
 
+    // Subject pills: only the subjects that actually carry records, so the
+    // strip never offers a filter that opens an empty list.
+    var bySub = {}, allStudy = 0, allCount = 0;
+    for(var fi = 0; fi < items.length; fi++){
+      if(items[fi].kind !== 'study') continue;
+      var fk = items[fi].sid || '__none';
+      if(!bySub[fk]) bySub[fk] = { n: 0, ms: 0 };
+      bySub[fk].n++; bySub[fk].ms += (items[fi].e - items[fi].s);
+      allStudy += (items[fi].e - items[fi].s);
+      allCount++;
+    }
+    var fltTotal = 0, fltCount = 0;
+    if(sesFilter){
+      var kept = [];
+      for(var ki = 0; ki < items.length; ki++){
+        var it0 = items[ki];
+        var same = it0.kind === 'study' ? ((it0.sid || '__none') === sesFilter) : (it0.sid === sesFilter);
+        if(same){
+          kept.push(it0);
+          if(it0.kind === 'study'){ fltTotal += (it0.e - it0.s); fltCount++; }
+        }
+      }
+      items = kept;
+    }
+    var pillHtml = '<button type="button" data-flt="" class="' + (sesFilter ? '' : 'on') + '">الكل <b>' + allCount + '</b></button>';
+    var withRec = state.subjects.filter(function(x){ return bySub[x.id]; });
+    for(var oi = 0; oi < withRec.length; oi++){
+      var so = withRec[oi];
+      pillHtml += '<button type="button" data-flt="' + esc(so.id) + '" class="' + (sesFilter === so.id ? 'on' : '') + '">' +
+        '<span style="display:inline-block;width:8px;height:8px;border-radius:3px;background:' + so.color + ';margin-inline-end:6px;vertical-align:middle"></span>' +
+        esc(so.name) + ' <b>' + bySub[so.id].n + '</b></button>';
+    }
+    if(bySub['__none']){
+      pillHtml += '<button type="button" data-flt="__none" class="' + (sesFilter === '__none' ? 'on' : '') + '">مادة قديمة <b>' + bySub['__none'].n + '</b></button>';
+    }
+    var totHtml = sesFilter
+      ? 'المادة المختارة: <b>' + fmtDur(fltTotal) + '</b> · ' + sesCount(fltCount)
+      : 'إجمالي المذاكرة: <b>' + fmtDur(allStudy) + '</b> · ' + sesCount(allCount);
+
     var groups = [], curKey = null, cur = null;
     for(var q = 0; q < items.length; q++){
       var k = dayKey(items[q].s);
@@ -2237,10 +2445,14 @@
       '<div class="twoBtns">' +
         '<button class="bigBtn pri" type="button" id="addSes">+ سجّل جلسة فاتت</button>' +
         '<button class="bigBtn" type="button" id="addBrk">+ سجّل استراحة فاتت</button>' +
-      '</div>';
+      '</div>' +
+      '<div class="sesFilters">' + pillHtml + '</div>' +
+      '<div class="sesTot">' + totHtml + '</div>';
 
     if(!groups.length){
-      html += '<div class="empty">مفيش جلسات لسه. اضغط على مادة في الرئيسية عشان تبدأ، أو سجّل جلسة فاتت من الزرار اللي فوق.</div>';
+      html += '<div class="empty">' + (sesFilter
+        ? 'مفيش جلسات متسجلة للمادة دي.'
+        : 'مفيش جلسات لسه. اضغط على مادة في الرئيسية عشان تبدأ، أو سجّل جلسة فاتت من الزرار اللي فوق.') + '</div>';
     }else{
       for(var g = 0; g < groups.length; g++){
         var grp = groups[g];
@@ -2259,6 +2471,7 @@
           '</div>';
         }
       }
+      html += '<div class="sesTools"><button class="bigBtn withIco" type="button" id="sesCsv"><span class="btnIco">' + ICO.copy + '</span><span>تصدير CSV</span></button></div>';
       html += '<div class="subT" style="margin-top:18px">دوس على أي سجل عشان تعدّله أو تمسحه.</div>';
     }
     html += '</div></div>';
@@ -2267,6 +2480,16 @@
     document.getElementById('sesBack').addEventListener('click', render);
     document.getElementById('addSes').addEventListener('click', function(){ openIntervalSheet(null, 'study'); });
     document.getElementById('addBrk').addEventListener('click', function(){ openIntervalSheet(null, 'break'); });
+    var fltBtns = app.querySelectorAll('[data-flt]');
+    for(var fb = 0; fb < fltBtns.length; fb++){
+      fltBtns[fb].addEventListener('click', function(e){
+        sesFilter = e.currentTarget.getAttribute('data-flt') || null;
+        haptic(10);
+        renderSessions();
+      });
+    }
+    var csvBtn = document.getElementById('sesCsv');
+    if(csvBtn) csvBtn.addEventListener('click', doExportCsv);
     var rows = app.querySelectorAll('[data-open]');
     for(var w = 0; w < rows.length; w++){
       rows[w].addEventListener('click', function(e){
@@ -2349,7 +2572,29 @@
     noteEl.parentElement.classList.toggle('hidden', sesMode === 'break');
     document.getElementById('sesDel').classList.toggle('hidden', !rec);
     document.getElementById('sesDel').textContent = sesMode === 'break' ? 'مسح الاستراحة' : 'مسح الجلسة';
+    paintSesPreview();
     openSheet(sheetSes);
+  }
+
+  // The calculated duration is shown before saving, so an interval that runs
+  // past midnight is visible as such instead of being a surprise afterwards.
+  function paintSesPreview(){
+    var el = document.getElementById('sesPreview');
+    if(!el) return;
+    var dv = document.getElementById('sesDate').value;
+    var fv = document.getElementById('sesFrom').value;
+    var tv = document.getElementById('sesTo').value;
+    if(!dv || !fv || !tv){ el.textContent = ''; return; }
+    var dk = validDayKey(dv);
+    var fm = /^(\d{1,2}):(\d{2})/.exec(fv), tm = /^(\d{1,2}):(\d{2})/.exec(tv);
+    if(!dk || !fm || !tm){ el.textContent = ''; return; }
+    var base = parseDay(dk);
+    var st = base + (+fm[1]) * HOUR + (+fm[2]) * 60000;
+    var en = base + (+tm[1]) * HOUR + (+tm[2]) * 60000;
+    var crossed = false;
+    if(en <= st){ en += DAY; crossed = true; }
+    if(en - st < 60000){ el.textContent = 'المدة المحسوبة: أقل من دقيقة'; return; }
+    el.textContent = 'المدة المحسوبة: ' + fmtDur(en - st) + (crossed ? ' (تعدّي منتصف الليل)' : '');
   }
 
   function readInterval(){
@@ -2524,6 +2769,7 @@
     tgtPick = state.active.target || 0;
     document.getElementById('tgtCustom').value = state.active.target ? String(state.active.target) : '';
     paintTargetPicks();
+    paintSnd();
     openSheet(sheetTarget);
   }
   function setTarget(mins){
@@ -2799,6 +3045,45 @@
   }
 
   /* ---------- backup ---------- */
+  // CSV for Excel and Google Sheets: UTF-8 BOM so Arabic never turns to mojibake,
+  // CRLF line ends, and quotes doubled inside a field.
+  function csvCell(v){
+    var t = String(v == null ? '' : v);
+    if(/[",\r\n]/.test(t)) t = '"' + t.replace(/"/g, '""') + '"';
+    return t;
+  }
+  function doExportCsv(){
+    state = load();
+    if(!state) return;
+    var rows = [];
+    for(var i = 0; i < state.sessions.length; i++){
+      var r1 = state.sessions[i];
+      rows.push({ s: r1.s, e: r1.e, kind: 'مذاكرة', name: r1.sid ? subjectName(state, r1.sid) : 'مادة قديمة', note: r1.note || '' });
+    }
+    for(var j = 0; j < state.breaks.length; j++){
+      var r2 = state.breaks[j];
+      rows.push({ s: r2.s, e: r2.e, kind: 'استراحة', name: r2.sid ? subjectName(state, r2.sid) : 'استراحة عامة', note: '' });
+    }
+    rows.sort(function(x, y){ return x.s - y.s; });
+    var out = ['التاريخ,النوع,المادة,من,إلى,المدة بالدقائق,ملاحظة'];
+    for(var r = 0; r < rows.length; r++){
+      var o = rows[r];
+      out.push([
+        dayKey(o.s), o.kind, o.name, fmtTime(o.s), fmtTime(o.e),
+        Math.round((o.e - o.s) / 60000), o.note
+      ].map(csvCell).join(','));
+    }
+    var blob = new Blob(['\uFEFF' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'mzakerati-sessions-' + dayKey(Date.now()) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
+    showToast('اتصدّر ملف CSV بـ ' + sesCount(rows.length));
+  }
+
   function doExport(){
     state = load();
     if(!state) return;
@@ -2937,6 +3222,14 @@
   document.getElementById('goalMin').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('goalSave').click(); }
   });
+  (function(){
+    var f = ['sesDate', 'sesFrom', 'sesTo'];
+    for(var i = 0; i < f.length; i++){
+      var el = document.getElementById(f[i]);
+      el.addEventListener('input', paintSesPreview);
+      el.addEventListener('change', paintSesPreview);
+    }
+  })();
   document.getElementById('sesNote').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('sesSave').click(); }
   });
@@ -2960,6 +3253,12 @@
   document.getElementById('tgtCustom').addEventListener('input', function(){
     tgtPick = 0;
     paintTargetPicks();
+  });
+  document.getElementById('sndToggle').addEventListener('click', function(){
+    var m = !isMuted();
+    setMuted(m);
+    haptic(10);
+    if(!m) chime();   // preview only when switching the sound back on
   });
   document.getElementById('goalSave').addEventListener('click', saveGoal);
   document.getElementById('goalClear').addEventListener('click', function(){
@@ -3008,7 +3307,7 @@
     if(sheetOpen()) return;
     refreshScreen();
   }
-  document.addEventListener('visibilitychange', function(){ if(!document.hidden) refreshIfStale(); });
+  document.addEventListener('visibilitychange', function(){ syncWakeLock(); if(!document.hidden) refreshIfStale(); });
   window.addEventListener('focus', refreshIfStale);
   window.addEventListener('pageshow', refreshIfStale);
   var lastSeenDay = dayKey(Date.now());
@@ -3038,6 +3337,8 @@
       dayGoal: dayGoal, backupDue: backupDue, dirtyCount: dirtyCount, bumpDirty: bumpDirty,
       sesCount: sesCount, dayCount: dayCount, heroParts: heroParts, chime: chime,
       setStatsKind: function(k){ statsKind = k; }, setChartSpan: function(v){ chartSpan = v; },
+      doExportCsv: doExportCsv, setSesFilter: function(v){ sesFilter = v || null; },
+      isMuted: isMuted, setMuted: setMuted, paintSesPreview: paintSesPreview,
       setScreen: function(v){ screen = v; }, getScreen: function(){ return screen; },
       getState: function(){ return load(); }, setState: function(v){ save(v); },
       subjectName: subjectName, uid: uid
