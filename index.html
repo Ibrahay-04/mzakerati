@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#050505">
+<!-- v11: no third-party script, no tracker, nothing outbound but the two font hosts. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="description" content="مذاكرتي — سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1009,7 +1011,6 @@
 (function(){
   'use strict';
 
-  var KEY = 'study.v1';
   var DAY = 86400000;
   var HOUR = 3600000;
   var MAX_SES = 16 * HOUR;      // longer than this in one go is a typo, not a study session
@@ -1222,12 +1223,231 @@
     for(var i = 0; i < els.length && i < 10; i++) els[i].style.setProperty('--stagger', String(i));
   }
 
-  /* ---------- storage ---------- */
-  var mem = null;   // fallback when localStorage is blocked
+  /* ==========================================================================
+     v11 · LAYER 1 — StorageEngine
+     IndexedDB ("mzakerati_db") is the long-term store: no 5 MB ceiling and no
+     main-thread JSON.stringify stall on every tap. A compact localStorage
+     mirror ("study.boot.v2") paints the first frame before IndexedDB answers,
+     and the legacy "study.v1" key stays readable so an old backup, an older
+     build open in another tab, or a browser with IndexedDB blocked never
+     loses a record. Everything below is storage only: no DOM, no state shape
+     change. The stored object is still { v, subjects, sessions, breaks,
+     active }, byte-compatible with v10.
+     ========================================================================== */
+  var KEY = 'study.v1';
+  var MIRROR_KEY = 'study.boot.v2';
+  var MIGRATED_KEY = 'study.migrated.v2';
+  var DB_NAME = 'mzakerati_db';
+  var DB_VERSION = 1;
+  var PERSIST_MS = 140;         // one write per burst of taps, never per tap
+  var SNAP_KEEP = 6;            // rolling pre-mutation snapshots
+
+  var mem = null;               // last state handed to save()
+  var db = null;                // IDBDatabase once open, null when blocked
+  var dbPromise = null;
+  var store = null;             // the live state object (single source of truth)
+  var rev = 0;                  // bumped on every real mutation, never on a tick
+  var hydrated = false;         // IndexedDB (or its fallback) has answered
+  var mutatedBeforeHydrate = false;
   var storageOK = (function(){
     try{ localStorage.setItem('study.probe', '1'); localStorage.removeItem('study.probe'); return true; }
     catch(e){ return false; }
   })();
+
+  function idbOpen(){
+    if(dbPromise) return dbPromise;
+    dbPromise = new Promise(function(res){
+      var IDB = window.indexedDB;
+      if(!IDB){ res(null); return; }
+      var settled = false;
+      function done(v){ if(!settled){ settled = true; res(v); } }
+      var req;
+      try{ req = IDB.open(DB_NAME, DB_VERSION); }catch(e){ done(null); return; }
+      req.onupgradeneeded = function(){
+        var d = req.result;
+        try{
+          if(!d.objectStoreNames.contains('state')) d.createObjectStore('state');
+          if(!d.objectStoreNames.contains('snapshots')) d.createObjectStore('snapshots', { keyPath: 'id', autoIncrement: true });
+        }catch(e){}
+      };
+      req.onsuccess = function(){ db = req.result; done(db); };
+      req.onerror = function(){ done(null); };
+      req.onblocked = function(){ done(null); };
+      // A wedged database must never hold the app hostage.
+      setTimeout(function(){ done(db || null); }, 2500);
+    });
+    return dbPromise;
+  }
+
+  function dbGet(storeName, key){
+    return idbOpen().then(function(d){
+      if(!d) return null;
+      return new Promise(function(res){
+        try{
+          var r = d.transaction(storeName, 'readonly').objectStore(storeName).get(key);
+          r.onsuccess = function(){ res(r.result === undefined ? null : r.result); };
+          r.onerror = function(){ res(null); };
+        }catch(e){ res(null); }
+      });
+    });
+  }
+  function dbPut(storeName, value, key){
+    return idbOpen().then(function(d){
+      if(!d) return false;
+      return new Promise(function(res){
+        try{
+          var tx = d.transaction(storeName, 'readwrite');
+          var os = tx.objectStore(storeName);
+          if(key === undefined) os.put(value); else os.put(value, key);
+          tx.oncomplete = function(){ res(true); };
+          tx.onerror = function(){ res(false); };
+          tx.onabort = function(){ res(false); };
+        }catch(e){ res(false); }
+      });
+    });
+  }
+  function dbDelete(storeName, key){
+    return idbOpen().then(function(d){
+      if(!d) return false;
+      return new Promise(function(res){
+        try{
+          var tx = d.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).delete(key);
+          tx.oncomplete = function(){ res(true); };
+          tx.onerror = function(){ res(false); };
+        }catch(e){ res(false); }
+      });
+    });
+  }
+  function dbAll(storeName){
+    return idbOpen().then(function(d){
+      if(!d) return [];
+      return new Promise(function(res){
+        try{
+          var r = d.transaction(storeName, 'readonly').objectStore(storeName).getAll();
+          r.onsuccess = function(){ res(r.result || []); };
+          r.onerror = function(){ res([]); };
+        }catch(e){ res([]); }
+      });
+    });
+  }
+
+  // The mirror is deliberately tiny: the live timer, the subject list (so the
+  // home screen has its cards on frame one), the two settings the header
+  // reads, and the revision the other tabs compare against.
+  function mirrorWrite(st){
+    if(!storageOK || !st) return;
+    try{
+      localStorage.setItem(MIRROR_KEY, JSON.stringify({
+        active: st.active || null, subjects: st.subjects || [], dayGoal: dayGoal(), mute: isMuted(),
+        rev: rev, at: Date.now()
+      }));
+    }catch(e){}
+  }
+  function mirrorRead(){
+    if(!storageOK) return null;
+    try{
+      var raw = localStorage.getItem(MIRROR_KEY);
+      if(!raw) return null;
+      var m = JSON.parse(raw);
+      if(!m || typeof m !== 'object') return null;
+      var partial = { v: 1, subjects: m.subjects || [], sessions: [], breaks: [], active: m.active || null };
+      // the mirror has no history yet: totals stay 0 until IndexedDB answers
+      return normalize(partial);
+    }catch(e){ return null; }
+  }
+
+  function legacyParse(){
+    if(!storageOK) return null;
+    try{
+      var raw = localStorage.getItem(KEY);
+      if(raw === null) return null;
+      return normalize(JSON.parse(raw));
+    }catch(e){ return null; }
+  }
+
+  function isBlank(st){
+    return !st || (!st.subjects.length && !st.sessions.length && !st.breaks.length && !st.active);
+  }
+
+  // One-time, idempotent, non-destructive: study.v1 is read, normalised and
+  // written into IndexedDB, and the legacy key is left exactly as it was.
+  function hydrateState(){
+    return idbOpen().then(function(d){
+      if(!d) return { source: 'local', state: legacyParse() };
+      return dbGet('state', 'main').then(function(saved){
+        var legacy = legacyParse();
+        if(saved && typeof saved === 'object'){
+          var norm = normalize(saved);
+          if(norm && isBlank(norm) && legacy && !isBlank(legacy)){
+            dbPut('state', legacy, 'main');
+            return { source: 'recover', state: legacy };
+          }
+          return { source: 'idb', state: norm };
+        }
+        if(legacy){
+          try{ localStorage.setItem(MIGRATED_KEY, String(Date.now())); }catch(e){}
+          dbPut('state', legacy, 'main');
+          return { source: 'migrate', state: legacy };
+        }
+        return { source: 'empty', state: null };
+      });
+    }).catch(function(){ return { source: 'local', state: legacyParse() }; });
+  }
+
+  // Debounced atomic write. IndexedDB when it is there; the legacy key when it
+  // is not, which is exactly what v10 did, so the fallback loses nothing.
+  var pendingTimer = null, pendingState = null;
+  function persistNow(st){
+    if(!st) return null;
+    if(db) return dbPut('state', st, 'main');
+    if(!storageOK) return null;
+    try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){}
+    return null;
+  }
+  // The debounce is reset on every tap, so a burst of edits is one write. The
+  // broadcast goes out only once that write has landed, which is what keeps a
+  // second tab from pulling the copy it is about to replace.
+  function persist(st){
+    pendingState = st || store;
+    if(!pendingState) return;
+    if(pendingTimer) clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(function(){
+      pendingTimer = null;
+      var s = pendingState; pendingState = null;
+      var p = persistNow(s);
+      if(p && p.then) p.then(storeEmit, storeEmit); else storeEmit();
+    }, PERSIST_MS);
+  }
+  function flushPersist(){
+    if(pendingTimer){ clearTimeout(pendingTimer); pendingTimer = null; }
+    if(pendingState){
+      var s = pendingState; pendingState = null;
+      var p = persistNow(s);
+      if(p && p.then) p.then(storeEmit, storeEmit); else storeEmit();
+    }
+  }
+  if(window.addEventListener){
+    window.addEventListener('pagehide', flushPersist);
+    document.addEventListener('visibilitychange', function(){ if(document.hidden) flushPersist(); });
+  }
+
+  // Rolling pre-mutation snapshot: the state as it was *before* an import or a
+  // delete, so a corrupted store can always be walked back one step.
+  function snapshot(label){
+    var st = store;
+    if(!st) return Promise.resolve(false);
+    var copy = JSON.parse(JSON.stringify(st));
+    return dbPut('snapshots', { label: label || 'pre', at: Date.now(), state: copy }).then(function(ok){
+      if(!ok) return false;
+      return dbAll('snapshots').then(function(all){
+        if(all.length <= SNAP_KEEP) return true;
+        all.sort(function(a, b){ return a.id - b.id; });
+        var drop = all.slice(0, all.length - SNAP_KEEP);
+        return Promise.all(drop.map(function(r){ return dbDelete('snapshots', r.id); })).then(function(){ return true; });
+      });
+    }).catch(function(){ return false; });
+  }
 
   function cleanColor(c){
     if(typeof c !== 'string') return null;
@@ -1240,12 +1460,15 @@
     return n;
   }
 
+  // The single gate every stored byte passes through: types, finite bounds,
+  // hex colours, chronological sanity. A tampered or truncated file lands on
+  // an empty skeleton rather than on a state that poisons every total.
   function normalize(raw){
     if(!raw || typeof raw !== 'object') return null;
     var now = Date.now();
 
     var subjects = [], seenIds = {};
-    var srcSubj = Array.isArray(raw.subjects) ? raw.subjects : [];
+    var srcSubj = Array.isArray(raw.subjects) ? raw.subjects.slice(0, 200) : [];
     for(var i = 0; i < srcSubj.length; i++){
       var s = srcSubj[i];
       if(!s || typeof s !== 'object') continue;
@@ -1269,7 +1492,8 @@
     function cleanList(arr, allowNullSid){
       var out = [];
       if(!Array.isArray(arr)) return out;
-      for(var j = 0; j < arr.length; j++){
+      var cap = Math.min(arr.length, 60000);   // bound the work a hostile file can ask for
+      for(var j = 0; j < cap; j++){
         var t = arr[j];
         if(!t || typeof t !== 'object') continue;
         var st = typeof t.s === 'number' && isFinite(t.s) ? Math.round(t.s) : null;
@@ -1318,19 +1542,66 @@
   }
 
   function emptyState(){ return { v: 1, subjects: [], sessions: [], breaks: [], active: null }; }
-  // Always hands back a usable state: a first run, a blocked storage and a
-  // corrupt file all land on the same empty skeleton instead of null.
+
+  /* ==========================================================================
+     LAYER 2 — StateStore
+     One synchronous object, one revision counter, one pub/sub for the other
+     tabs. Every read is a plain property access; nothing parses JSON on the
+     render path any more.
+     ========================================================================== */
+  var BC = null, SID = 'x' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  try{ if(window.BroadcastChannel) BC = new BroadcastChannel('mzakerati_sync'); }catch(e){ BC = null; }
+  var remoteTimer = null;
+
+  function storeEmit(){
+    if(!BC) return;
+    try{ BC.postMessage({ rev: rev, updatedAt: Date.now(), senderId: SID }); }catch(e){}
+  }
+  function stateSig(st){
+    return JSON.stringify([st.subjects, st.sessions, st.breaks, st.active]);
+  }
+  function storePull(){
+    if(remoteTimer) return;
+    remoteTimer = setTimeout(function(){
+      remoteTimer = null;
+      if(!hydrated) return;
+      dbGet('state', 'main').then(function(saved){
+        if(!saved) return;
+        var norm = normalize(saved);
+        if(!norm) return;
+        var mine = store || emptyState();
+        if(stateSig(norm) === stateSig(mine)) return;   // already in step
+        var wasOpen = typeof sheetOpen === 'function' && sheetOpen();
+        store = norm; mem = norm;
+        rev++; accCacheClear();
+        if(!wasOpen) refreshScreen();
+      });
+    }, 120);
+  }
+  if(BC){
+    BC.onmessage = function(e){ if(e && e.data && e.data.senderId !== SID) storePull(); };
+  }else if(window.addEventListener){
+    // fallback for browsers without BroadcastChannel: the mirror write in one
+    // tab is a storage event in the other
+    window.addEventListener('storage', function(e){ if(e && e.key === MIRROR_KEY) storePull(); });
+  }
+
+  // Always hands back a usable state, synchronously. Before IndexedDB answers
+  // it is the mirror (subjects + live timer); after, it is the real object.
   function load(){
-    try{
-      var raw = localStorage.getItem(KEY);
-      if(raw === null) return (mem && normalize(mem)) || emptyState();
-      var parsed = JSON.parse(raw);
-      return normalize(parsed) || (mem && normalize(mem)) || emptyState();
-    }catch(e){ return (mem && normalize(mem)) || emptyState(); }
+    if(store) return store;
+    store = mirrorRead() || (mem && normalize(mem)) || emptyState();
+    return store;
   }
   function save(s){
+    if(!s) return;
+    store = s;
     mem = s;
-    try{ localStorage.setItem(KEY, JSON.stringify(s)); }catch(e){}
+    rev++;
+    accCacheClear();
+    if(!hydrated) mutatedBeforeHydrate = true;
+    mirrorWrite(s);
+    persist(s);
   }
 
   /* ---------- the numbers ---------- */
@@ -1346,38 +1617,100 @@
 
   // Every interval is clipped to [from, to) and split at midnight and at the hour,
   // so a session that crosses midnight feeds both days honestly.
-  function accumulate(list, from, to){
+  function newAcc(){
     var r = { ms: 0, count: 0, longest: 0, byDay: {}, byHour: [], bySubj: {}, subjCount: {}, items: [] };
     for(var h = 0; h < 24; h++) r.byHour.push(0);
-    for(var i = 0; i < list.length; i++){
-      var it = list[i];
-      if(it.e <= from || it.s >= to) continue;
-      var a = Math.max(it.s, from), b = Math.min(it.e, to);
-      if(b <= a) continue;
-      var dur = b - a;
-      r.ms += dur;
-      r.count++;
-      if(it.e - it.s > r.longest) r.longest = it.e - it.s;
-      r.items.push({ id: it.id, sid: it.sid, s: it.s, e: it.e, ms: dur, running: !!it.running, note: it.note });
-      var kk = it.sid || '__none';
-      r.bySubj[kk] = (r.bySubj[kk] || 0) + dur;
-      r.subjCount[kk] = (r.subjCount[kk] || 0) + 1;
-      var cur = a;
-      while(cur < b){
-        var segEnd = Math.min(b, midnight(cur) + DAY);
-        var k = dayKey(cur);
-        r.byDay[k] = (r.byDay[k] || 0) + (segEnd - cur);
-        cur = segEnd;
-      }
-      var c2 = a;
-      while(c2 < b){
-        var hEnd = Math.floor(c2 / HOUR) * HOUR + HOUR;
-        var hSeg = Math.min(b, hEnd);
-        r.byHour[new Date(c2).getHours()] += (hSeg - c2);
-        c2 = hSeg;
-      }
+    return r;
+  }
+  function addInterval(r, it, from, to){
+    if(it.e <= from || it.s >= to) return r;
+    var a = Math.max(it.s, from), b = Math.min(it.e, to);
+    if(b <= a) return r;
+    var dur = b - a;
+    r.ms += dur;
+    r.count++;
+    if(it.e - it.s > r.longest) r.longest = it.e - it.s;
+    r.items.push({ id: it.id, sid: it.sid, s: it.s, e: it.e, ms: dur, running: !!it.running, note: it.note });
+    var kk = it.sid || '__none';
+    r.bySubj[kk] = (r.bySubj[kk] || 0) + dur;
+    r.subjCount[kk] = (r.subjCount[kk] || 0) + 1;
+    var cur = a;
+    while(cur < b){
+      var segEnd = Math.min(b, midnight(cur) + DAY);
+      var k = dayKey(cur);
+      r.byDay[k] = (r.byDay[k] || 0) + (segEnd - cur);
+      cur = segEnd;
+    }
+    var c2 = a;
+    while(c2 < b){
+      var hEnd = Math.floor(c2 / HOUR) * HOUR + HOUR;
+      var hSeg = Math.min(b, hEnd);
+      r.byHour[new Date(c2).getHours()] += (hSeg - c2);
+      c2 = hSeg;
     }
     return r;
+  }
+  function accumulate(list, from, to){
+    var r = newAcc();
+    for(var i = 0; i < list.length; i++) addInterval(r, list[i], from, to);
+    return r;
+  }
+
+  // ---- revision-keyed memo: the 1-second tick must not walk the whole history
+  var accCache = Object.create(null), accCacheN = 0, allCache = null;
+  function accCacheClear(){ accCache = Object.create(null); accCacheN = 0; allCache = null; }
+  function cloneMap(m){ var o = {}; for(var k in m) o[k] = m[k]; return o; }
+
+  // One open interval added to an already-computed result. The cached object is
+  // never mutated: byDay/bySubj/byHour/items are copied first, so the memo stays
+  // reusable for the next second of the same session.
+  function accWithLive(base, act, from, to, now){
+    var r = {
+      ms: base.ms, count: base.count, longest: base.longest,
+      byDay: cloneMap(base.byDay), byHour: base.byHour.slice(),
+      bySubj: cloneMap(base.bySubj), subjCount: cloneMap(base.subjCount),
+      items: base.items.slice()
+    };
+    return addInterval(r, { id: '__live', sid: act.sid, s: act.s, e: now, running: true }, from, to);
+  }
+  function accFor(kind, st, from, to, now){
+    now = now || Date.now();
+    var key = rev + '|' + kind + '|' + from + '|' + to;
+    var base = accCache[key];
+    if(!base){
+      base = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to);
+      if(accCacheN > 200) accCacheClear();
+      accCache[key] = base; accCacheN++;
+    }
+    var act = st.active;
+    if(!act || act.s >= now) return base;
+    if(kind === 'study' && act.type !== 'study') return base;
+    if(kind === 'break' && act.type !== 'break') return base;
+    return accWithLive(base, act, from, to, now);
+  }
+  function accStudy(st, from, to, now){ return accFor('study', st, from, to, now); }
+  function accBreak(st, from, to, now){ return accFor('break', st, from, to, now); }
+
+  // The whole-history index, rebuilt only when the revision moves: the day map
+  // and the hour-of-day map for every completed record, computed once.
+  function allIndex(st){
+    if(allCache && allCache.rev === rev) return allCache;
+    allCache = {
+      rev: rev,
+      study: accumulate(st.sessions, 0, Infinity),
+      breaks: accumulate(st.breaks, 0, Infinity)
+    };
+    return allCache;
+  }
+  function accAll(st, kind, now){
+    now = now || Date.now();
+    var idx = allIndex(st);
+    var base = kind === 'study' ? idx.study : idx.breaks;
+    var act = st.active;
+    if(!act || act.s >= now) return base;
+    if(kind === 'study' && act.type !== 'study') return base;
+    if(kind === 'break' && act.type !== 'break') return base;
+    return accWithLive(base, act, 0, now + 1, now);
   }
 
   function rangeOf(kind, st, now){
@@ -1402,8 +1735,8 @@
   }
 
   function periodStats(st, from, to, now){
-    var study = accumulate(studyList(st, now), from, to);
-    var brk = accumulate(breakList(st, now), from, to);
+    var study = accStudy(st, from, to, now);
+    var brk = accBreak(st, from, to, now);
     var days = 0, bestKey = null, bestMs = 0;
     for(var k in study.byDay){
       if(study.byDay[k] <= 0) continue;
@@ -1420,7 +1753,7 @@
   }
 
   function dayTotals(st, now){
-    return accumulate(studyList(st, now), 0, now + DAY).byDay;
+    return accAll(st, 'study', now).byDay;
   }
 
   // The streak runs up to today, or to yesterday when today has no study yet —
@@ -1493,6 +1826,45 @@
     toastTimer = setTimeout(function(){ toastEl.classList.remove('on'); lastAction = null; }, undoable ? 5000 : 2600);
   }
   function hideToast(){ toastEl.classList.remove('on'); lastAction = null; }
+
+  /* ---------- clock guard (v11) ---------- */
+  // Date.now() can move under an open session: a timezone fix, a device that
+  // resynced its clock, a manual change. performance.now() cannot. The two are
+  // anchored together and compared every second, so a wall-clock jump is caught
+  // and the open interval keeps the duration it actually had.
+  var monoAnchor = { wall: Date.now(), perf: (window.performance && performance.now) ? performance.now() : 0 };
+  var monoHas = !!(window.performance && performance.now);
+  function monoRearm(){
+    monoAnchor = { wall: Date.now(), perf: monoHas ? performance.now() : 0 };
+  }
+  function clockDrift(){
+    if(!monoHas) return 0;
+    return Date.now() - (monoAnchor.wall + (performance.now() - monoAnchor.perf));
+  }
+  function guardClock(){
+    var d = clockDrift();
+    if(Math.abs(d) < 60000) return 0;   // under a minute: ordinary drift, not a jump
+    // Slide the open session's start with the jump so its elapsed time is
+    // unchanged, then re-anchor. Nothing on screen moves.
+    if(store && store.active) store.active.s += d;
+    monoRearm();
+    if(store && store.active) save(store);
+    return d;
+  }
+  if(document.addEventListener){
+    // A sleep is not a clock change: re-anchor across every visibility edge so
+    // time spent suspended is never mistaken for a jump.
+    document.addEventListener('visibilitychange', monoRearm);
+  }
+
+  // One paint per frame, however many ticks land in it.
+  var framePending = false;
+  function onFrame(fn){
+    if(framePending) return;
+    framePending = true;
+    var run = function(){ framePending = false; try{ fn(); }catch(e){} };
+    if(window.requestAnimationFrame) requestAnimationFrame(run); else setTimeout(run, 16);
+  }
 
   /* ---------- timer ---------- */
   // The clock is always derived from the stored start timestamp, never from a
@@ -1815,10 +2187,10 @@
     if(!state) state = emptyState();
     var now = Date.now();
     var t0 = midnight(now);
-    var todayStudy = accumulate(studyList(state, now), t0, t0 + DAY);
-    var todayBrk = accumulate(breakList(state, now), t0, t0 + DAY);
+    var todayStudy = accStudy(state, t0, t0 + DAY, now);
+    var todayBrk = accBreak(state, t0, t0 + DAY, now);
     var weekStart = startOfWeek(now);
-    var weekStudy = accumulate(studyList(state, now), weekStart, weekStart + 7 * DAY);
+    var weekStudy = accStudy(state, weekStart, weekStart + 7 * DAY, now);
     var hp = heroParts(todayStudy.ms);
     var act = state.active;
     var actMs = act ? (now - act.s) : 0;
@@ -2163,8 +2535,16 @@
     clearInterval(tickTimer);
     tickTimer = setInterval(function(){
       if(!state || !state.active){ syncTitle(); clearInterval(tickTimer); return; }
+      guardClock();
       var now = Date.now(), act = state.active;
       syncTitle(now);
+      // Every number the ticker touches is written inside one animation frame,
+      // so a slow second costs one paint instead of a synchronous reflow.
+      onFrame(function(){ tickPaint(act, now); });
+    }, 1000);
+  }
+  function tickPaint(act, now){
+      if(!state || state.active !== act) return;
       var el = document.getElementById('liveClock');
       if(!el) return;   // another screen is open: the title still ticks
       el.textContent = fmtClock(now - act.s);
@@ -2173,8 +2553,8 @@
       // in place here: the hero, the goal bars and the week card. No re-render,
       // so the note field keeps its focus and the buttons keep their handlers.
       var t0 = midnight(now);
-      var sAcc = accumulate(studyList(state, now), t0, t0 + DAY);
-      var bAcc = accumulate(breakList(state, now), t0, t0 + DAY);
+      var sAcc = accStudy(state, t0, t0 + DAY, now);
+      var bAcc = accBreak(state, t0, t0 + DAY, now);
       var hp = heroParts(sAcc.ms);
       setTxt('heroNum', hp.num);
       setTxt('heroCur', hp.cur);
@@ -2226,7 +2606,7 @@
       }
 
       var ws = startOfWeek(now);
-      setTxt('weekMs', fmtDur(accumulate(studyList(state, now), ws, ws + 7 * DAY).ms));
+      setTxt('weekMs', fmtDur(accStudy(state, ws, ws + 7 * DAY, now).ms));
 
       tickTarget(act, now);
 
@@ -2234,7 +2614,6 @@
         warnShownFor = act.s;
         render();
       }
-    }, 1000);
   }
 
   // The optional session target: a countdown that keeps counting past zero,
@@ -2502,8 +2881,8 @@
     /* hour map: circadian rhythm infographic. The scope toggle decides whether
        it reads the hours of the selected tab or every hour ever recorded. */
     var hourRange = heatScope === 'period'
-      ? accumulate(studyList(state, now), r.from, r.to)
-      : accumulate(studyList(state, now), 0, now + 1);
+      ? accStudy(state, r.from, r.to, now)
+      : accAll(state, 'study', now);
     var hourMax = 1, peak = -1;
     for(var hh = 0; hh < 24; hh++){ if(hourRange.byHour[hh] > hourMax){ hourMax = hourRange.byHour[hh]; } }
     for(var ph = 0; ph < 24; ph++){ if(peak < 0 || hourRange.byHour[ph] > hourRange.byHour[peak]) peak = ph; }
@@ -3049,6 +3428,7 @@
     for(var i = 0; i < arr.length; i++){ if(arr[i].id === sesEditId){ rec = arr[i]; break; } }
     if(!rec) return;
     if(!confirm(sesMode === 'break' ? 'تمسح الاستراحة دي؟' : 'تمسح الجلسة دي؟')) return;
+    snapshot('delete-interval');
     arr = arr.filter(function(x){ return x.id !== sesEditId; });
     if(sesMode === 'break') state.breaks = arr; else state.sessions = arr;
     save(state);
@@ -3155,6 +3535,16 @@
   }
 
   /* ---------- sheets ---------- */
+  var sheetFocusBack = null;
+  function focusablesIn(el){
+    var sel = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select,textarea,[tabindex]:not([tabindex="-1"])';
+    var list = el.querySelectorAll(sel), out = [];
+    for(var i = 0; i < list.length; i++){
+      var n = list[i];
+      if(n.offsetWidth || n.offsetHeight || n.getClientRects().length) out.push(n);
+    }
+    return out;
+  }
   function openSheet(el){
     var all = document.querySelectorAll('.sheet');
     for(var i = 0; i < all.length; i++){
@@ -3164,6 +3554,9 @@
     el.inert = false;
     el.setAttribute('aria-hidden', 'false');
     el.classList.add('on');
+    // Remember where focus came from so closing puts the user back on the card
+    // they touched, but never move focus on open (that would raise the keyboard).
+    try{ if(document.activeElement && document.activeElement !== document.body) sheetFocusBack = document.activeElement; }catch(e){}
   }
   function closeSheet(){
     scrim.classList.remove('on');
@@ -3173,7 +3566,26 @@
       all[i].setAttribute('aria-hidden', 'true');
       all[i].inert = true;
     }
+    var back = sheetFocusBack;
+    sheetFocusBack = null;
+    if(back && back.focus && document.contains(back)){
+      try{ back.focus({ preventScroll: true }); }catch(e){ try{ back.focus(); }catch(e2){} }
+    }
   }
+  // Tab and Shift+Tab stay inside the open sheet; focus that escaped the sheet
+  // is pulled back to its first control.
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Tab') return;
+    var open = null, all = document.querySelectorAll('.sheet');
+    for(var i = 0; i < all.length; i++){ if(all[i].classList.contains('on')){ open = all[i]; break; } }
+    if(!open) return;
+    var f = focusablesIn(open);
+    if(!f.length){ e.preventDefault(); return; }
+    var first = f[0], last = f[f.length - 1], cur = document.activeElement;
+    if(!open.contains(cur)){ e.preventDefault(); first.focus(); return; }
+    if(e.shiftKey && cur === first){ e.preventDefault(); last.focus(); return; }
+    if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
+  });
   scrim.addEventListener('click', closeSheet);
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape') closeSheet(); });
   var closeBtns = document.querySelectorAll('[data-close]');
@@ -3317,6 +3729,7 @@
       showToast('اتأرشفت — جلساتها لسه في الإحصائيات');
     }else{
       if(!confirm('تمسح المادة دي؟')) return;
+      snapshot('delete-subject');
       state.subjects = state.subjects.filter(function(s){ return s.id !== sub.id; });
       save(state);
       closeSheet();
@@ -3394,10 +3807,56 @@
   /* ---------- backup ---------- */
   // CSV for Excel and Google Sheets: UTF-8 BOM so Arabic never turns to mojibake,
   // CRLF line ends, and quotes doubled inside a field.
+  // A note that starts with = + - @ TAB or CR is a formula to Excel and Sheets,
+  // not text. A leading apostrophe keeps it text and is invisible in the cell.
   function csvCell(v){
     var t = String(v == null ? '' : v);
+    if(/^[=+\-@\t\r]/.test(t)) t = "'" + t;
     if(/[",\r\n]/.test(t)) t = '"' + t.replace(/"/g, '""') + '"';
     return t;
+  }
+
+  /* ---------- v11: signed backups ---------- */
+  // The canonical form the checksum is taken over: same field order, same
+  // normalised values, so export -> import -> export always agrees.
+  function canonicalState(st, dg){
+    function rec(r){
+      var o = { id: r.id, sid: r.sid, s: r.s, e: r.e };
+      if(r.note) o.note = r.note;
+      return o;
+    }
+    return JSON.stringify({
+      subjects: st.subjects.map(function(x){
+        return { id: x.id, name: x.name, color: x.color, goal: x.goal === undefined ? null : x.goal, archived: x.archived === true };
+      }),
+      sessions: st.sessions.map(rec),
+      breaks: st.breaks.map(rec),
+      dayGoal: dg || null
+    });
+  }
+  function sha256Hex(text){
+    if(!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest)) return Promise.resolve(null);
+    var bytes = new TextEncoder().encode(text);
+    return window.crypto.subtle.digest('SHA-256', bytes).then(function(buf){
+      var b = new Uint8Array(buf), out = '';
+      for(var i = 0; i < b.length; i++) out += (b[i] < 16 ? '0' : '') + b[i].toString(16);
+      return out;
+    }).catch(function(){ return null; });
+  }
+  function goalFromBackup(data){
+    return (typeof data.dayGoal === 'number' && isFinite(data.dayGoal) && data.dayGoal > 0 && data.dayGoal <= 1440) ? Math.round(data.dayGoal) : null;
+  }
+  // Older v1 backups carry no checksum: they import exactly as they always did.
+  function verifyImport(data){
+    if(!data || typeof data !== 'object') return Promise.resolve({ ok: false, why: 'bad' });
+    if(typeof data.integrity !== 'string' || !/^sha256-[0-9a-f]{64}$/i.test(data.integrity)) return Promise.resolve({ ok: true, legacy: true });
+    var norm = normalize(data);
+    if(!norm) return Promise.resolve({ ok: false, why: 'bad' });
+    return sha256Hex(canonicalState(norm, goalFromBackup(data))).then(function(hex){
+      if(!hex) return { ok: true, unchecked: true };
+      var want = data.integrity.replace(/^sha256-/, '').toLowerCase();
+      return { ok: want === hex, why: 'tampered' };
+    });
   }
   function doExportCsv(){
     state = load();
@@ -3431,29 +3890,37 @@
     showToast('اتصدّر ملف CSV بـ ' + sesCount(rows.length));
   }
 
+  // Signed with a SHA-256 checksum over the data (not over the file), so a
+  // truncated or edited backup is caught on import instead of quietly landing.
   function doExport(){
     state = load();
-    if(!state) return;
-    var payload = JSON.stringify({
-      app: 'mzakerati', v: 1, exportedAt: new Date().toISOString(),
-      subjects: state.subjects, sessions: state.sessions, breaks: state.breaks, active: state.active,
-      dayGoal: dayGoal() || null
-    }, null, 1);
-    var blob = new Blob([payload], { type: 'application/json' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = 'mzakerati-' + dayKey(Date.now()) + '.json';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
-    try{
-      localStorage.setItem('study.lastExport', String(Date.now()));
-      localStorage.setItem('study.dirtyCount', '0');
-      localStorage.removeItem('study.bannerDismiss');
-    }catch(e){}
-    showToast('اتعمل ملف النسخة الاحتياطية');
-    if(screen === 'home') render();
+    if(!state) return Promise.resolve();
+    var dg = dayGoal() || null;
+    var canon = canonicalState(state, dg);
+    return sha256Hex(canon).then(function(hex){
+      var body = {
+        app: 'mzakerati', v: 1, exportedAt: new Date().toISOString(),
+        subjects: state.subjects, sessions: state.sessions, breaks: state.breaks, active: state.active,
+        dayGoal: dg
+      };
+      if(hex) body.integrity = 'sha256-' + hex;
+      var payload = JSON.stringify(body, null, 1);
+      var blob = new Blob([payload], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'mzakerati-' + dayKey(Date.now()) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
+      try{
+        localStorage.setItem('study.lastExport', String(Date.now()));
+        localStorage.setItem('study.dirtyCount', '0');
+        localStorage.removeItem('study.bannerDismiss');
+      }catch(e){}
+      showToast('اتعمل ملف النسخة الاحتياطية');
+      if(screen === 'home') render();
+    }).catch(function(){});
   }
 
   var fileIn = document.getElementById('fileIn');
@@ -3462,9 +3929,9 @@
     if(!f) return;
     var r = new FileReader();
     r.onload = function(){
-      var s = null;
+      var data = null, s = null;
       try{
-        var data = JSON.parse(String(r.result));
+        data = JSON.parse(String(r.result));
         if(data && typeof data === 'object' && Array.isArray(data.sessions)) s = normalize(data);
       }catch(e){}
       if(!s || (!s.subjects.length && !s.sessions.length && !s.breaks.length)){
@@ -3472,6 +3939,19 @@
         showToast('الملف مش صالح');
         return;
       }
+      // The checksum is checked before anything is touched: a tampered or
+      // truncated file stops here, and an old unsigned backup still imports.
+      verifyImport(data).then(function(v){
+        if(!v.ok){
+          fileIn.value = '';
+          showToast('الملف متغيّر أو ناقص — مش هيتستورد');
+          return;
+        }
+        takeImport(s, data);
+      }).catch(function(){ takeImport(s, data); });
+    };
+    function takeImport(s, data){
+      {
       if(!confirm('الاستيراد هيمسح البيانات الحالية ويحط مكانها بيانات النسخة الاحتياطية. متأكد؟')){
         fileIn.value = '';
         return;
@@ -3485,6 +3965,7 @@
           fmtDur(Math.max(0, Date.now() - s.active.s)) + ').\nموافق: تحدد وقت نهايته.\nإلغاء: يتشال من النسخة.');
         if(!openAsk) s.active = null;
       }
+      snapshot('import');
       save(s);
       // A fresh import is not a backlog: clear the nudge counters so the backup
       // banner doesn't fire right after the user restored a file, and bring the
@@ -3500,7 +3981,8 @@
       refreshScreen();
       showToast('رجعت البيانات');
       if(openAsk) setTimeout(openEndSheet, 80);
-    };
+      }
+    }
     r.readAsText(f);
   });
 
@@ -3682,7 +4164,143 @@
   }, 30000);
 
   /* ---------- go ---------- */
-  render();
+  // Frame one comes from the fast-boot mirror, so the active timer and the
+  // subject cards are on screen before IndexedDB has answered. Hydration lands
+  // in the same tick or the next, and re-renders once with the full history.
+  var booted = false;
+  function boot(){
+    if(booted) return;
+    booted = true;
+    render();
+  }
+  if(window.requestAnimationFrame) requestAnimationFrame(boot); else boot();
+  hydrateState().then(function(res){
+    var first = !booted;
+    if(res && res.state){
+      if(mutatedBeforeHydrate && store){
+        // A tap landed inside the hydration window. The stored history wins,
+        // and the only thing that tap can have changed is the live timer.
+        res.state.active = store.active;
+      }
+      store = res.state;
+      mem = res.state;
+      rev++;
+      accCacheClear();
+    }
+    hydrated = true;
+    mirrorWrite(store || emptyState());
+    if(first) boot();
+    else if(res && res.state) refreshScreen();
+  }).catch(function(){ hydrated = true; });
+
+  /* ==========================================================================
+     v11 · LAYER 5 — Diagnostics (?debug=1 only)
+     Non-destructive checks of the four things a storage rewrite can get wrong:
+     the migration, the memo, the clash math, the signature.
+     ========================================================================== */
+  function dEq(a, b){ return JSON.stringify(a) === JSON.stringify(b); }
+  function runDiagnostics(){
+    var out = [], chain = Promise.resolve();
+    var savedRev = rev;
+    accCacheClear();
+    function add(name, ok, detail){ out.push({ name: name, ok: !!ok, detail: detail || '' }); return ok; }
+
+    // 1. legacy study.v1 -> normalised state -> IndexedDB, nothing dropped
+    var today = midnight(Date.now());
+    var legacy = {
+      v: 1,
+      subjects: [{ id: 'd1', name: 'رياضيات', color: '#E5B94C', goal: 60 }, { id: 'd2', name: 'فيزياء', color: '#7fb3e8' }],
+      sessions: [
+        { id: 'x1', sid: 'd1', s: today - 3 * HOUR, e: today - 2 * HOUR, note: 'مراجعة' },
+        { id: 'x2', sid: 'd2', s: today - 90 * 60000, e: today - 30 * 60000 }
+      ],
+      breaks: [{ id: 'x3', sid: 'd1', s: today - 2 * HOUR, e: today - 90 * 60000 }],
+      active: { type: 'study', sid: 'd2', s: Date.now() - 60000, target: 25, note: 'حل مسائل' }
+    };
+    var norm = normalize(legacy);
+    add('migration-fidelity',
+      norm.subjects.length === 2 && norm.sessions.length === 2 && norm.breaks.length === 1 &&
+      norm.active && norm.active.sid === 'd2' && norm.active.target === 25 && norm.active.note === 'حل مسائل' &&
+      norm.sessions[0].note === 'مراجعة',
+      norm.subjects.length + ' subjects, ' + norm.sessions.length + ' sessions, ' + norm.breaks.length + ' breaks, active ' + (norm.active ? norm.active.type : 'none'));
+
+    chain = chain.then(function(){
+      return dbGet('state', 'main').then(function(saved){
+        if(!saved){ add('idb-roundtrip', true, 'no stored copy yet'); return; }
+        var back = normalize(saved);
+        var live = store || emptyState();
+        add('idb-roundtrip',
+          back.sessions.length === live.sessions.length && back.breaks.length === live.breaks.length && back.subjects.length === live.subjects.length,
+          'stored ' + back.sessions.length + ' sessions vs live ' + live.sessions.length);
+      });
+    });
+
+    // 2. the revision-keyed memo against brute force, midnight + hour crossing
+    var fake = { v: 1, subjects: [{ id: 'd1', name: 'a', color: '#E5B94C', goal: null, archived: false }], sessions: [], breaks: [], active: null };
+    var base = today - DAY;
+    fake.sessions = [
+      { id: 'm1', sid: 'd1', s: base + 23 * HOUR + 30 * 60000, e: base + 25 * HOUR + 15 * 60000 },
+      { id: 'm2', sid: 'd1', s: base + 9 * HOUR + 10 * 60000, e: base + 10 * HOUR + 50 * 60000 }
+    ];
+    var tnow = Date.now();
+    fake.active = { type: 'study', sid: 'd1', s: tnow - 12 * 60000 };
+    var memo = accStudy(fake, base, base + 3 * DAY, tnow);
+    var brute = accumulate(withLive(fake.sessions, fake.active, tnow), base, base + 3 * DAY);
+    add('memo-vs-bruteforce',
+      dEq(memo.byDay, brute.byDay) && dEq(memo.byHour, brute.byHour) && dEq(memo.bySubj, brute.bySubj) && memo.ms === brute.ms,
+      'memo ' + memo.ms + 'ms vs brute ' + brute.ms + 'ms across ' + Object.keys(brute.byDay).length + ' days');
+    var memoAll = accAll(fake, 'study', tnow);
+    add('all-index-vs-bruteforce', memoAll.byDay[dayKey(base)] === brute.byDay[dayKey(base)], 'day bucket ' + (memoAll.byDay[dayKey(base)] || 0) + 'ms');
+
+    // 3. clash detection across study, breaks and the live timer
+    var cs = {
+      v: 1,
+      subjects: [{ id: 'd1', name: 'رياضيات', color: '#E5B94C', goal: null, archived: false }],
+      sessions: [{ id: 'c1', sid: 'd1', s: base + 10 * HOUR, e: base + 11 * HOUR }],
+      breaks: [{ id: 'c2', sid: null, s: base + 12 * HOUR, e: base + 12 * HOUR + 15 * 60000 }],
+      active: null
+    };
+    var overlap = findClash(cs, base + 10 * HOUR + 30 * 60000, base + 11 * HOUR + 30 * 60000, 'study', null);
+    var adjacent = findClash(cs, base + 11 * HOUR, base + 12 * HOUR, 'study', null);
+    var brkClash = findClash(cs, base + 12 * HOUR + 5 * 60000, base + 12 * HOUR + 20 * 60000, 'break', null);
+    add('clash-detection', !!overlap && !adjacent && !!brkClash,
+      'overlap ' + (overlap ? 'found' : 'MISSED') + ', adjacency ' + (adjacent ? 'flagged' : 'clean') + ', break ' + (brkClash ? 'found' : 'MISSED'));
+
+    // 4. SHA-256 signing and tamper detection
+    chain = chain.then(function(){
+      var payload = { app: 'mzakerati', v: 1, subjects: norm.subjects, sessions: norm.sessions, breaks: norm.breaks, active: null, dayGoal: 90 };
+      return sha256Hex(canonicalState(norm, 90)).then(function(hex){
+        if(!hex){ add('backup-signature', false, 'crypto.subtle unavailable'); return; }
+        payload.integrity = 'sha256-' + hex;
+        return verifyImport(payload).then(function(good){
+          var tampered = JSON.parse(JSON.stringify(payload));
+          tampered.sessions[0].e += 60000;
+          return verifyImport(tampered).then(function(bad){
+            var unsigned = JSON.parse(JSON.stringify(payload));
+            delete unsigned.integrity;
+            return verifyImport(unsigned).then(function(old){
+              add('backup-signature', good.ok && !bad.ok && old.ok && old.legacy,
+                'signed ' + (good.ok ? 'accepted' : 'REJECTED') + ', tampered ' + (bad.ok ? 'ACCEPTED' : 'rejected') + ', unsigned v1 ' + (old.ok ? 'accepted' : 'REJECTED'));
+            });
+          });
+        });
+      });
+    });
+
+    // 5. CSV formula injection
+    add('csv-injection',
+      csvCell('=1+1') === "'=1+1" && csvCell('-2+3') === "'-2+3" && csvCell('@sum') === "'@sum" && csvCell('مراجعة') === 'مراجعة' && csvCell('a,b') === '"a,b"',
+      'formula escaped, plain text untouched');
+
+    return chain.then(function(){
+      // never leave the fake test state's buckets in the memo
+      rev = savedRev + 1;
+      accCacheClear();
+      var pass = 0;
+      for(var i = 0; i < out.length; i++) if(out[i].ok) pass++;
+      return { pass: pass, fail: out.length - pass, results: out };
+    });
+  }
 
   // Test hooks, reachable only with ?debug=1: the live page exposes nothing.
   if(/[?&]debug=1/.test(location.search)){
@@ -3710,7 +4328,20 @@
       isMuted: isMuted, setMuted: setMuted, paintSesPreview: paintSesPreview,
       setScreen: function(v){ screen = v; }, getScreen: function(){ return screen; },
       getState: function(){ return load(); }, setState: function(v){ save(v); },
-      subjectName: subjectName, uid: uid
+      subjectName: subjectName, uid: uid,
+      // ---- v11 hooks ----
+      runDiagnostics: runDiagnostics,
+      getRev: function(){ return rev; },
+      isHydrated: function(){ return hydrated; },
+      hydrate: hydrateState,
+      flush: flushPersist,
+      snapshot: snapshot,
+      storage: { get: dbGet, put: dbPut, all: dbAll },
+      accStudy: accStudy, accBreak: accBreak, accAll: accAll, addInterval: addInterval,
+      canonicalState: canonicalState, sha256Hex: sha256Hex, verifyImport: verifyImport,
+      csvCell: csvCell, clockDrift: clockDrift, guardClock: guardClock,
+      sheetFocusables: function(){ var o = document.querySelector('.sheet.on'); return o ? focusablesIn(o) : []; },
+      migrate: function(){ return hydrateState(); }
     };
   }
 })();
@@ -3720,31 +4351,51 @@
    on file:// and in browsers that have no service worker. */
 (function(){
   if(!('serviceWorker' in navigator) || location.protocol.indexOf('http') !== 0) return;
-  var hadController = !!navigator.serviceWorker.controller;
   var upd = document.getElementById('upd'), updBtn = document.getElementById('updBtn');
-  var swReg = null;
-  function showUpd(){ if(hadController && upd) upd.classList.add('on'); }
-  navigator.serviceWorker.addEventListener('controllerchange', showUpd);
+  var swReg = null, reloadWanted = false, updShown = false;
+
+  // The bar belongs to a genuinely new worker that is installed behind a page
+  // that is already controlled. A first-install claim, or a claim caused by
+  // another tab's update, is not a reason to show it.
+  function showUpd(){
+    if(updShown || !upd) return;
+    updShown = true;
+    upd.classList.add('on');
+  }
+
+  navigator.serviceWorker.addEventListener('controllerchange', function(){
+    // Only reload when this page asked for the swap; anything else would pull
+    // the page out from under the user mid-session.
+    if(!reloadWanted) return;
+    reloadWanted = false;
+    location.reload();
+  });
+
   if(updBtn) updBtn.addEventListener('click', function(){
-    // A waiting worker only takes over when the page tells it to: send the
-    // message, reload once the new worker controls the page, and keep a short
-    // fallback so the button never looks dead.
-    var done = false;
-    function go(){ if(done) return; done = true; location.reload(); }
+    reloadWanted = true;
     try{
       if(swReg && swReg.waiting){
-        navigator.serviceWorker.addEventListener('controllerchange', go);
         swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
-        setTimeout(go, 1200);
+        // The message is the fast path; this is only the safety net for a
+        // worker that never answers.
+        setTimeout(function(){ if(reloadWanted){ reloadWanted = false; location.reload(); } }, 1500);
+        return;
+      }
+      if(swReg && swReg.installing){
+        swReg.installing.addEventListener('statechange', function(){
+          if(swReg.waiting) swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        });
+        setTimeout(function(){ if(reloadWanted){ reloadWanted = false; location.reload(); } }, 1800);
         return;
       }
     }catch(e){}
-    go();
+    location.reload();
   });
+
   window.addEventListener('load', function(){
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function(reg){
       swReg = reg;
-      if(reg.waiting) showUpd();
+      if(reg.waiting && navigator.serviceWorker.controller) showUpd();
       reg.addEventListener('updatefound', function(){
         var nw = reg.installing;
         if(!nw) return;

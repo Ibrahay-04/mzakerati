@@ -1,7 +1,16 @@
-/* مذاكرتي — offline shell. Bump CACHE on every change. */
-var CACHE = 'mzakerati-v10';
-// The Arabic face lives on Google Fonts; these origins get their own
-// cache-first branch so the font survives an offline reload.
+/* مذاكرتي — offline shell (v11).
+   Bump CACHE on every change.
+
+   v11 rules:
+   - install caches each asset on its own, so one flaky icon can never abort
+     the whole install the way cache.addAll() does;
+   - navigation is network-first with navigation preload, so the shell opens
+     while the worker is still booting and a new build lands on the next open;
+   - local static assets are stale-while-revalidate: instant from cache, then
+     refreshed in the background;
+   - the Google Fonts face is cache-first and survives an offline reload;
+   - activate drops every older cache by name. */
+var CACHE = 'mzakerati-v11';
 var FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 var ASSETS = [
   './',
@@ -15,9 +24,23 @@ var ASSETS = [
   './icon-maskable.svg'
 ];
 
+function putInCache(req, res){
+  if(!res) return Promise.resolve();
+  if(!(res.status === 200 || res.type === 'opaque')) return Promise.resolve();
+  var copy = res.clone();
+  return caches.open(CACHE).then(function(c){ return c.put(req, copy); }).catch(function(){});
+}
+
 self.addEventListener('install', function(e){
   e.waitUntil(
-    caches.open(CACHE).then(function(c){ return c.addAll(ASSETS); }).then(function(){ return self.skipWaiting(); })
+    caches.open(CACHE).then(function(c){
+      // one asset at a time: a transient 404 or a dropped connection on a
+      // single icon leaves that icon to be filled in later instead of killing
+      // the worker install and leaving the app with no offline shell at all
+      return Promise.all(ASSETS.map(function(url){
+        return c.add(url).catch(function(){ return null; });
+      }));
+    }).then(function(){ return self.skipWaiting(); })
   );
 });
 
@@ -27,10 +50,19 @@ self.addEventListener('message', function(e){
 });
 
 self.addEventListener('activate', function(e){
+  var preload = Promise.resolve();
+  try{
+    if(self.registration.navigationPreload && self.registration.navigationPreload.enable){
+      preload = self.registration.navigationPreload.enable().catch(function(){});
+    }
+  }catch(err){}
   e.waitUntil(
-    caches.keys().then(function(keys){
-      return Promise.all(keys.map(function(k){ return k === CACHE ? null : caches.delete(k); }));
-    }).then(function(){ return self.clients.claim(); })
+    Promise.all([
+      caches.keys().then(function(keys){
+        return Promise.all(keys.map(function(k){ return k === CACHE ? null : caches.delete(k); }));
+      }),
+      preload
+    ]).then(function(){ return self.clients.claim(); })
   );
 });
 
@@ -48,10 +80,7 @@ self.addEventListener('fetch', function(e){
       caches.match(req).then(function(hit){
         if (hit) return hit;
         return fetch(req).then(function(res){
-          if (res && (res.ok || res.type === 'opaque')) {
-            var copy = res.clone();
-            caches.open(CACHE).then(function(c){ c.put(req, copy); }).catch(function(){});
-          }
+          putInCache(req, res);
           return res;
         }).catch(function(){
           return caches.match(req).then(function(hit2){ return hit2 || Response.error(); });
@@ -62,35 +91,40 @@ self.addEventListener('fetch', function(e){
   }
 
   // Opening the app: network first, so a new version lands on the next open
-  // instead of being pinned by the cache. Offline falls back to the shell.
+  // instead of being pinned by the cache. With navigation preload the request
+  // already left while this worker was booting, so the shell is not delayed by
+  // the worker's own startup.
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req).then(function(res){
-        if (res && res.status === 200 && res.type === 'basic') {
-          var copy = res.clone();
-          caches.open(CACHE).then(function(c){ c.put('./index.html', copy); }).catch(function(){});
+      Promise.resolve(e.preloadResponse).catch(function(){ return null; }).then(function(pre){
+        if (pre) {
+          putInCache('./index.html', pre.clone());
+          return pre;
         }
-        return res;
-      }).catch(function(){
-        return caches.match(req, { ignoreSearch: true }).then(function(hit){
-          return hit || caches.match('./index.html');
+        return fetch(req).then(function(res){
+          if (res && res.status === 200 && res.type === 'basic') putInCache('./index.html', res.clone());
+          return res;
+        }).catch(function(){
+          return caches.match(req, { ignoreSearch: true }).then(function(hit){
+            return hit || caches.match('./index.html');
+          });
         });
       })
     );
     return;
   }
 
+  // Local static assets: stale-while-revalidate. The cached copy answers
+  // instantly and the network copy quietly replaces it for the next load.
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(function(hit){
-      if (hit) return hit;
-      return fetch(req).then(function(res){
-        if (res && res.status === 200 && res.type === 'basic') {
-          var copy = res.clone();
-          caches.open(CACHE).then(function(c){ c.put(req, copy); }).catch(function(){});
-        }
+      var net = fetch(req).then(function(res){
+        putInCache(req, res);
         return res;
-      }).catch(function(){
-        return caches.match('./index.html');
+      }).catch(function(){ return null; });
+      if (hit) return hit;
+      return net.then(function(res){
+        return res || caches.match('./index.html');
       });
     })
   );
