@@ -11,6 +11,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -42,7 +43,8 @@
     --red:#FF6B5E;
     --cyan:#8FD6F0;
     --blue:#7FB3E8;
-    --spec:inset 0 1px 0 rgba(255,236,179,.09);
+    --spec:inset 0 1px 0 rgba(255,236,179,.12);
+    --depth:0 22px 40px -32px rgba(0,0,0,.92);
     --r:30px;
     --r2:22px;
     --rs:34px;
@@ -64,7 +66,7 @@
   }
   /* Numeric displays keep the SF Pro Display stack (tabular, tight); Arabic
      copy stays on IBM Plex Sans Arabic. */
-  .live .clock,.hero .num,.big .pct,.stat .v,.kv .it .v,.dur,.amt,.axis,.heat .h{font-family:var(--font-num)}
+  .live .clock,.hero .num,.big .pct,.kv .it .v,.dur,.amt,.axis,.heat .h{font-family:var(--font-num)}
   button{font-family:inherit;transition:transform .16s var(--ease),background .16s,border-color .16s,box-shadow .16s,opacity .16s}
   button:active{transform:scale(.975)}
   .wrap{
@@ -103,12 +105,12 @@
     position:relative;margin-top:14px;border-radius:var(--rs);padding:20px 16px 16px;
     background:linear-gradient(180deg,rgba(229,185,76,.11),rgba(229,185,76,.012) 62%),var(--card);
     border:1px solid rgba(229,185,76,.3);
-    box-shadow:var(--spec),0 18px 40px -22px rgba(229,185,76,.7);
+    box-shadow:var(--spec),var(--depth),0 18px 40px -22px rgba(229,185,76,.7);
   }
   .live.brk{
     background:linear-gradient(180deg,rgba(245,158,11,.15),rgba(245,158,11,.03) 62%),var(--card);
     border-color:rgba(245,158,11,.32);
-    box-shadow:var(--spec),0 16px 36px -20px rgba(245,158,11,.6);
+    box-shadow:var(--spec),var(--depth),0 16px 36px -20px rgba(245,158,11,.6);
   }
   .live .who{
     display:inline-flex;direction:rtl;align-items:center;gap:6px;max-width:100%;
@@ -157,27 +159,9 @@
   /* ---------- hero ---------- */
   .hero{margin-top:24px}
   .hero .label{font-size:13px;color:var(--muted);font-weight:500}
-  .hero .amount{margin-top:6px;display:flex;align-items:flex-start;gap:6px;font-variant-numeric:tabular-nums}
   .hero .num{font-size:60px;font-weight:700;line-height:1;letter-spacing:-2px}
   .hero .cur{font-size:16px;font-weight:600;color:var(--muted);margin-top:10px}
   .hero .sub{font-size:12.5px;color:var(--muted);margin-top:10px;font-variant-numeric:tabular-nums}
-
-  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}
-  .stat{
-    background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;
-    box-shadow:var(--spec);
-  }
-  .stat .k{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-  .stat .k .kIco{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;flex:none}
-  .stat .k .kIco svg{width:12px;height:12px;display:block}
-  .stat .k .kIco.kPurple{background:rgba(229,185,76,.16);color:#F1D48D}
-  .stat .k .kIco.kBlue{background:rgba(127,179,232,.16);color:#7ab9ff}
-  .stat .v{
-    margin-top:6px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;
-    display:flex;align-items:baseline;gap:5px;white-space:nowrap;letter-spacing:0;
-  }
-  .stat .v small{font-size:12px;font-weight:500;color:var(--muted)}
-  .stat.hero2 .v{color:var(--accent)}
 
   /* ---------- sections ---------- */
   .secHead{display:flex;align-items:baseline;justify-content:space-between;margin-top:28px;margin-bottom:2px}
@@ -227,7 +211,7 @@
 
   .card{
     background:var(--card);border:1px solid var(--line);border-radius:var(--r);
-    padding:16px;margin-top:14px;box-shadow:var(--spec);
+    padding:16px;margin-top:14px;box-shadow:var(--spec),var(--depth);
   }
   .cardTitle{font-size:13px;color:var(--muted);margin-bottom:12px;font-weight:600}
   .cardTitle b{color:var(--text);font-weight:650}
@@ -488,7 +472,7 @@
     border-radius:var(--rs) var(--rs) 0 0;
     padding:10px 18px calc(22px + env(safe-area-inset-bottom));
     transform:translateY(102%);visibility:hidden;
-    transition:transform .3s cubic-bezier(.32,.72,0,1),visibility 0s linear .3s;
+    transition:transform .42s cubic-bezier(.22,1,.36,1),visibility 0s linear .42s;
     box-shadow:0 -18px 50px rgba(0,0,0,.6);
     max-width:520px;margin-inline:auto;max-height:88dvh;overflow-y:auto;
     -webkit-overflow-scrolling:touch;
@@ -497,7 +481,7 @@
     content:'';display:block;width:36px;height:5px;border-radius:99px;
     background:rgba(255,255,255,.22);margin:0 auto 14px;
   }
-  .sheet.on{transform:translateY(0);visibility:visible;transition:transform .3s cubic-bezier(.32,.72,0,1),visibility 0s linear 0s}
+  .sheet.on{transform:translateY(0);visibility:visible;transition:transform .42s cubic-bezier(.22,1,.36,1),visibility 0s linear 0s}
   .sheet .top{
     display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;
     position:sticky;top:0;background:rgba(18,17,14,.94);padding-bottom:8px;z-index:2;
@@ -515,7 +499,7 @@
     padding:13px 14px;color:var(--text);font-size:16px;outline:none;
     font-variant-numeric:tabular-nums;min-height:48px;
   }
-  .field input:focus{border-color:rgba(229,185,76,.55);background:rgba(229,185,76,.08)}
+  .field input:focus{border-color:rgba(229,185,76,.55);background:rgba(229,185,76,.08);box-shadow:0 0 0 3px rgba(229,185,76,.14)}
   .field.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .field.two > div{min-width:0}
   .picks{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:6px}
@@ -556,8 +540,8 @@
     min-height:44px;
   }
   .live .noteIn::placeholder{color:#8A8271;font-size:13px}
-  .live .noteIn:focus{border-color:rgba(229,185,76,.55)}
-  .live .tgt{margin-top:9px;width:100%;max-width:158px}
+  .live .noteIn:focus{border-color:rgba(229,185,76,.55);box-shadow:0 0 0 3px rgba(229,185,76,.14)}
+  .live .tgt{margin-top:9px;width:100%;max-width:116px}
   .live .tgt .tgTop{display:flex;align-items:baseline;justify-content:center;gap:10px;font-size:10.5px;font-weight:600;color:#EBD9A6;font-variant-numeric:tabular-nums;white-space:nowrap}
   .live .tgt .track{background:rgba(229,185,76,.18)}
   .live .tgt .track.slim{height:4px;margin-top:6px}
@@ -666,7 +650,7 @@
   .twinCard{
     display:flex;flex-direction:column;gap:6px;align-items:flex-start;text-align:start;
     background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:24px;
-    padding:13px 14px;box-shadow:var(--spec);font:inherit;color:var(--text);
+    padding:13px 14px;box-shadow:var(--spec),var(--depth);font:inherit;color:var(--text);
     min-width:0;cursor:default;
   }
   button.twinCard{cursor:pointer;transition:background .16s,border-color .16s}
@@ -799,6 +783,128 @@
     background:rgba(255,255,255,.12);color:#EBD9A6;font-size:15px;line-height:1;cursor:pointer;padding:0;
   }
   .noteX.on{display:grid}
+  /* ---------- v10: chronograph dials, glass depth, fluid motion ---------- */
+  /* The two dials carry 60 fine bezel ticks (every fifth one bolder), drawn
+     inline so nothing is fetched. The live dial gets a breathing aura whose
+     tint follows the state: gold while studying, amber on a break, emerald
+     once the session target is passed. */
+  /* the hero unit ("س 25 د") must never wrap under the big number */
+  .dial .in .amt .cur{white-space:nowrap}
+  .dial.liveDial{isolation:isolate}
+  .dial.liveDial::before{
+    content:'';position:absolute;inset:-15%;border-radius:50%;z-index:0;pointer-events:none;
+    background:radial-gradient(circle,rgba(229,185,76,.22) 0%,rgba(229,185,76,.07) 44%,rgba(229,185,76,0) 70%);
+    animation:auraBreath 4s ease-in-out infinite;will-change:opacity,transform;
+  }
+  @keyframes auraBreath{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1.06)}}
+  .dial.liveDial svg{position:relative;z-index:1}
+  .dial.liveDial .in{z-index:2}
+  .live.brk .dial.liveDial::before{background:radial-gradient(circle,rgba(245,158,11,.22) 0%,rgba(245,158,11,.07) 44%,rgba(245,158,11,0) 70%)}
+  .live.done .dial.liveDial::before{background:radial-gradient(circle,rgba(61,220,151,.24) 0%,rgba(61,220,151,.08) 44%,rgba(61,220,151,0) 70%)}
+  #liveArc{filter:drop-shadow(0 0 12px rgba(229,185,76,.45))}
+  .live.brk #liveArc{filter:drop-shadow(0 0 12px rgba(245,158,11,.45))}
+  .live.done #liveArc{filter:drop-shadow(0 0 14px rgba(61,220,151,.5))}
+  .bezelTicks line{shape-rendering:geometricPrecision}
+
+  /* subject cards: their own colour bleeding in from the start corner, and a
+     springy press that matches the capsule language everywhere else */
+  .subj{
+    background-image:radial-gradient(130px circle at 100% 0%,color-mix(in srgb,var(--sc,#E5B94C) 18%,transparent),transparent 72%);
+    transition:transform .2s cubic-bezier(.22,1.35,.36,1),border-color .2s,background .2s;
+  }
+  .subj.on{
+    background-image:linear-gradient(180deg,rgba(229,185,76,.16),rgba(229,185,76,.04)),
+      radial-gradient(130px circle at 100% 0%,color-mix(in srgb,var(--sc,#E5B94C) 20%,transparent),transparent 72%);
+  }
+  .subj:active{transform:scale(.968)}
+  .subj .dot{
+    width:14px;height:14px;border-radius:50%;
+    box-shadow:0 0 0 4px color-mix(in srgb,var(--sc,#E5B94C) 15%,transparent),0 0 10px -2px color-mix(in srgb,var(--sc,#E5B94C) 70%,transparent);
+  }
+
+  /* staggered entrance: surfaces rise in sequence, capped at the first ten so
+     a long list still opens instantly. fill-mode is backwards, not both, so the
+     finished animation releases transform and the press states keep working. */
+  @keyframes cardRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+  .card,.twinCard,.subj,.sesRow{animation:cardRise .26s cubic-bezier(.22,1,.36,1) backwards;animation-delay:calc(var(--stagger,0) * 30ms)}
+
+  /* one geometry: dots are circles, controls are squircles or capsules */
+  .goal .gl .dot,.insRow .dot,.detRow .dot,.sesRow .dot,.pick .dot{border-radius:50%}
+  .goal .gl .dot,.insRow .dot,.detRow .dot,.sesRow .dot{width:9px;height:9px}
+  .pick .dot{width:10px;height:10px}
+  .pick,.field input{border-radius:16px}
+  .bigBtn{border-radius:18px}
+  .banner button,.warnBox button,.live .tgtBtn{border-radius:16px}
+  .heat .h{border-radius:12px}
+  .sw{width:36px;height:36px;border-radius:50%;border:2px solid transparent}
+  .sw.on{border-color:transparent;box-shadow:0 0 0 2px #12110E,0 0 0 4px #FAF6EC;transform:scale(1.06)}
+
+  /* charts: selection states that read on a phone */
+  .heat .h.sel{transform:scale(1.12);box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(247,215,116,.55);z-index:2}
+  .heat .h.sel.peak{box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(247,215,116,.55),0 0 16px -1px rgba(247,215,116,.8)}
+  .heatLegend{display:inline-flex;align-items:center;gap:3px;font-size:9.5px;color:var(--muted-2);margin-inline-start:7px;font-weight:500;vertical-align:middle}
+  .heatLegend i{width:9px;height:9px;border-radius:3px;display:block;background:rgba(229,185,76,.18)}
+  .heatLegend i:nth-of-type(2){background:rgba(229,185,76,.42)}
+  .heatLegend i:nth-of-type(3){background:rgba(229,185,76,.68)}
+  .heatLegend i:nth-of-type(4){background:rgba(229,185,76,1)}
+  .bars .col.on i{box-shadow:0 0 18px rgba(247,215,116,.75),inset 0 2px 0 rgba(255,255,255,.6)}
+
+  /* a single light sweep the moment a track hits 100% */
+  .track.full{position:relative}
+  .track.full::after{
+    content:'';position:absolute;inset:0;border-radius:99px;pointer-events:none;
+    background:linear-gradient(100deg,rgba(255,255,255,0) 22%,rgba(255,255,255,.55) 50%,rgba(255,255,255,0) 78%);
+    transform:translateX(-130%);animation:shimmerSweep 1.4s ease .05s 1;
+  }
+  @keyframes shimmerSweep{to{transform:translateX(130%)}}
+  #ringMain,#ringSub,#ringSub2{transition:opacity .16s ease}
+
+  /* quick resume, quick break, note chips, session search */
+  .qrWrap{display:flex;justify-content:center;margin-top:12px}
+  #btnQuickResume{
+    display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 18px;border-radius:999px;
+    background:linear-gradient(180deg,rgba(229,185,76,.22),rgba(229,185,76,.07));
+    border:1px solid var(--accent-line);color:#F3E3B4;font-size:13px;font-weight:700;cursor:pointer;
+    box-shadow:var(--spec),0 12px 26px -18px rgba(229,185,76,.9);max-width:100%;
+  }
+  #btnQuickResume .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
+  #btnQuickResume .pl{width:14px;height:14px;flex:none;display:block;color:var(--gold-bright)}
+  #btnQuickResume:active{transform:scale(.97)}
+  #btnQuickBreak{
+    width:100%;margin-top:10px;height:42px;border-radius:999px;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    background:rgba(61,220,151,.14);border:1px solid rgba(61,220,151,.4);color:#8CF0C4;
+    font-size:13px;font-weight:700;box-shadow:var(--spec);
+  }
+  .chipRow{
+    display:flex;gap:5px;overflow-x:auto;margin-top:8px;padding-bottom:2px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    -webkit-mask-image:linear-gradient(to left,#000 90%,rgba(0,0,0,0) 100%);
+    mask-image:linear-gradient(to left,#000 90%,rgba(0,0,0,0) 100%);
+  }
+  .chipRow::-webkit-scrollbar{display:none}
+  .chipRow button{
+    flex:none;height:28px;border-radius:999px;padding:0 9px;cursor:pointer;white-space:nowrap;
+    background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted);
+    font-size:11px;font-weight:650;
+  }
+  .chipRow button.on{background:var(--accent-soft);border-color:var(--accent-line);color:#F3E3B4}
+  .sesSearch{position:relative;margin-top:14px}
+  .sesSearch input{
+    width:100%;height:40px;border-radius:999px;font-size:14px;outline:none;
+    -webkit-appearance:none;appearance:none;
+    padding:0 14px;padding-inline-start:38px;
+    background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--text);
+  }
+  .sesSearch input::placeholder{color:var(--muted-2);font-size:13px}
+  .sesSearch input:focus{border-color:rgba(229,185,76,.5);box-shadow:0 0 0 3px rgba(229,185,76,.14)}
+  .sesSearch .ic{
+    position:absolute;inset-inline-start:13px;top:50%;transform:translateY(-50%);
+    width:15px;height:15px;color:var(--muted-2);pointer-events:none;
+  }
+  .sesSearch .ic svg{width:100%;height:100%;display:block}
+  .goalHint{font-size:12px;color:var(--muted);line-height:1.85;margin-top:10px}
+
   @media (prefers-reduced-motion: reduce){
     *,*::before,*::after{animation:none !important;transition:none !important}
   }
@@ -807,7 +913,6 @@
     /* native date/time controls clip their own AM/PM segment when squeezed */
     .field input{font-size:15px;padding:12px 10px}
     .hero .num{font-size:52px}
-    .live .clock{font-size:40px}
     .big .pct{font-size:30px}
     .kv .it .v{font-size:15.5px}
     .heat{gap:4px}
@@ -852,7 +957,7 @@
     <div><label for="sesTo">لـ</label><input id="sesTo" type="time"></div>
   </div>
   <div class="sesPrev" id="sesPreview" aria-live="polite"></div>
-  <div class="field"><label for="sesNote">ملاحظة (اختياري)</label><input id="sesNote" type="text" maxlength="40" autocomplete="off" placeholder="مثلاً: مراجعة الفصل 3"></div>
+  <div class="field"><label for="sesNote">ملاحظة (اختياري)</label><input id="sesNote" type="text" maxlength="40" autocomplete="off" placeholder="مثلاً: مراجعة الفصل 3"><div class="chipRow" id="sesChips"><button type="button" data-chip="مراجعة">مراجعة</button><button type="button" data-chip="حل مسائل">حل مسائل</button><button type="button" data-chip="محاضرة">محاضرة</button><button type="button" data-chip="تلخيص">تلخيص</button><button type="button" data-chip="تطبيق عملي">تطبيق عملي</button></div></div>
   <div class="err" id="sesErr"></div>
   <button class="bigBtn pri" type="button" id="sesSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="sesDel">مسح الجلسة</button>
@@ -954,6 +1059,9 @@
     copy: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<rect x="8.4" y="8.4" width="11.4" height="11.4" rx="2.8" stroke="currentColor" stroke-width="1.8"/>' +
       '<path d="M15.6 5.4H6.6a2.2 2.2 0 0 0-2.2 2.2v8.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<circle cx="10.7" cy="10.7" r="6.3" stroke="currentColor" stroke-width="1.9"/>' +
+      '<path d="m15.5 15.5 3.9 3.9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
     play: '<svg class="play" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<path d="M8.2 5.2 18.4 12 8.2 18.8V5.2Z" fill="currentColor" opacity=".9"/></svg>',
     medal: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
@@ -1055,6 +1163,63 @@
     var ap = h < 12 ? 'ص' : 'م';
     var hh = h % 12; if(hh === 0) hh = 12;
     return hh + ' ' + ap;
+  }
+
+  /* ---------- v10 helpers ---------- */
+  // 60 fine radial ticks with every fifth one bolder: the chronograph bezel the
+  // two in-app dials share with the app icon. Drawn inline, nothing fetched.
+  function bezelTicks(cx, cy, rIn, rOut){
+    var out = '';
+    for(var i = 0; i < 60; i++){
+      var a = (i * 6 - 90) * Math.PI / 180, is5 = (i % 5 === 0);
+      var r2 = is5 ? rOut : rIn + (rOut - rIn) * 0.56;
+      out += '<line x1="' + (cx + Math.cos(a) * rIn).toFixed(2) + '" y1="' + (cy + Math.sin(a) * rIn).toFixed(2) +
+        '" x2="' + (cx + Math.cos(a) * r2).toFixed(2) + '" y2="' + (cy + Math.sin(a) * r2).toFixed(2) +
+        '" stroke="rgba(247,215,116,' + (is5 ? '.28' : '.18') + ')" stroke-width="' + (is5 ? '1.6' : '1') +
+        '" stroke-linecap="round"/>';
+    }
+    return out;
+  }
+
+  // Arabic search and note chips ignore the small orthographic differences
+  // people type: hamza forms, alef maqsura, ta marbuta, diacritics.
+  function normAr(s){
+    return String(s === null || s === undefined ? '' : s).toLowerCase()
+      .replace(/[\u064B-\u0652\u0640]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0649/g, '\u064a')
+      .replace(/\u0629/g, '\u0647')
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  var NOTE_CHIPS = ['مراجعة', 'حل مسائل', 'محاضرة', 'تلخيص', 'تطبيق عملي'];
+  function noteChipsHtml(cur, id){
+    cur = String(cur || '').trim();
+    var out = '<div class="chipRow" id="' + (id || 'liveChips') + '">';
+    for(var i = 0; i < NOTE_CHIPS.length; i++){
+      var t = NOTE_CHIPS[i];
+      out += '<button type="button" data-chip="' + esc(t) + '"' + (cur === t ? ' class="on"' : '') + '>' + t + '</button>';
+    }
+    return out + '</div>';
+  }
+  function paintLiveChips(){
+    var box = document.getElementById('liveChips'), note = document.getElementById('liveNote');
+    if(!box || !note) return;
+    var v = String(note.value || '').trim(), btns = box.querySelectorAll('[data-chip]');
+    for(var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-chip') === v);
+  }
+  function paintSesChips(){
+    var box = document.getElementById('sesChips'), note = document.getElementById('sesNote');
+    if(!box || !note) return;
+    var v = String(note.value || '').trim(), btns = box.querySelectorAll('[data-chip]');
+    for(var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-chip') === v);
+  }
+
+  // Entrance choreography: the first ten surfaces on a screen rise in order,
+  // everything after them starts at once so a long list never crawls.
+  function staggerIn(root){
+    var els = root.querySelectorAll('.card,.twinCard,.subj,.sesRow');
+    for(var i = 0; i < els.length && i < 10; i++) els[i].style.setProperty('--stagger', String(i));
   }
 
   /* ---------- storage ---------- */
@@ -1301,6 +1466,7 @@
   var screen = 'home';
   var statsKind = 'week';
   var chartSpan = 14;
+  var heatScope = 'all';    // hour map: the active tab's period, or all recorded time
   var lastAction = null;      // {kind:'delete-session'|..., id} for the undo button
   var toastTimer = null;
   var tickTimer = null;
@@ -1456,6 +1622,23 @@
     showToast('بدأت استراحة');
   }
 
+  // "خُد استراحة دلوقتي": the target is behind us and the session is still
+  // open, so one tap closes the study record and opens a break on the same
+  // subject instead of making the student hunt for the round button.
+  function quickBreak(){
+    state = load();
+    if(!state || !state.active) return;
+    var sid = state.active.sid, now = Date.now();
+    haptic(10);
+    captureLiveNote();
+    if(!settleActiveBeforeSwitch(now)) return;
+    state.active = { type: 'break', sid: sid, s: now };
+    save(state);
+    warnShownFor = null;
+    render();
+    showToast('استراحة — ارتاح شوية');
+  }
+
   // "إلغاء الجلسة": the running timer is thrown away instead of saved.
   function discardActive(){
     state = load();
@@ -1608,6 +1791,24 @@
     return out;
   }
 
+  // One tap back into the subject the student touched last: the newest session
+  // that still points at a live subject, or the first subject on a fresh start.
+  function lastStudiedSid(st){
+    for(var i = st.sessions.length - 1; i >= 0; i--){
+      var sid = st.sessions[i].sid, sub = sid ? subjectById(st, sid) : null;
+      if(sub && !sub.archived) return sid;
+    }
+    var live = st.subjects.filter(function(s){ return !s.archived; });
+    return live.length ? live[0].id : null;
+  }
+  function quickResumePill(st, act){
+    if(act) return '';
+    var sid = lastStudiedSid(st);
+    if(!sid) return '';
+    return '<div class="qrWrap"><button type="button" id="btnQuickResume" data-rs="' + esc(sid) + '" style="--sc:' + subjectColor(st, sid) + '">' +
+      '<span class="pl">' + ICO.playBig + '</span><span>استكمال:</span><span class="nm">' + esc(subjectName(st, sid)) + '</span></button></div>';
+  }
+
   function render(){
     screen = 'home';
     state = load();
@@ -1664,9 +1865,10 @@
               '<stop offset="0%" stop-color="#F7D774"/><stop offset="55%" stop-color="#DFAD3B"/><stop offset="100%" stop-color="#A97B1E"/>' +
             '</linearGradient></defs>' +
             '<circle cx="118" cy="118" r="106" fill="none" stroke="rgba(229,185,76,.14)" stroke-width="12"/>' +
+            '<g class="bezelTicks" aria-hidden="true">' + bezelTicks(118, 118, 88, 97) + '</g>' +
             '<circle id="liveArc" cx="118" cy="118" r="106" fill="none" stroke="' + (isBrk ? '#F59E0B' : 'url(#goldRingGrad)') + '" stroke-width="12" stroke-linecap="round" ' +
               'stroke-dasharray="' + RC.toFixed(2) + '" stroke-dashoffset="' + (RC * (1 - ringPct)).toFixed(2) + '" ' +
-              'transform="rotate(-90 118 118)" style="filter:drop-shadow(0 0 12px rgba(229,185,76,.45))"/>' +
+              'transform="rotate(-90 118 118)"/>' +
           '</svg>' +
           '<div class="in">' +
             '<div class="who">' + (isBrk ? '<span class="whoIco">' + ICO.cup + '</span><span>استراحة' + (act.sid ? ' · ' + esc(subjectName(state, act.sid)) : '') + '</span>'
@@ -1686,7 +1888,11 @@
         '</div>' +
         (isBrk ? '' :
           '<div class="noteWrap"><input class="noteIn" id="liveNote" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
-          '<button class="noteX' + (String(act.note || '').trim() ? ' on' : '') + '" id="btnClearNote" type="button" aria-label="مسح الملاحظة">&times;</button></div>') +
+          '<button class="noteX' + (String(act.note || '').trim() ? ' on' : '') + '" id="btnClearNote" type="button" aria-label="مسح الملاحظة">&times;</button></div>' +
+          noteChipsHtml(String(act.note || ''), 'liveChips')) +
+        (act.type === 'study' && act.targetHit
+          ? '<button type="button" id="btnQuickBreak"><span class="btnIco">' + ICO.cup + '</span><span>خُد استراحة دلوقتي</span></button>'
+          : '') +
         '<div class="acts">' +
           '<button class="stop withIco" type="button" id="btnStop"><span class="btnIco">' + ICO.stopSq + '</span><span>إيقاف وحفظ</span></button>' +
         '</div>' +
@@ -1714,6 +1920,7 @@
             '<stop offset="0%" stop-color="#F7D774"/><stop offset="55%" stop-color="#DFAD3B"/><stop offset="100%" stop-color="#A97B1E"/>' +
           '</linearGradient></defs>' +
           '<circle cx="108" cy="108" r="98" fill="none" stroke="rgba(229,185,76,.14)" stroke-width="12"/>' +
+          '<g class="bezelTicks" aria-hidden="true">' + bezelTicks(108, 108, 82, 90) + '</g>' +
           '<circle id="heroArc" cx="108" cy="108" r="98" fill="none" stroke="url(#goldHeroGrad)" stroke-width="12" stroke-linecap="round" ' +
             'stroke-opacity="' + (dg ? '1' : '.5') + '" stroke-dasharray="' + HC.toFixed(2) + '" ' +
             'stroke-dashoffset="' + (HC * (1 - heroPct)).toFixed(2) + '" transform="rotate(-90 108 108)" ' +
@@ -1725,6 +1932,7 @@
           '<div class="sub" id="heroSub">راحة ' + fmtDur(todayBrk.ms) + ' · نسبة الراحة ' + brkPct + '%</div>' +
         '</div>' +
       '</div>' +
+      quickResumePill(state, act) +
     '</section>';
 
     // "2 جلسة" is wrong Arabic: sesCount already knows جلستين/جلسات/جلسة. The
@@ -1777,6 +1985,9 @@
           '<div class="track' + (dpct >= 100 ? ' full' : '') + '"><i id="dayGoalBar" style="width:' + dpct + '%"></i></div>' +
         '</div>';
       }
+      if(!dg && !goals.length){
+        html += '<div class="goalHint">تقدر تحدد هدف يومي كلي من الزرار اللي فوق، أو تدوس «تعديل» جنب المواد وتحدد هدف لكل مادة.</div>';
+      }
       for(var g = 0; g < goals.length; g++){
         var sub = goals[g], done = todayStudy.bySubj[sub.id] || 0;
         var pct = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
@@ -1802,6 +2013,7 @@
     '</div>';
 
     app.innerHTML = html;
+    staggerIn(app);
 
     var el;
     if((el = document.getElementById('btnStop'))) el.addEventListener('click', stopAll);
@@ -1809,6 +2021,11 @@
     if((el = document.getElementById('btnTarget'))) el.addEventListener('click', openTargetSheet);
     if((el = document.getElementById('btnBreak'))) el.addEventListener('click', toggleBreak);
     if((el = document.getElementById('btnBreakOnly'))) el.addEventListener('click', toggleBreak);
+    if((el = document.getElementById('btnQuickBreak'))) el.addEventListener('click', quickBreak);
+    if((el = document.getElementById('btnQuickResume'))) el.addEventListener('click', function(e){
+      var rs = e.currentTarget.getAttribute('data-rs');
+      if(rs) startSubject(rs);
+    });
     if((el = document.getElementById('btnFixEnd'))) el.addEventListener('click', openEndSheet);
     if((el = document.getElementById('btnSnooze'))) el.addEventListener('click', snoozeWarn);
     if((el = document.getElementById('btnDayGoal'))) el.addEventListener('click', openGoalSheet);
@@ -1856,6 +2073,24 @@
       };
       el.addEventListener('blur', flushNote);
       el.addEventListener('change', flushNote);
+    }
+    var lchips = document.getElementById('liveChips');
+    if(lchips){
+      var lcBtns = lchips.querySelectorAll('[data-chip]');
+      for(var lc = 0; lc < lcBtns.length; lc++){
+        lcBtns[lc].addEventListener('click', function(e){
+          var t = e.currentTarget.getAttribute('data-chip');
+          var nEl = document.getElementById('liveNote');
+          if(!nEl) return;
+          nEl.value = String(nEl.value || '').trim() === t ? '' : t;
+          clearTimeout(noteTimer);
+          if(state && state.active){ state.active.note = nEl.value.slice(0, 40); save(state); }
+          var clr = document.getElementById('btnClearNote');
+          if(clr) clr.classList.toggle('on', !!nEl.value.trim());
+          paintLiveChips();
+          haptic(8);
+        });
+      }
     }
     var goalRows = app.querySelectorAll('[data-goal-sid]');
     for(var gr = 0; gr < goalRows.length; gr++){
@@ -2025,6 +2260,17 @@
       chime();
       var lv = document.querySelector('.live');
       if(lv) lv.classList.add('done');
+      // The quick-break button belongs to the moment the target lands, and the
+      // ticker never re-renders: it is inserted in place, above the stop row.
+      var acts = document.querySelector('.live .acts');
+      if(acts && !document.getElementById('btnQuickBreak')){
+        var qb = document.createElement('button');
+        qb.type = 'button';
+        qb.id = 'btnQuickBreak';
+        qb.innerHTML = '<span class="btnIco">' + ICO.cup + '</span><span>خُد استراحة دلوقتي</span>';
+        qb.addEventListener('click', quickBreak);
+        acts.parentNode.insertBefore(qb, acts);
+      }
       showToast('وصلت هدف الـ' + act.target + ' دقيقة — كمّل لو حابب');
     }
   }
@@ -2166,11 +2412,40 @@
       html += '<div class="card"><div class="cardTitle">نصيب كل مادة</div>' +
         '<div class="ringWrap"><svg width="132" height="132" viewBox="0 0 132 132" aria-label="توزيع المذاكرة على المواد">' +
         '<circle cx="66" cy="66" r="52" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="17"/>' + segs +
-        '<text x="66" y="64" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">' + fmtDur(total) + '</text>' +
-        '<text x="66" y="82" text-anchor="middle" font-size="8.5" fill="#9A9282">إجمالي المذاكرة</text></svg></div>' +
+        '<text id="ringMain" x="66" y="64" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">' + fmtDur(total) + '</text>' +
+        '<text id="ringSub" x="66" y="82" text-anchor="middle" font-size="8.5" fill="#9A9282">إجمالي المذاكرة</text>' +
+        '<text id="ringSub2" x="66" y="94" text-anchor="middle" font-size="8" fill="#C9BC9B"></text></svg></div>' +
         '<div class="inset">' + legend + '</div></div>';
     }else{
       html += '<div class="card"><div class="cardTitle">نصيب كل مادة</div><div class="empty" style="margin-top:0;border:0;padding:0">مفيش مذاكرة متسجلة في الفترة دي.</div></div>';
+    }
+
+    // The donut centre follows the isolated slice: the subject's name, its
+    // duration and its share. Passing null puts the total back.
+    function paintRing(idx){
+      var mEl = document.getElementById('ringMain');
+      var sEl = document.getElementById('ringSub');
+      var tEl = document.getElementById('ringSub2');
+      if(!mEl || !sEl || !tEl) return;
+      var sel = (idx === null || idx === undefined || !keys[idx]) ? null : keys[idx];
+      var v = sel ? cur.study.bySubj[sel] : total;
+      var nm = sel ? (sel === '__none' ? 'مادة قديمة' : subjectName(state, sel)) : '';
+      if(nm.length > 12) nm = nm.slice(0, 12) + '…';
+      var pc = sel ? Math.round((v / total) * 100) : 0;
+      mEl.style.opacity = '.15'; sEl.style.opacity = '.15'; tEl.style.opacity = '.15';
+      var paint = function(){
+        if(sel){
+          mEl.setAttribute('y', '57'); mEl.setAttribute('font-size', '9'); mEl.setAttribute('fill', '#C9BC9B'); mEl.textContent = nm;
+          sEl.setAttribute('y', '74'); sEl.setAttribute('font-size', '14'); sEl.setAttribute('fill', '#ffffff'); sEl.textContent = fmtDur(v);
+          tEl.setAttribute('y', '88'); tEl.textContent = pc + '%';
+        }else{
+          mEl.setAttribute('y', '64'); mEl.setAttribute('font-size', '15'); mEl.setAttribute('fill', '#ffffff'); mEl.textContent = fmtDur(total);
+          sEl.setAttribute('y', '82'); sEl.setAttribute('font-size', '8.5'); sEl.setAttribute('fill', '#9A9282'); sEl.textContent = 'إجمالي المذاكرة';
+          tEl.setAttribute('y', '94'); tEl.textContent = '';
+        }
+        mEl.style.opacity = '1'; sEl.style.opacity = '1'; tEl.style.opacity = '1';
+      };
+      if(prefersReduced()) paint(); else setTimeout(paint, 90);
     }
 
     /* the numbers: Apple Health style summary tiles */
@@ -2213,7 +2488,7 @@
       '<span class="seg"><button type="button" data-span="14" class="' + (chartSpan === 14 ? 'on' : '') + '">14</button>' +
       '<button type="button" data-span="30" class="' + (chartSpan === 30 ? 'on' : '') + '">30</button></span></div>' +
       '<div class="chartWrap">' +
-        '<div class="yTop">' + fmtDur(maxV) + '</div>' +
+        '<div class="yTop">' + (sumV > 0 ? fmtDur(maxV) : '0د') + '</div>' +
         '<div class="grid"><i></i><i></i><i></i></div>' +
         '<div class="bars' + (chartSpan === 30 ? ' span30' : '') + '">' + barsHtml + '</div>' +
         '<div class="avgLine" style="bottom:' + avgPct + '%"><span>المتوسط</span></div>' +
@@ -2224,8 +2499,11 @@
       '<div class="subT">أعلى يوم في الفترة: ' + bestTxt + '</div>' +
       '</div>';
 
-    /* hour map: circadian rhythm infographic */
-    var hourRange = accumulate(studyList(state, now), 0, now + 1);
+    /* hour map: circadian rhythm infographic. The scope toggle decides whether
+       it reads the hours of the selected tab or every hour ever recorded. */
+    var hourRange = heatScope === 'period'
+      ? accumulate(studyList(state, now), r.from, r.to)
+      : accumulate(studyList(state, now), 0, now + 1);
     var hourMax = 1, peak = -1;
     for(var hh = 0; hh < 24; hh++){ if(hourRange.byHour[hh] > hourMax){ hourMax = hourRange.byHour[hh]; } }
     for(var ph = 0; ph < 24; ph++){ if(peak < 0 || hourRange.byHour[ph] > hourRange.byHour[peak]) peak = ph; }
@@ -2245,7 +2523,10 @@
       return out;
     }
     var peakMs = peak >= 0 ? hourRange.byHour[peak] : 0;
-    html += '<div class="card"><div class="cardTitle">خريطة الساعات <span class="subT" style="display:inline">(كل الوقت)</span></div>' +
+    html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+      '<span>خريطة الساعات<span class="heatLegend" aria-hidden="true">أقل<i></i><i></i><i></i><i></i>أكثر</span></span>' +
+      '<span class="seg"><button type="button" data-heat="period" class="' + (heatScope === 'period' ? 'on' : '') + '">الفترة</button>' +
+      '<button type="button" data-heat="all" class="' + (heatScope === 'all' ? 'on' : '') + '">كل الوقت</button></span></div>' +
       '<div class="heat">' + heatRow(0) + '</div>' +
       '<div class="heatAxis">' +
         '<span><b>' + hourLabel(0) + '</b>فجر</span>' +
@@ -2287,6 +2568,7 @@
       '</div></div>';
 
     app.innerHTML = html;
+    staggerIn(app);
 
     // The ring sweeps in: every segment starts at the full circumference and
     // eases to its own offset on the next two frames, so the CSS transition
@@ -2317,6 +2599,7 @@
           segEls[s3].style.opacity = off2 ? '' : (hit ? '1' : '0.32');
           segEls[s3].style.filter = hit ? 'brightness(1.22)' : '';
         }
+        paintRing(off2 ? null : idx);
         haptic(10);
       });
       ringRows[rw].addEventListener('keydown', function(e){
@@ -2335,6 +2618,14 @@
     for(var sp2 = 0; sp2 < sp.length; sp2++){
       sp[sp2].addEventListener('click', function(e){ chartSpan = parseInt(e.currentTarget.getAttribute('data-span'), 10) || 14; renderStats(); });
     }
+    var hsp = app.querySelectorAll('[data-heat]');
+    for(var hs = 0; hs < hsp.length; hs++){
+      hsp[hs].addEventListener('click', function(e){
+        heatScope = e.currentTarget.getAttribute('data-heat') === 'period' ? 'period' : 'all';
+        haptic(10);
+        renderStats();
+      });
+    }
 
     // Tap a bar or an hour cell: it lights up and the exact value is printed
     // under the chart, because a title tooltip never shows on a phone.
@@ -2346,9 +2637,19 @@
       cols[bc].addEventListener('click', function(e){
         haptic(10);
         var i2 = parseInt(e.currentTarget.getAttribute('data-bar'), 10);
-        for(var z = 0; z < cols.length; z++) cols[z].classList.toggle('on', z === i2);
-        var v = vals[i2], rd = document.getElementById('barRead');
-        if(rd && v){
+        // Tapping the column that is already open closes it again, so the chart
+        // never traps the readout on one day.
+        var off = e.currentTarget.classList.contains('on');
+        for(var z = 0; z < cols.length; z++) cols[z].classList.toggle('on', !off && z === i2);
+        var rd = document.getElementById('barRead');
+        if(!rd) return;
+        if(off){
+          rd.textContent = 'دوس على أي عمود تشوف مدة اليوم بالظبط.';
+          rd.classList.remove('on');
+          return;
+        }
+        var v = vals[i2];
+        if(v){
           rd.textContent = fmtDayLong(parseDay(v.key)) + ' — ' + (v.ms > 0 ? 'ذاكرت ' + fmtDur(v.ms) : 'مفيش مذاكرة مسجلة');
           rd.classList.add('on');
         }
@@ -2420,7 +2721,7 @@
     for(var oi = 0; oi < withRec.length; oi++){
       var so = withRec[oi];
       pillHtml += '<button type="button" data-flt="' + esc(so.id) + '" class="' + (sesFilter === so.id ? 'on' : '') + '">' +
-        '<span style="display:inline-block;width:8px;height:8px;border-radius:3px;background:' + so.color + ';margin-inline-end:6px;vertical-align:middle"></span>' +
+        '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + so.color + ';margin-inline-end:6px;vertical-align:middle"></span>' +
         esc(so.name) + ' <b>' + bySub[so.id].n + '</b></button>';
     }
     if(bySub['__none']){
@@ -2446,8 +2747,9 @@
         '<button class="bigBtn pri" type="button" id="addSes">+ سجّل جلسة فاتت</button>' +
         '<button class="bigBtn" type="button" id="addBrk">+ سجّل استراحة فاتت</button>' +
       '</div>' +
+      '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في الملاحظات أو المواد..." aria-label="بحث في الجلسات"></div>' +
       '<div class="sesFilters">' + pillHtml + '</div>' +
-      '<div class="sesTot">' + totHtml + '</div>';
+      '<div class="sesTot" id="sesTot">' + totHtml + '</div>';
 
     if(!groups.length){
       html += '<div class="empty">' + (sesFilter
@@ -2456,7 +2758,7 @@
     }else{
       for(var g = 0; g < groups.length; g++){
         var grp = groups[g];
-        html += '<div class="dayHead">' + fmtDayLong(parseDay(grp.key)) + ' · ' + fmtDur(grp.ms) + '</div>';
+        html += '<div class="dayHead" data-head="' + grp.key + '">' + fmtDayLong(parseDay(grp.key)) + ' · ' + fmtDur(grp.ms) + '</div>';
         for(var r = 0; r < grp.list.length; r++){
           var it = grp.list[r];
           var isB = it.kind === 'break';
@@ -2464,7 +2766,12 @@
           var nm = isB ? 'استراحة' + (it.sid ? ' من ' + subjectName(state, it.sid) : '') : (it.sid ? subjectName(state, it.sid) : 'مادة قديمة');
           var sub = fmtTime(it.s) + ' → ' + fmtTime(it.e);
           if(!isB && it.note) sub += ' · ' + esc(it.note);
-          html += '<div class="sesRow' + (isB ? ' brk' : '') + '" data-open="' + esc(it.id) + '" data-kind="' + it.kind + '">' +
+          // Everything the search box needs is carried on the row, so filtering
+          // is a class toggle instead of a re-render that would restart the
+          // entrance animation on every keystroke.
+          var qraw = normAr(nm + ' ' + fmtTime(it.s) + ' ' + fmtTime(it.e) + ' ' + (it.note || '') + ' ' + fmtDayLong(parseDay(grp.key)));
+          html += '<div class="sesRow' + (isB ? ' brk' : '') + '" data-open="' + esc(it.id) + '" data-kind="' + it.kind + '"' +
+            ' data-head="' + grp.key + '" data-ms="' + (it.e - it.s) + '" data-study="' + (isB ? '0' : '1') + '" data-q="' + esc(qraw) + '">' +
             '<span class="dot" style="background:' + col + '"></span>' +
             '<div class="meta"><div class="nm">' + esc(nm) + '</div><div class="sub">' + sub + '</div></div>' +
             '<div class="dur">' + fmtDur(it.e - it.s) + '</div>' +
@@ -2476,6 +2783,7 @@
     }
     html += '</div></div>';
     app.innerHTML = html;
+    staggerIn(app);
 
     document.getElementById('sesBack').addEventListener('click', render);
     document.getElementById('addSes').addEventListener('click', function(){ openIntervalSheet(null, 'study'); });
@@ -2487,6 +2795,43 @@
         haptic(10);
         renderSessions();
       });
+    }
+    var searchEl = document.getElementById('sesSearch');
+    if(searchEl){
+      var totEl = document.getElementById('sesTot');
+      var applySearch = function(){
+        var q = normAr(String(searchEl.value || '').trim());
+        var rowsAll = app.querySelectorAll('.sesRow[data-q]');
+        var visMs = 0, visN = 0, heads = {};
+        for(var i3 = 0; i3 < rowsAll.length; i3++){
+          var row = rowsAll[i3];
+          var hit = !q || row.getAttribute('data-q').indexOf(q) >= 0;
+          row.classList.toggle('hidden', !hit);
+          if(hit){
+            if(row.getAttribute('data-study') === '1'){
+              visMs += parseInt(row.getAttribute('data-ms'), 10) || 0;
+              visN++;
+            }
+            heads[row.getAttribute('data-head')] = 1;
+          }
+        }
+        var hEls = app.querySelectorAll('[data-head]');
+        for(var i4 = 0; i4 < hEls.length; i4++){
+          var hk = hEls[i4].getAttribute('data-head');
+          if(hEls[i4].classList.contains('sesRow')) continue;
+          hEls[i4].classList.toggle('hidden', !!q && !heads[hk]);
+        }
+        if(totEl){
+          if(q){
+            totEl.innerHTML = 'نتيجة البحث: <b>' + fmtDur(visMs) + '</b> · ' + sesCount(visN);
+          }else{
+            totEl.innerHTML = sesFilter
+              ? 'المادة المختارة: <b>' + fmtDur(fltTotal) + '</b> · ' + sesCount(fltCount)
+              : 'إجمالي المذاكرة: <b>' + fmtDur(allStudy) + '</b> · ' + sesCount(allCount);
+          }
+        }
+      };
+      searchEl.addEventListener('input', applySearch);
     }
     var csvBtn = document.getElementById('sesCsv');
     if(csvBtn) csvBtn.addEventListener('click', doExportCsv);
@@ -2570,6 +2915,7 @@
     var noteEl = document.getElementById('sesNote');
     noteEl.value = rec && rec.note ? rec.note : '';
     noteEl.parentElement.classList.toggle('hidden', sesMode === 'break');
+    paintSesChips();
     document.getElementById('sesDel').classList.toggle('hidden', !rec);
     document.getElementById('sesDel').textContent = sesMode === 'break' ? 'مسح الاستراحة' : 'مسح الجلسة';
     paintSesPreview();
@@ -3008,7 +3354,7 @@
           '<div class="meta"><div class="nm">' + esc(s.name) + '</div><div class="sub">' +
             (t.n ? sesCount(t.n) + ' · ' + fmtDur(t.ms) : 'لسه مفيش جلسات') +
             (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') + '</div></div>' +
-          '<div class="dur" style="font-size:12px;color:#6f787d">تعديل ›</div>' +
+          '<div class="dur" style="font-size:12px;color:var(--accent)">تعديل ‹</div>' +
         '</div>';
       }
     }
@@ -3019,13 +3365,14 @@
         html += '<div class="sesRow" data-sub="' + esc(ar.id) + '" style="opacity:.7">' +
           '<span class="dot" style="background:' + ar.color + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
-          '<div class="dur" style="font-size:12px;color:#6f787d">رجّع ›</div>' +
+          '<div class="dur" style="font-size:12px;color:var(--accent)">رجّع ‹</div>' +
         '</div>';
       }
     }
     html += '<div class="subT" style="margin-top:18px">مسح مادة عندها جلسات بيأرشفها بدل ما يمسح الجلسات، عشان الإحصائيات تفضل صح.</div>' +
       '</div></div>';
     app.innerHTML = html;
+    staggerIn(app);
     document.getElementById('subjBack').addEventListener('click', render);
     document.getElementById('addSubj').addEventListener('click', function(){ openSubjectSheet(null); });
     var rows = app.querySelectorAll('[data-sub]');
@@ -3233,6 +3580,24 @@
   document.getElementById('sesNote').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('sesSave').click(); }
   });
+  // Quick tags: one tap fills the note (or clears it when it is already the
+  // note), so a session can be labelled without opening the keyboard.
+  (function(){
+    var box = document.getElementById('sesChips');
+    if(!box) return;
+    var note = document.getElementById('sesNote');
+    var btns = box.querySelectorAll('[data-chip]');
+    for(var i = 0; i < btns.length; i++){
+      btns[i].addEventListener('click', function(e){
+        var t = e.currentTarget.getAttribute('data-chip');
+        note.value = String(note.value || '').trim() === t ? '' : t;
+        paintSesChips();
+        haptic(8);
+      });
+    }
+    note.addEventListener('input', paintSesChips);
+    note.addEventListener('change', paintSesChips);
+  })();
 
   document.getElementById('tgtSave').addEventListener('click', function(){
     var custom = parseInt(String(document.getElementById('tgtCustom').value || '').trim(), 10);
@@ -3338,6 +3703,10 @@
       sesCount: sesCount, dayCount: dayCount, heroParts: heroParts, chime: chime,
       setStatsKind: function(k){ statsKind = k; }, setChartSpan: function(v){ chartSpan = v; },
       doExportCsv: doExportCsv, setSesFilter: function(v){ sesFilter = v || null; },
+      quickBreak: quickBreak, quickResumePill: quickResumePill, lastStudiedSid: lastStudiedSid,
+      setHeatScope: function(v){ heatScope = v === 'period' ? 'period' : 'all'; },
+      getHeatScope: function(){ return heatScope; },
+      normAr: normAr, bezelTicks: bezelTicks, noteChipsHtml: noteChipsHtml, staggerIn: staggerIn,
       isMuted: isMuted, setMuted: setMuted, paintSesPreview: paintSesPreview,
       setScreen: function(v){ screen = v; }, getScreen: function(){ return screen; },
       getState: function(){ return load(); }, setState: function(v){ save(v); },

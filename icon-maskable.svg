@@ -10,6 +10,17 @@
       <stop offset="55%" stop-color="#DFAD3B"/>
       <stop offset="100%" stop-color="#A97B1E"/>
     </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF3C4" stop-opacity=".85"/>
+      <stop offset="38%" stop-color="#F7D774" stop-opacity=".10"/>
+      <stop offset="62%" stop-color="#FFF3C4" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#FFF3C4" stop-opacity=".45"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF0BC"/>
+      <stop offset="52%" stop-color="#F7D774"/>
+      <stop offset="100%" stop-color="#DFAD3B"/>
+    </linearGradient>
     <radialGradient id="dial" cx="50%" cy="36%" r="72%">
       <stop offset="0%" stop-color="#1A1609"/>
       <stop offset="100%" stop-color="#080704"/>
@@ -17,16 +28,18 @@
   </defs>
   <rect width="512" height="512" fill="#050505"/>
   <rect width="512" height="512" fill="url(#glow)"/>
-  <!-- Android crops maskable icons to any shape: the dial sits inside
-       the central 68% so no mask can reach the ring. -->
-  <g transform="translate(256 256) scale(1.12) translate(-256 -256)">
-  <g id="emblem">
-    <circle cx="256" cy="256" r="150" fill="none" stroke="url(#bezel)" stroke-width="9" opacity=".95"/>
+  <!-- Android crops maskable icons to any shape it likes: the outer bezel
+       sits inside the central 66% safe zone (~17% padding per side) so no
+       circle, squircle or teardrop mask can ever reach the ring. -->
+  <g transform="translate(256 256) scale(1.08) translate(-256 -256)">
+    <g id="emblem">
+    <circle cx="256" cy="256" r="150" fill="none" stroke="url(#bezel)" stroke-width="9" opacity=".97"/>
+    <circle cx="256" cy="256" r="150" fill="none" stroke="url(#sheen)" stroke-width="3.4" opacity=".55"/>
     <circle cx="256" cy="256" r="132" fill="none" stroke="rgba(229,185,76,0.18)" stroke-width="19"/>
-    <circle cx="256" cy="256" r="132" fill="none" stroke="#F7D774" stroke-width="19" stroke-linecap="round"
-            stroke-dasharray="622.0 829.4" transform="rotate(-90 256 256)"/>
-    <circle cx="256" cy="256" r="132" fill="none" stroke="rgba(255,247,220,0.35)" stroke-width="2"
-            stroke-dasharray="622.0 829.4" transform="rotate(-90 256 256)"/>
+    <circle cx="256" cy="256" r="132" fill="none" stroke="url(#arc)" stroke-width="19" stroke-linecap="round"
+            stroke-dasharray="597.2 829.4" transform="rotate(-90 256 256)"/>
+    <circle cx="256" cy="256" r="132" fill="none" stroke="rgba(255,247,220,0.34)" stroke-width="2"
+            stroke-dasharray="597.2 829.4" transform="rotate(-90 256 256)"/>
     <circle cx="256" cy="256" r="112" fill="none" stroke="rgba(229,185,76,0.20)" stroke-width="1.4"/>
     <g stroke="rgba(247,215,116,0.72)" stroke-width="4" stroke-linecap="round">
       <line x1="256" y1="152" x2="256" y2="165"/>
@@ -51,6 +64,6 @@
     </g>
     <circle cx="256" cy="256" r="16" fill="#E5B94C"/>
     <circle cx="256" cy="256" r="6.4" fill="#120D02"/>
-  </g>
+    </g>
   </g>
 </svg>

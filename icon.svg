@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="مذاكرتي">
+  <title>مذاكرتي — obsidian and gold</title>
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="40%" r="64%">
+      <stop offset="0%" stop-color="#1C160A"/>
+      <stop offset="100%" stop-color="#050505"/>
+    </radialGradient>
+    <linearGradient id="bezel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F7D774"/>
+      <stop offset="55%" stop-color="#DFAD3B"/>
+      <stop offset="100%" stop-color="#A97B1E"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF3C4" stop-opacity=".85"/>
+      <stop offset="38%" stop-color="#F7D774" stop-opacity=".10"/>
+      <stop offset="62%" stop-color="#FFF3C4" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#FFF3C4" stop-opacity=".45"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF0BC"/>
+      <stop offset="52%" stop-color="#F7D774"/>
+      <stop offset="100%" stop-color="#DFAD3B"/>
+    </linearGradient>
+    <radialGradient id="dial" cx="50%" cy="36%" r="72%">
+      <stop offset="0%" stop-color="#1A1609"/>
+      <stop offset="100%" stop-color="#080704"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="#050505"/>
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <!-- The "any" icon: the dial fills ~69% of the canvas, the same weight
+       as the home-screen icon on every platform. -->
+  <g transform="translate(256 256) scale(1.15) translate(-256 -256)">
+    <g id="emblem">
+    <circle cx="256" cy="256" r="150" fill="none" stroke="url(#bezel)" stroke-width="9" opacity=".97"/>
+    <circle cx="256" cy="256" r="150" fill="none" stroke="url(#sheen)" stroke-width="3.4" opacity=".55"/>
+    <circle cx="256" cy="256" r="132" fill="none" stroke="rgba(229,185,76,0.18)" stroke-width="19"/>
+    <circle cx="256" cy="256" r="132" fill="none" stroke="url(#arc)" stroke-width="19" stroke-linecap="round"
+            stroke-dasharray="597.2 829.4" transform="rotate(-90 256 256)"/>
+    <circle cx="256" cy="256" r="132" fill="none" stroke="rgba(255,247,220,0.34)" stroke-width="2"
+            stroke-dasharray="597.2 829.4" transform="rotate(-90 256 256)"/>
+    <circle cx="256" cy="256" r="112" fill="none" stroke="rgba(229,185,76,0.20)" stroke-width="1.4"/>
+    <g stroke="rgba(247,215,116,0.72)" stroke-width="4" stroke-linecap="round">
+      <line x1="256" y1="152" x2="256" y2="165"/>
+      <line x1="308" y1="165.9" x2="301.5" y2="177.2"/>
+      <line x1="346.1" y1="204" x2="334.8" y2="210.5"/>
+      <line x1="360" y1="256" x2="347" y2="256"/>
+      <line x1="346.1" y1="308" x2="334.8" y2="301.5"/>
+      <line x1="308" y1="346.1" x2="301.5" y2="334.8"/>
+      <line x1="256" y1="360" x2="256" y2="347"/>
+      <line x1="204" y1="346.1" x2="210.5" y2="334.8"/>
+      <line x1="165.9" y1="308" x2="177.2" y2="301.5"/>
+      <line x1="152" y1="256" x2="165" y2="256"/>
+      <line x1="165.9" y1="204" x2="177.2" y2="210.5"/>
+      <line x1="204" y1="165.9" x2="210.5" y2="177.2"/>
+    </g>
+    <circle cx="256" cy="256" r="120" fill="none" stroke="rgba(255,247,220,0.10)" stroke-width="1.2"/>
+    <circle cx="256" cy="256" r="96" fill="url(#dial)"/>
+    <circle cx="256" cy="256" r="96" fill="none" stroke="rgba(247,215,116,0.22)" stroke-width="1.6"/>
+    <g stroke="#FAF6EC" stroke-width="19" stroke-linecap="round" fill="none">
+      <line x1="256" y1="256" x2="256" y2="184"/>
+      <line x1="256" y1="256" x2="320.5" y2="293.2"/>
+    </g>
+    <circle cx="256" cy="256" r="16" fill="#E5B94C"/>
+    <circle cx="256" cy="256" r="6.4" fill="#120D02"/>
+    </g>
+  </g>
+</svg>
