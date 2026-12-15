@@ -589,6 +589,38 @@
     font-size:12.5px;font-weight:750;padding:9px 16px;cursor:pointer;white-space:nowrap;
   }
 
+  /* ---------- micro-interactions (v7) ---------- */
+  @keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+  .body,.hero,.subjects{animation:viewIn .22s var(--ease) both}
+  @keyframes barRise{from{transform:scaleY(.08);opacity:.4}to{transform:scaleY(1);opacity:1}}
+  .bars .col i{transform-origin:bottom;animation:barRise .44s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(var(--bi,0) * 14ms)}
+  .ringWrap circle{transition:stroke-dashoffset .55s cubic-bezier(.22,1,.36,1),opacity .2s ease,filter .2s ease}
+  .insRow[data-ring-sid]{cursor:pointer;-webkit-user-select:none;user-select:none}
+  .insRow.sel{background:rgba(255,255,255,.06)}
+  .insRow.sel .nm{color:#fff}
+  .subj .nm{min-width:0;flex:0 1 auto}
+  .subj .play{flex:none;margin-inline-start:auto;width:15px;height:15px;opacity:.45;color:var(--sc,#8b7bff)}
+  .subj.on .onBadge{
+    margin-inline-start:auto;flex:none;display:inline-flex;align-items:center;gap:5px;
+    font-size:10px;font-weight:700;color:#d8d2ff;background:var(--accent-soft);
+    border:1px solid var(--accent-line);border-radius:999px;padding:2px 7px;white-space:nowrap;
+  }
+  .subj.on .onBadge i{width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px currentColor;animation:recPulse 1.8s var(--ease) infinite}
+  @keyframes recPulse{0%,100%{opacity:.55;transform:scale(.85)}50%{opacity:1;transform:scale(1.18)}}
+  .goal[data-goal-sid]{cursor:pointer}
+  .goal[data-goal-sid]:active{opacity:.7}
+  .noteWrap{position:relative;margin-top:12px}
+  .noteWrap .noteIn{margin-top:0;padding-inline-end:40px}
+  .noteX{
+    position:absolute;inset-inline-end:7px;top:50%;transform:translateY(-50%);
+    width:26px;height:26px;border-radius:50%;border:0;display:none;place-items:center;
+    background:rgba(255,255,255,.12);color:#cfc7ff;font-size:15px;line-height:1;cursor:pointer;padding:0;
+  }
+  .noteX.on{display:grid}
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation:none !important;transition:none !important}
+  }
+
   @media (max-width:380px){
     /* native date/time controls clip their own AM/PM segment when squeezed */
     .field input{font-size:15px;padding:12px 10px}
@@ -734,6 +766,8 @@
     copy: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<rect x="8.4" y="8.4" width="11.4" height="11.4" rx="2.8" stroke="currentColor" stroke-width="1.8"/>' +
       '<path d="M15.6 5.4H6.6a2.2 2.2 0 0 0-2.2 2.2v8.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    play: '<svg class="play" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<path d="M8.2 5.2 18.4 12 8.2 18.8V5.2Z" fill="currentColor" opacity=".9"/></svg>',
     medal: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<circle cx="12" cy="15.2" r="5.2" stroke="currentColor" stroke-width="1.7"/>' +
       '<path d="M8.7 10.4 6.2 2.9h4l1.8 4.2 1.8-4.2h4l-2.5 7.5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>' +
@@ -1079,6 +1113,15 @@
 
   function uid(){ return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3); }
 
+  // A short buzz where the platform offers one (Android Chrome). iOS Safari has
+  // no vibrate, so the call is a silent no-op there rather than an error.
+  function haptic(pattern){
+    try{ if(navigator.vibrate) navigator.vibrate(pattern); }catch(e){}
+  }
+  function prefersReduced(){
+    try{ return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(e){ return false; }
+  }
+
   function showToast(text, undoable){
     toastText.textContent = text;
     undoBtn.style.display = undoable ? '' : 'none';
@@ -1142,6 +1185,7 @@
       showToast('المادة دي بتتسجل دلوقتي أصلاً');
       return;
     }
+    haptic(10);
     // A timer under 15s is thrown away by the switch rather than closed, so the
     // toast must not claim it was closed.
     var before = null;
@@ -1159,6 +1203,7 @@
   function stopAll(){
     state = load();
     if(!state || !state.active) return;
+    haptic([14, 45, 18]);
     captureLiveNote();
     var a = state.active, now = Date.now();
     var label = a.type === 'study' ? subjectName(state, a.sid) : 'الاستراحة';
@@ -1190,6 +1235,7 @@
   function toggleBreak(){
     state = load();
     if(!state) return;
+    haptic(10);
     captureLiveNote();
     var now = Date.now();
     if(state.active && state.active.type === 'break'){
@@ -1369,7 +1415,8 @@
         '<div class="clock"><span id="liveClock" dir="ltr">' + fmtClock(actMs) + '</span></div>' +
         '<div class="since">بدأت ' + fmtTime(act.s) + '</div>' +
         (isBrk ? '' :
-          '<input class="noteIn" id="liveNote" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
+          '<div class="noteWrap"><input class="noteIn" id="liveNote" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
+          '<button class="noteX' + (String(act.note || '').trim() ? ' on' : '') + '" id="btnClearNote" type="button" aria-label="مسح الملاحظة">&times;</button></div>' +
           targetBlock(act, now)) +
         '<div class="acts">' +
           '<button class="stop" type="button" id="btnStop">إيقاف</button>' +
@@ -1413,7 +1460,8 @@
         var on = act && act.type === 'study' && act.sid === s.id;
         var wide = (i === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
         html += '<button class="subj' + (on ? ' on' : '') + wide + '" type="button" data-subj="' + esc(s.id) + '" style="--sc:' + s.color + '">' +
-          '<span class="top"><span class="dot" style="background:' + s.color + '"></span><span class="nm">' + esc(s.name) + '</span></span>' +
+          '<span class="top"><span class="dot" style="background:' + s.color + '"></span><span class="nm">' + esc(s.name) + '</span>' +
+            (on ? '<span class="onBadge" aria-hidden="true"><i></i>شغالة</span>' : ICO.play) + '</span>' +
           '<span class="tm" id="subjTm_' + esc(s.id) + '">' + (on ? 'شغالة دلوقتي · ' + fmtDur(ms) : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) + '</span>' +
         '</button>';
       }
@@ -1442,7 +1490,7 @@
       for(var g = 0; g < goals.length; g++){
         var sub = goals[g], done = todayStudy.bySubj[sub.id] || 0;
         var pct = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
-        html += '<div class="goal">' +
+        html += '<div class="goal" data-goal-sid="' + esc(sub.id) + '" role="button" tabindex="0">' +
           '<div class="gl"><span class="dot" style="background:' + sub.color + '"></span><span class="nm">' + esc(sub.name) + '</span>' +
           '<span class="vl" id="gvl_' + esc(sub.id) + '">' + fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000) + '</span></div>' +
           '<div class="track' + (pct >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + pct + '%"></i></div>' +
@@ -1488,12 +1536,27 @@
       render();
     });
     if((el = document.getElementById('liveNote'))){
+      var clearBtn = document.getElementById('btnClearNote');
+      var syncClear = function(){
+        if(!clearBtn) return;
+        clearBtn.classList.toggle('on', !!String(el.value || '').trim());
+      };
       el.addEventListener('input', function(e){
+        syncClear();
         if(!state.active) return;
         state.active.note = String(e.target.value || '').slice(0, 40);
         clearTimeout(noteTimer);
         noteTimer = setTimeout(function(){ save(state); }, 400);
       });
+      if(clearBtn){
+        clearBtn.addEventListener('click', function(){
+          el.value = '';
+          clearTimeout(noteTimer);
+          if(state && state.active){ state.active.note = ''; save(state); }
+          syncClear();
+          el.focus();
+        });
+      }
       // Leaving the field writes the note at once: with only the 400ms debounce,
       // closing the app right after typing could drop the last characters.
       var flushNote = function(){
@@ -1504,6 +1567,16 @@
       };
       el.addEventListener('blur', flushNote);
       el.addEventListener('change', flushNote);
+    }
+    var goalRows = app.querySelectorAll('[data-goal-sid]');
+    for(var gr = 0; gr < goalRows.length; gr++){
+      goalRows[gr].addEventListener('click', function(e){ openSubjectSheet(e.currentTarget.getAttribute('data-goal-sid')); });
+      goalRows[gr].addEventListener('keydown', function(e){
+        if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){
+          e.preventDefault();
+          openSubjectSheet(e.currentTarget.getAttribute('data-goal-sid'));
+        }
+      });
     }
     var subs = app.querySelectorAll('[data-subj]');
     for(var q = 0; q < subs.length; q++){
@@ -1584,6 +1657,7 @@
     if(done && !act.targetHit){
       act.targetHit = true;
       save(state);
+      haptic([14, 45, 18]);
       chime();
       var lv = document.querySelector('.live');
       if(lv) lv.classList.add('done');
@@ -1694,10 +1768,12 @@
         segs += '<circle cx="' + CX + '" cy="' + CY + '" r="' + RING + '" fill="none" stroke="' + col + '" stroke-width="17" ' +
           (keys.length === 1 ? 'stroke-linecap="round" ' : '') +
           'stroke-dasharray="' + draw.toFixed(2) + ' ' + (C - draw).toFixed(2) + '" ' +
-          'stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 ' + CX + ' ' + CY + ')"/>';
+          'stroke-dashoffset="' + C.toFixed(2) + '" data-target-offset="' + (-off).toFixed(2) + '" data-ring-idx="' + i + '" ' +
+          'transform="rotate(-90 ' + CX + ' ' + CY + ')"/>';
         off += len;
         var pc = Math.round((v / total) * 100);
-        legend += '<div class="insRow">' +
+        legend += '<div class="insRow" data-ring-sid="' + esc(keys[i]) + '" data-ring-idx="' + i + '" role="button" tabindex="0" aria-label="' +
+          esc(subjectName(state, keys[i]) + ' — ' + pc + '%') + '">' +
           '<span class="dot" style="background:' + col + '"></span>' +
           '<div class="insBody">' +
             '<div class="insTop"><span class="nm">' + esc(keys[i] === '__none' ? 'مادة قديمة' : subjectName(state, keys[i])) + '</span>' +
@@ -1748,7 +1824,7 @@
     for(var b = 0; b < vals.length; b++){
       var h = Math.round((vals[b].ms / maxV) * 100);
       var cls = vals[b].ms <= 0 ? 'zero' : (vals[b].ms === maxV ? 'hi' : '');
-      barsHtml += '<div class="col" role="button" tabindex="0" data-bar="' + b + '" aria-label="' +
+      barsHtml += '<div class="col" role="button" tabindex="0" data-bar="' + b + '" style="--bi:' + b + '" aria-label="' +
           esc(fmtDayShort(parseDay(vals[b].key)) + ' — ' + fmtDur(vals[b].ms)) + '">' +
         '<i class="' + cls + '" style="height:' + (vals[b].ms > 0 ? Math.max(4, h) : 3) + '%"></i></div>';
     }
@@ -1833,6 +1909,43 @@
       '</div></div>';
 
     app.innerHTML = html;
+
+    // The ring sweeps in: every segment starts at the full circumference and
+    // eases to its own offset on the next two frames, so the CSS transition
+    // has a starting value to animate from.
+    var segEls = app.querySelectorAll('.ringWrap circle[data-target-offset]');
+    var applyRing = function(){
+      for(var sg = 0; sg < segEls.length; sg++){
+        segEls[sg].setAttribute('stroke-dashoffset', segEls[sg].getAttribute('data-target-offset'));
+      }
+    };
+    if(segEls.length){
+      if(prefersReduced()) applyRing();
+      else requestAnimationFrame(function(){ requestAnimationFrame(applyRing); });
+    }
+
+    // Tap a subject row to isolate its slice; tap it again to bring the whole
+    // ring back.
+    var ringRows = app.querySelectorAll('[data-ring-sid]');
+    for(var rw = 0; rw < ringRows.length; rw++){
+      ringRows[rw].addEventListener('click', function(e){
+        var idx = parseInt(e.currentTarget.getAttribute('data-ring-idx'), 10);
+        var off2 = e.currentTarget.classList.contains('sel');
+        for(var r2 = 0; r2 < ringRows.length; r2++){
+          ringRows[r2].classList.toggle('sel', !off2 && parseInt(ringRows[r2].getAttribute('data-ring-idx'), 10) === idx);
+        }
+        for(var s3 = 0; s3 < segEls.length; s3++){
+          var hit = !off2 && parseInt(segEls[s3].getAttribute('data-ring-idx'), 10) === idx;
+          segEls[s3].style.opacity = off2 ? '' : (hit ? '1' : '0.32');
+          segEls[s3].style.filter = hit ? 'brightness(1.22)' : '';
+        }
+        haptic(10);
+      });
+      ringRows[rw].addEventListener('keydown', function(e){
+        if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){ e.preventDefault(); e.currentTarget.click(); }
+      });
+    }
+
     document.getElementById('stBack').addEventListener('click', render);
     document.getElementById('stBack2').addEventListener('click', render);
     document.getElementById('stCopy').addEventListener('click', function(){ copySummary(state, r, cur, prev, stk, statsKind); });
@@ -1849,7 +1962,11 @@
     // under the chart, because a title tooltip never shows on a phone.
     var cols = app.querySelectorAll('[data-bar]');
     for(var bc = 0; bc < cols.length; bc++){
+      cols[bc].addEventListener('keydown', function(e){
+        if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){ e.preventDefault(); e.currentTarget.click(); }
+      });
       cols[bc].addEventListener('click', function(e){
+        haptic(10);
         var i2 = parseInt(e.currentTarget.getAttribute('data-bar'), 10);
         for(var z = 0; z < cols.length; z++) cols[z].classList.toggle('on', z === i2);
         var v = vals[i2], rd = document.getElementById('barRead');
@@ -1861,7 +1978,11 @@
     }
     var cells = app.querySelectorAll('[data-hour]');
     for(var hc = 0; hc < cells.length; hc++){
+      cells[hc].addEventListener('keydown', function(e){
+        if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){ e.preventDefault(); e.currentTarget.click(); }
+      });
       cells[hc].addEventListener('click', function(e){
+        haptic(10);
         var h2 = parseInt(e.currentTarget.getAttribute('data-hour'), 10);
         for(var z2 = 0; z2 < cells.length; z2++) cells[z2].classList.toggle('sel', z2 === h2);
         var val2 = hourRange.byHour[h2] || 0, rd2 = document.getElementById('heatRead');
@@ -2255,6 +2376,45 @@
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape') closeSheet(); });
   var closeBtns = document.querySelectorAll('[data-close]');
   for(var cb = 0; cb < closeBtns.length; cb++) closeBtns[cb].addEventListener('click', closeSheet);
+
+  // Swipe a sheet down to dismiss it: the drag only starts from the handle or
+  // the header, and only while the sheet is scrolled to its top, so scrolling
+  // a long sheet still works. Past 75px it closes, short of that it snaps back.
+  (function(){
+    var sheets = document.querySelectorAll('.sheet');
+    for(var i = 0; i < sheets.length; i++) swipeSheet(sheets[i]);
+    function swipeSheet(sheet){
+      var sy = 0, dy = 0, drag = false;
+      sheet.addEventListener('touchstart', function(e){
+        if(!sheet.classList.contains('on') || !e.touches || e.touches.length !== 1) return;
+        if(sheet.scrollTop > 0) return;
+        var t = e.touches[0], rect = sheet.getBoundingClientRect();
+        var head = sheet.querySelector('.top');
+        var limit = head ? head.getBoundingClientRect().bottom + 10 : rect.top + 60;
+        if(t.clientY > limit) return;
+        drag = true; sy = t.clientY; dy = 0;
+        sheet.style.transition = 'none';
+      }, { passive: true });
+      sheet.addEventListener('touchmove', function(e){
+        if(!drag || !e.touches || !e.touches.length) return;
+        var d = e.touches[0].clientY - sy;
+        if(d < 0) d = 0;
+        dy = d;
+        if(e.cancelable) e.preventDefault();
+        sheet.style.transform = 'translateY(' + d + 'px)';
+      }, { passive: false });
+      function endSwipe(){
+        if(!drag) return;
+        drag = false;
+        sheet.style.transition = '';
+        sheet.style.transform = '';
+        if(dy > 75) closeSheet();
+        dy = 0;
+      }
+      sheet.addEventListener('touchend', endSwipe);
+      sheet.addEventListener('touchcancel', endSwipe);
+    }
+  })();
 
   /* ---------- subjects ---------- */
   var sheetSubj = document.getElementById('shSubj');
