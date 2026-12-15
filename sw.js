@@ -1,5 +1,5 @@
 /* مذاكرتي — offline shell. Bump CACHE on every change. */
-var CACHE = 'mzakerati-v7';
+var CACHE = 'mzakerati-v8';
 // The Arabic face lives on Google Fonts; these origins get their own
 // cache-first branch so the font survives an offline reload.
 var FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
