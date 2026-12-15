@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="مذاكرتي">
+  <title>مذاكرتي — maskable icon</title>
+  <!-- Full-bleed 512x512 canvas: Android crops maskable icons to whatever shape
+       it likes, so the artwork itself stays inside the 80% safe zone. The clock
+       ring is drawn at 68% of the canvas (348px outer diameter) to leave a
+       comfortable margin. -->
+  <rect width="512" height="512" fill="#0c0e10"/>
+
+  <!-- clock ring: r=156.85, stroke 34.3 -> outer diameter 348 (68%) -->
+  <circle cx="256" cy="256" r="156.85" fill="none" stroke="#8b7bff" stroke-width="34.3"/>
+  <!-- lighter arc over the top-left of the ring -->
+  <path d="M334.43 120.14 A156.85 156.85 0 0 0 117.49 182.42" fill="none" stroke="#c4bbff" stroke-width="34.3"/>
+
+  <!-- hands -->
+  <g stroke="#f1f4f5" stroke-width="12.3" stroke-linecap="round" fill="none">
+    <path d="M256 256 L256 154"/>
+    <path d="M256 256 L367.9 331.5"/>
+  </g>
+  <circle cx="256" cy="256" r="23.3" fill="#8b7bff"/>
+</svg>

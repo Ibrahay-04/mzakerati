@@ -213,6 +213,8 @@
   .bigBtn:active{background:var(--card-2)}
   .bigBtn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:750}
   .bigBtn.danger{background:rgba(255,138,122,.1);border-color:rgba(255,138,122,.3);color:#ffb3a8}
+  .twoBtns{display:flex;gap:9px}
+  .twoBtns .bigBtn{margin-top:0;flex:1 1 0;min-width:0;padding:0 8px;font-size:13px}
   footer.tools{margin-top:24px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
   footer.tools button{
     background:none;border:0;padding:9px 1px;color:var(--muted);
@@ -398,6 +400,7 @@
   <p style="font-size:12.5px;color:#8a9398;line-height:1.75;margin:0">هدف مذاكرة كلي لليوم، جانب أهداف المواد.</p>
   <div class="field"><label for="goalMin">بالدقايق (240 = 4 ساعات)</label><input id="goalMin" type="number" inputmode="numeric" min="1" max="1440" step="15" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
   <button class="bigBtn pri" type="button" id="goalSave">حفظ</button>
+  <button class="bigBtn danger hidden" type="button" id="goalClear">مسح الهدف</button>
 </div>
 
 <div class="upd" id="upd" role="status"><span>تحديث جديد متاح</span><button type="button" id="updBtn">حدّث</button></div>
@@ -790,6 +793,28 @@
     return b;
   }
 
+  // One place decides what happens to a running timer when the user switches
+  // subject or flips into a break. A timer under 15s is a mis-tap: it is thrown
+  // away instead of saved as a junk record. A timer over 16h is a forgotten one:
+  // its real end time is asked for first and the switch waits for that. Anything
+  // else is closed as a normal record. False means the switch must wait.
+  function settleActiveBeforeSwitch(now){
+    if(!state || !state.active) return true;
+    var dur = now - state.active.s;
+    if(dur < MIN_JUNK){
+      state.active = null;
+      save(state);
+      return true;
+    }
+    if(dur > MAX_SES){
+      openEndSheet();
+      showToast('الجلسة دي أطول من ' + (MAX_SES / HOUR) + ' ساعة — حدّد وقت النهاية الأول');
+      return false;
+    }
+    closeActive(now);
+    return true;
+  }
+
   function startSubject(sid){
     state = load();
     if(!state) return;
@@ -800,7 +825,7 @@
       return;
     }
     var before = state.active ? (state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة') : null;
-    closeActive(now);
+    if(!settleActiveBeforeSwitch(now)) return;
     state.active = { type: 'study', sid: sid, s: now };
     save(state);
     warnShownFor = null;
@@ -846,12 +871,9 @@
     var now = Date.now();
     if(state.active && state.active.type === 'break'){
       var sid = state.active.sid;
-      if(now - state.active.s > MAX_SES){
-        openEndSheet();
-        showToast('الاستراحة دي أطول من ' + (MAX_SES / HOUR) + ' ساعة — حدّد وقت النهاية');
-        return;
-      }
-      closeActive(now);
+      // The same guards as a subject switch: a mis-tap break is dropped, a
+      // forgotten one asks for its end time before anything moves.
+      if(!settleActiveBeforeSwitch(now)) return;
       if(sid) state.active = { type: 'study', sid: sid, s: now };
       save(state);
       warnShownFor = null;
@@ -860,7 +882,7 @@
       return;
     }
     var keepSid = state.active ? state.active.sid : null;
-    closeActive(now);
+    if(!settleActiveBeforeSwitch(now)) return;
     state.active = { type: 'break', sid: keepSid, s: now };
     save(state);
     warnShownFor = null;
@@ -1051,6 +1073,11 @@
       '<div class="sub" id="heroSub">راحة ' + fmtDur(todayBrk.ms) + ' · نسبة الراحة ' + brkPct + '%</div>' +
     '</section>';
 
+    // "2 جلسة" is wrong Arabic: sesCount already knows جلستين/جلسات/جلسة. The
+    // unit keeps its small style, so the dual is written whole.
+    var sesN = todayStudy.count;
+    var sesHtml = sesN === 2 ? 'جلستين' : sesN + ' <small>' + arUnit(sesN, 'جلسة', 'جلستين', 'جلسات', 'جلسة') + '</small>';
+
     var live = state.subjects.filter(function(s){ return !s.archived; });
     if(live.length === 0){
       html += '<div class="empty">لسه مفيش مواد. ضيف المواد اللي بتذاكرها مرة واحدة (اسم ولون)، وبعد كده دوس على المادة عشان تبدأ تسجيل وقتها.</div>' +
@@ -1064,7 +1091,7 @@
         var wide = (i === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
         html += '<button class="subj' + (on ? ' on' : '') + wide + '" type="button" data-subj="' + esc(s.id) + '">' +
           '<span class="top"><span class="dot" style="background:' + s.color + '"></span><span class="nm">' + esc(s.name) + '</span></span>' +
-          '<span class="tm" id="subjTm_' + esc(s.id) + '">' + (on ? 'شغالة دلوقتي' : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) + '</span>' +
+          '<span class="tm" id="subjTm_' + esc(s.id) + '">' + (on ? 'شغالة دلوقتي · ' + fmtDur(ms) : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) + '</span>' +
         '</button>';
       }
       html += '</div>';
@@ -1100,7 +1127,7 @@
     }
 
     html += '<section class="row2">' +
-      '<div class="stat"><div class="k">جلسات النهاردة</div><div class="v">' + todayStudy.count + ' <small>' + arUnit(todayStudy.count, 'جلسة', 'جلسة', 'جلسات', 'جلسة') + '</small></div></div>' +
+      '<div class="stat"><div class="k">جلسات النهاردة</div><div class="v">' + sesHtml + '</div></div>' +
       '<div class="stat hero2"><div class="k">مذاكرة الأسبوع</div><div class="v" id="weekMs">' + fmtDur(weekStudy.ms) + '</div></div>' +
     '</section>' +
     '<button class="reportBtn" type="button" id="btnStats">📊 إحصائياتي التفصيلية</button>' +
@@ -1142,6 +1169,16 @@
         clearTimeout(noteTimer);
         noteTimer = setTimeout(function(){ save(state); }, 400);
       });
+      // Leaving the field writes the note at once: with only the 400ms debounce,
+      // closing the app right after typing could drop the last characters.
+      var flushNote = function(){
+        if(!state || !state.active) return;
+        clearTimeout(noteTimer);
+        state.active.note = String(el.value || '').slice(0, 40);
+        save(state);
+      };
+      el.addEventListener('blur', flushNote);
+      el.addEventListener('change', flushNote);
     }
     var subs = app.querySelectorAll('[data-subj]');
     for(var q = 0; q < subs.length; q++){
@@ -1183,7 +1220,7 @@
             if(gb.parentElement) gb.parentElement.classList.toggle('full', gp >= 100);
           }
         }
-        setTxt('subjTm_' + act.sid, 'النهاردة ' + fmtDur(done));
+        setTxt('subjTm_' + act.sid, 'شغالة دلوقتي · ' + fmtDur(done));
       }
 
       var dg = dayGoal();
@@ -1460,7 +1497,10 @@
     var html = '<div class="wrap"><header><span class="brand">الجلسات</span>' +
       '<button type="button" id="sesBack" style="background:none;border:0;color:#8a9398;font:inherit;font-size:12px;cursor:pointer">رجوع ×</button></header>' +
       '<div class="body">' +
-      '<button class="bigBtn pri" type="button" id="addSes">+ سجّل جلسة فاتت</button>';
+      '<div class="twoBtns">' +
+        '<button class="bigBtn pri" type="button" id="addSes">+ سجّل جلسة فاتت</button>' +
+        '<button class="bigBtn" type="button" id="addBrk">+ سجّل استراحة فاتت</button>' +
+      '</div>';
 
     if(!groups.length){
       html += '<div class="empty">مفيش جلسات لسه. اضغط على مادة في الرئيسية عشان تبدأ، أو سجّل جلسة فاتت من الزرار اللي فوق.</div>';
@@ -1489,6 +1529,7 @@
 
     document.getElementById('sesBack').addEventListener('click', render);
     document.getElementById('addSes').addEventListener('click', function(){ openIntervalSheet(null, 'study'); });
+    document.getElementById('addBrk').addEventListener('click', function(){ openIntervalSheet(null, 'break'); });
     var rows = app.querySelectorAll('[data-open]');
     for(var w = 0; w < rows.length; w++){
       rows[w].addEventListener('click', function(e){
@@ -1733,7 +1774,12 @@
   function paintTargetPicks(){
     var box = document.getElementById('tgtPicks');
     var btns = box.querySelectorAll('[data-t]');
-    for(var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', String(tgtPick) === btns[i].getAttribute('data-t'));
+    // While a custom duration is typed in the box, no preset stays lit — and
+    // "من غير هدف" does not light up either, which tgtPick=0 alone would do.
+    var custom = String(document.getElementById('tgtCustom').value || '').trim();
+    for(var i = 0; i < btns.length; i++){
+      btns[i].classList.toggle('on', !custom && String(tgtPick) === btns[i].getAttribute('data-t'));
+    }
   }
   function openTargetSheet(){
     state = load();
@@ -1761,6 +1807,7 @@
   function openGoalSheet(){
     var g = dayGoal();
     document.getElementById('goalMin').value = g ? String(g) : '';
+    document.getElementById('goalClear').classList.toggle('hidden', !g);
     openSheet(sheetGoal);
   }
   function saveGoal(){
@@ -2012,12 +2059,13 @@
         fileIn.value = '';
         return;
       }
-      // A backup can hold a session that was open when it was made. A timer
-      // left running for days would poison today's total, so it is settled here.
+      // A backup can hold a timer that was still running when it was made. The
+      // gap since the export is not study time, so it is always settled here —
+      // even a two-hour-old timer would otherwise count the whole gap as study.
       var openAsk = false;
-      if(s.active && (Date.now() - s.active.s) > MAX_SES){
-        openAsk = confirm('النسخة دي فيها جلسة شغالة بدأت ' + fmtTime(s.active.s) + ' (منذ ' +
-          fmtDur(Date.now() - s.active.s) + ').\nموافق: تحدد وقت نهايتها.\nإلغاء: تتشال من النسخة.');
+      if(s.active){
+        openAsk = confirm('النسخة دي فيها مؤقت مفتوح بدأ ' + fmtTime(s.active.s) + ' (منذ ' +
+          fmtDur(Math.max(0, Date.now() - s.active.s)) + ').\nموافق: تحدد وقت نهايته.\nإلغاء: يتشال من النسخة.');
         if(!openAsk) s.active = null;
       }
       save(s);
@@ -2103,7 +2151,19 @@
       paintTargetPicks();
     });
   }
+  // Typing a custom duration drops the preset highlight, so the sheet never
+  // shows two answers at once.
+  document.getElementById('tgtCustom').addEventListener('input', function(){
+    tgtPick = 0;
+    paintTargetPicks();
+  });
   document.getElementById('goalSave').addEventListener('click', saveGoal);
+  document.getElementById('goalClear').addEventListener('click', function(){
+    try{ localStorage.removeItem('study.dayGoal'); }catch(e){}
+    closeSheet();
+    render();
+    showToast('شلت هدف اليوم');
+  });
 
   undoBtn.addEventListener('click', function(){
     if(!lastAction) return;
@@ -2188,11 +2248,28 @@
   if(!('serviceWorker' in navigator) || location.protocol.indexOf('http') !== 0) return;
   var hadController = !!navigator.serviceWorker.controller;
   var upd = document.getElementById('upd'), updBtn = document.getElementById('updBtn');
+  var swReg = null;
   function showUpd(){ if(hadController && upd) upd.classList.add('on'); }
   navigator.serviceWorker.addEventListener('controllerchange', showUpd);
-  if(updBtn) updBtn.addEventListener('click', function(){ location.reload(); });
+  if(updBtn) updBtn.addEventListener('click', function(){
+    // A waiting worker only takes over when the page tells it to: send the
+    // message, reload once the new worker controls the page, and keep a short
+    // fallback so the button never looks dead.
+    var done = false;
+    function go(){ if(done) return; done = true; location.reload(); }
+    try{
+      if(swReg && swReg.waiting){
+        navigator.serviceWorker.addEventListener('controllerchange', go);
+        swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        setTimeout(go, 1200);
+        return;
+      }
+    }catch(e){}
+    go();
+  });
   window.addEventListener('load', function(){
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function(reg){
+      swReg = reg;
       if(reg.waiting) showUpd();
       reg.addEventListener('updatefound', function(){
         var nw = reg.installing;
