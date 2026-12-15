@@ -824,7 +824,12 @@
       showToast('المادة دي بتتسجل دلوقتي أصلاً');
       return;
     }
-    var before = state.active ? (state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة') : null;
+    // A timer under 15s is thrown away by the switch rather than closed, so the
+    // toast must not claim it was closed.
+    var before = null;
+    if(state.active && (now - state.active.s) >= MIN_JUNK){
+      before = state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة';
+    }
     if(!settleActiveBeforeSwitch(now)) return;
     state.active = { type: 'study', sid: sid, s: now };
     save(state);
@@ -1102,7 +1107,9 @@
 
     var goals = state.subjects.filter(function(s){ return !s.archived && s.goal; });
     if(live.length || dg){
-      html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">' +
+      // Nothing to list under the title means no dead padding under it.
+      var bareTitle = !dg && !goals.length;
+      html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px' + (bareTitle ? ';margin-bottom:0' : '') + '">' +
         '<span>هدف النهاردة</span>' +
         '<button type="button" id="btnDayGoal" style="background:none;border:0;color:#8a9398;font:inherit;font-size:11.5px;cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px">' +
           (dg ? 'هدف اليوم الكلي · تعديل' : 'حدّد هدف يومي كلي') + '</button></div>';
@@ -1933,6 +1940,13 @@
     if(!state) return;
     var sub = subjectById(state, subjEditId);
     if(!sub) return;
+    // A running timer (study or the break tied to it) is still attached to this
+    // subject: archiving or deleting it would leave the live card pointing at a
+    // subject that no longer exists.
+    if(state.active && state.active.sid === sub.id){
+      showToast('وقّف الجلسة الشغالة على المادة دي الأول');
+      return;
+    }
     var used = state.sessions.filter(function(x){ return x.sid === sub.id; }).length;
     if(used > 0){
       if(!confirm('فيه ' + used + ' جلسة متسجلة على المادة دي. الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات. نكمل؟')) return;
@@ -2020,7 +2034,8 @@
     if(!state) return;
     var payload = JSON.stringify({
       app: 'mzakerati', v: 1, exportedAt: new Date().toISOString(),
-      subjects: state.subjects, sessions: state.sessions, breaks: state.breaks, active: state.active
+      subjects: state.subjects, sessions: state.sessions, breaks: state.breaks, active: state.active,
+      dayGoal: dayGoal() || null
     }, null, 1);
     var blob = new Blob([payload], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
@@ -2069,6 +2084,16 @@
         if(!openAsk) s.active = null;
       }
       save(s);
+      // A fresh import is not a backlog: clear the nudge counters so the backup
+      // banner doesn't fire right after the user restored a file, and bring the
+      // day goal back with the data it belongs to.
+      try{
+        localStorage.setItem('study.dirtyCount', '0');
+        localStorage.removeItem('study.bannerDismiss');
+        if(data && typeof data.dayGoal === 'number' && data.dayGoal > 0 && data.dayGoal <= 1440){
+          localStorage.setItem('study.dayGoal', String(Math.round(data.dayGoal)));
+        }
+      }catch(e){}
       fileIn.value = '';
       refreshScreen();
       showToast('رجعت البيانات');
@@ -2096,7 +2121,7 @@
       var v = cur.study.bySubj[keys[i]];
       lines.push('• ' + (keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i])) + ': ' + fmtDur(v) + ' (' + Math.round((v / cur.study.ms) * 100) + '%)');
     }
-    lines.push('🔥 streak: ' + stk.current + ' يوم · أطول streak: ' + stk.best + ' يوم');
+    lines.push('🔥 streak: ' + dayCount(stk.current) + ' · أطول streak: ' + dayCount(stk.best));
     if(cur.bestDay) lines.push('⭐ أفضل يوم: ' + fmtDayShort(parseDay(cur.bestDay.key)) + ' بـ ' + fmtDur(cur.bestDay.ms));
     var txt = lines.join('\n');
     var done = function(){ showToast('اتنسخ الملخص'); };
@@ -2132,6 +2157,15 @@
   document.getElementById('subjDel').addEventListener('click', deleteSubject);
   document.getElementById('subjName').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('subjSave').click(); }
+  });
+  document.getElementById('subjGoal').addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('subjSave').click(); }
+  });
+  document.getElementById('tgtCustom').addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('tgtSave').click(); }
+  });
+  document.getElementById('goalMin').addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('goalSave').click(); }
   });
   document.getElementById('sesNote').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('sesSave').click(); }

@@ -1,5 +1,5 @@
 /* مذاكرتي — offline shell. Bump CACHE on every change. */
-var CACHE = 'mzakerati-v3';
+var CACHE = 'mzakerati-v4';
 var ASSETS = [
   './',
   './index.html',
