@@ -1,5 +1,8 @@
 /* مذاكرتي — offline shell. Bump CACHE on every change. */
-var CACHE = 'mzakerati-v5';
+var CACHE = 'mzakerati-v6';
+// The Arabic face lives on Google Fonts; these origins get their own
+// cache-first branch so the font survives an offline reload.
+var FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 var ASSETS = [
   './',
   './index.html',
@@ -33,7 +36,28 @@ self.addEventListener('fetch', function(e){
   var req = e.request;
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
+  var isFont = FONT_ORIGINS.indexOf(url.origin) !== -1;
+  if (url.origin !== self.location.origin && !isFont) return;
+
+  // Web font stylesheet + font files: cache-first. The first online load stores
+  // them, and every later load (including offline) is served from CACHE.
+  if (isFont) {
+    e.respondWith(
+      caches.match(req).then(function(hit){
+        if (hit) return hit;
+        return fetch(req).then(function(res){
+          if (res && (res.ok || res.type === 'opaque')) {
+            var copy = res.clone();
+            caches.open(CACHE).then(function(c){ c.put(req, copy); }).catch(function(){});
+          }
+          return res;
+        }).catch(function(){
+          return caches.match(req).then(function(hit2){ return hit2 || Response.error(); });
+        });
+      })
+    );
+    return;
+  }
 
   // Opening the app: network first, so a new version lands on the next open
   // instead of being pinned by the cache. Offline falls back to the shell.
