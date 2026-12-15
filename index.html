@@ -123,7 +123,6 @@
   .subj .nm{font-size:14px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .subj .tm{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
   .subj.wide{grid-column:1 / -1}
-  .subj .play{font-size:11px;color:var(--accent);font-weight:700}
 
   .empty{
     font-size:12.8px;color:var(--muted);line-height:1.75;margin-top:12px;
@@ -275,7 +274,65 @@
   .toast.on{opacity:1;transform:translateY(0);pointer-events:auto}
   .toast button{background:none;border:0;color:var(--accent);font:inherit;font-weight:700;font-size:13.5px;cursor:pointer;padding:4px}
   .hidden{display:none !important}
-  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  /* live card: note, target, discard */
+  .live .noteIn{
+    width:100%;margin-top:11px;background:rgba(0,0,0,.26);border:1px solid rgba(139,123,255,.26);
+    border-radius:12px;padding:10px 12px;color:var(--text);font:inherit;font-size:13px;outline:none;
+  }
+  .live .noteIn::placeholder{color:#7b748f}
+  .live .noteIn:focus{border-color:rgba(139,123,255,.55)}
+  .live .tgt{margin-top:11px}
+  .live .tgt .tgTop{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:11.5px;color:#cfc7ff;font-variant-numeric:tabular-nums}
+  .live .tgt .track{background:rgba(255,255,255,.10)}
+  .live .tgt.done .tgTop{color:#7ef0bb}
+  .live .tgt.done .track i{background:#3ddc97}
+  .live .tgtBtn{
+    width:100%;height:38px;border-radius:11px;cursor:pointer;font:inherit;font-size:12.5px;font-weight:650;
+    background:rgba(255,255,255,.05);border:1px dashed rgba(139,123,255,.34);color:#cfc7ff;
+  }
+  .live .cancel{
+    width:100%;margin-top:6px;padding:7px;background:none;border:0;cursor:pointer;
+    color:var(--muted);font:inherit;font-size:11.5px;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;
+  }
+  .live.done{animation:liveDone 1.5s ease 2}
+  @keyframes liveDone{0%,100%{box-shadow:none}50%{box-shadow:0 0 0 3px rgba(61,220,151,.28)}}
+
+  /* streak badge + backup banner */
+  .streak{
+    margin-inline-start:7px;font-size:10.5px;font-weight:750;color:#ffd97a;
+    background:rgba(255,207,92,.13);border:1px solid rgba(255,207,92,.22);
+    border-radius:999px;padding:3px 7px;vertical-align:2px;white-space:nowrap;
+  }
+  .banner{
+    margin-top:14px;background:rgba(255,207,92,.09);border:1px solid rgba(255,207,92,.28);
+    border-radius:16px;padding:13px 15px;font-size:12.5px;line-height:1.7;color:#f0dda8;
+  }
+  .banner .acts{display:flex;gap:8px;margin-top:10px}
+  .banner button{
+    flex:1;height:38px;border-radius:11px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;
+    background:rgba(255,207,92,.16);border:1px solid rgba(255,207,92,.34);color:#ffe6ad;
+  }
+  .banner button.ghost{background:transparent;border-color:#2c3439;color:var(--muted)}
+
+  /* chart tap readouts */
+  .read{margin-top:10px;font-size:12px;color:#cfc7ff;font-variant-numeric:tabular-nums;min-height:17px;line-height:1.5}
+  .bars .col{cursor:pointer}
+  .bars .col.on i{background:#b3a8ff;box-shadow:0 0 0 1px rgba(255,255,255,.45)}
+  .heat .h{cursor:pointer}
+  .heat .h.sel{box-shadow:0 0 0 2px #f1f4f5}
+
+  /* update bar */
+  .upd{
+    position:fixed;inset-inline:18px;bottom:calc(20px + env(safe-area-inset-bottom));
+    max-width:484px;margin-inline:auto;z-index:70;display:none;align-items:center;justify-content:space-between;gap:12px;
+    background:#241f3d;border:1px solid var(--accent-line);border-radius:16px;padding:11px 14px;
+    font-size:13px;box-shadow:0 12px 30px rgba(0,0,0,.45);
+  }
+  .upd.on{display:flex}
+  .upd button{
+    background:var(--accent);border:0;border-radius:10px;color:var(--accent-ink);
+    font:inherit;font-size:12.5px;font-weight:750;padding:8px 14px;cursor:pointer;white-space:nowrap;
+  }
   @media (max-width:360px){
     .hero .num{font-size:48px}
     .live .clock{font-size:36px}
@@ -322,6 +379,28 @@
   <button class="bigBtn pri" type="button" id="endSave">احفظ النهاية</button>
   <button class="bigBtn" type="button" id="endCancel">لسه شغالة، سيبها زي ما هي</button>
 </div>
+
+<div class="sheet" id="shTarget" role="dialog" aria-modal="true" aria-labelledby="tgtTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="tgtTitle">هدف الجلسة</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <p style="font-size:12.5px;color:#8a9398;line-height:1.75;margin:0">اختار مدة الهدف، والتطبيق ينبهك لما توصلها. الوقت بيكمل عادي بعد الهدف لو كمّلت.</p>
+  <div class="picks" id="tgtPicks">
+    <button class="pick" type="button" data-t="25">25 دقيقة</button>
+    <button class="pick" type="button" data-t="50">50 دقيقة</button>
+    <button class="pick" type="button" data-t="90">90 دقيقة</button>
+    <button class="pick" type="button" data-t="0">من غير هدف</button>
+  </div>
+  <div class="field"><label for="tgtCustom">مدة مخصصة بالدقايق</label><input id="tgtCustom" type="number" inputmode="numeric" min="1" max="600" step="5" autocomplete="off" placeholder="مثلاً 40"></div>
+  <button class="bigBtn pri" type="button" id="tgtSave">حفظ</button>
+</div>
+
+<div class="sheet" id="shGoal" role="dialog" aria-modal="true" aria-labelledby="goalTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="goalTitle">هدف اليوم الكلي</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <p style="font-size:12.5px;color:#8a9398;line-height:1.75;margin:0">هدف مذاكرة كلي لليوم، جانب أهداف المواد.</p>
+  <div class="field"><label for="goalMin">بالدقايق (240 = 4 ساعات)</label><input id="goalMin" type="number" inputmode="numeric" min="1" max="1440" step="15" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
+  <button class="bigBtn pri" type="button" id="goalSave">حفظ</button>
+</div>
+
+<div class="upd" id="upd" role="status"><span>تحديث جديد متاح</span><button type="button" id="updBtn">حدّث</button></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="undo" type="button">تراجع</button></div>
 <input type="file" id="fileIn" accept="application/json,.json" class="hidden">
@@ -375,6 +454,25 @@
     if(h && mm) return h + 'س ' + mm + 'د';
     if(h) return h + 'س';
     return mm + 'د';
+  }
+  // Arabic counts read wrong with a flat "n + unit": 1 جلسة, 2 جلستين,
+  // 3-10 جلسات, 11+ جلسة. The same shape covers يوم and دقيقة.
+  function arUnit(n, one, two, few, many){
+    var x = Math.abs(n) % 100;
+    if(x === 1) return one;
+    if(x === 2) return two;
+    if(x >= 3 && x <= 10) return few;
+    return many;
+  }
+  function sesCount(n){
+    n = Math.round(n) || 0;
+    if(n === 2) return 'جلستين';
+    return n + ' ' + arUnit(n, 'جلسة', 'جلستين', 'جلسات', 'جلسة');
+  }
+  function dayCount(n){
+    n = Math.round(n) || 0;
+    if(n === 2) return 'يومين';
+    return n + ' ' + arUnit(n, 'يوم', 'يومين', 'أيام', 'يوم');
   }
   // "1:24:05" while a session is open, so it visibly moves.
   function fmtClock(ms){
@@ -484,8 +582,18 @@
       var as = typeof a.s === 'number' && isFinite(a.s) ? Math.round(a.s) : null;
       if(as !== null && as > 946684800000 && as <= now + 60000){
         var asid = knownSid(a.sid);
-        if(at === 'study' && asid) active = { type: 'study', sid: asid, s: as };
-        if(at === 'break') active = { type: 'break', sid: asid, s: as };
+        var live = null;
+        if(at === 'study' && asid) live = { type: 'study', sid: asid, s: as };
+        if(at === 'break') live = { type: 'break', sid: asid, s: as };
+        if(live){
+          // additive only: the stored shape stays the study.v1 one, so old
+          // backups and old versions keep reading the same object
+          if(typeof a.note === 'string' && a.note.trim()) live.note = a.note.trim().slice(0, 40);
+          var tg = numOrNull(a.target, 1, 600);
+          if(tg) live.target = tg;
+          if(a.targetHit === true) live.targetHit = true;
+          active = live;
+        }
       }
     }
 
@@ -645,6 +753,8 @@
   var toastTimer = null;
   var tickTimer = null;
   var warnShownFor = null;
+  var noteTimer = null;
+  var MIN_JUNK = 15000;       // a session shorter than this was a mis-tap
 
   function uid(){ return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3); }
 
@@ -667,19 +777,23 @@
     if(dur <= 0) return null;
     if(a.type === 'study'){
       var rec = { id: uid(), sid: a.sid, s: a.s, e: now };
+      if(a.note && String(a.note).trim()) rec.note = String(a.note).trim().slice(0, 40);
       state.sessions.push(rec);
       state.sessions.sort(function(x, y){ return x.s - y.s; });
+      bumpDirty();
       return rec;
     }
     var b = { id: uid(), sid: a.sid, s: a.s, e: now };
     state.breaks.push(b);
     state.breaks.sort(function(x, y){ return x.s - y.s; });
+    bumpDirty();
     return b;
   }
 
   function startSubject(sid){
     state = load();
     if(!state) return;
+    captureLiveNote();
     var now = Date.now();
     if(state.active && state.active.type === 'study' && state.active.sid === sid){
       showToast('المادة دي بتتسجل دلوقتي أصلاً');
@@ -697,9 +811,20 @@
   function stopAll(){
     state = load();
     if(!state || !state.active) return;
+    captureLiveNote();
     var a = state.active, now = Date.now();
     var label = a.type === 'study' ? subjectName(state, a.sid) : 'الاستراحة';
     var dur = now - a.s;
+    // A two-second session is a mis-tap, not study: drop it instead of writing
+    // a record that would show up in "جلسات النهاردة" forever.
+    if(dur < MIN_JUNK){
+      state.active = null;
+      save(state);
+      warnShownFor = null;
+      render();
+      showToast('تم تجاهل الجلسة لأنها أقل من 15 ثانية');
+      return;
+    }
     // A session this long is a forgotten timer, not a study marathon: ask for the
     // real end time instead of writing a number that would then be rejected.
     if(dur > MAX_SES){
@@ -717,6 +842,7 @@
   function toggleBreak(){
     state = load();
     if(!state) return;
+    captureLiveNote();
     var now = Date.now();
     if(state.active && state.active.type === 'break'){
       var sid = state.active.sid;
@@ -742,6 +868,54 @@
     showToast('بدأت استراحة');
   }
 
+  // "إلغاء الجلسة": the running timer is thrown away instead of saved.
+  function discardActive(){
+    state = load();
+    if(!state || !state.active) return null;
+    var a = state.active;
+    state.active = null;
+    save(state);
+    warnShownFor = null;
+    render();
+    return a;
+  }
+  function askDiscard(){
+    state = load();
+    if(!state || !state.active) return;
+    var a = state.active, dur = Date.now() - a.s;
+    var isBrk = a.type === 'break';
+    if(dur > 60000 && !confirm(isBrk ? 'تلغي الاستراحة دي؟ الوقت مش هيتسجل.' : 'تلغي الجلسة دي؟ الوقت مش هيتسجل.')) return;
+    discardActive();
+    showToast(isBrk ? 'اتلغت الاستراحة' : 'اتلغت الجلسة');
+  }
+  function captureLiveNote(){
+    if(!state || !state.active) return;
+    var el = document.getElementById('liveNote');
+    if(el) state.active.note = String(el.value || '').slice(0, 40);
+  }
+
+  var audioCtx = null;
+  // A soft three-note chime from the Web Audio API: no file to download, works offline.
+  function chime(){
+    try{
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if(!AC) return;
+      if(!audioCtx) audioCtx = new AC();
+      if(audioCtx.state === 'suspended' && audioCtx.resume) audioCtx.resume();
+      var t0 = audioCtx.currentTime, notes = [659.25, 830.61, 987.77];
+      for(var i = 0; i < notes.length; i++){
+        var off = i * 0.17;
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'sine'; o.frequency.value = notes[i];
+        g.gain.setValueAtTime(0.0001, t0 + off);
+        g.gain.exponentialRampToValueAtTime(0.14, t0 + off + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.30);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t0 + off); o.stop(t0 + off + 0.32);
+      }
+    }catch(e){}
+  }
+
   function snoozeWarn(){
     try{ localStorage.setItem('study.snooze', String(Date.now())); }catch(e){}
     render();
@@ -755,15 +929,65 @@
 
   /* ---------- home ---------- */
   function heroParts(ms){
+    // Under a minute the hero speaks seconds, the same unit the subject card
+    // uses, so the two numbers on screen can never disagree.
+    if(ms > 0 && ms < 60000) return { num: String(Math.max(1, Math.round(ms / 1000))), cur: 'ث' };
     var m = Math.round(ms / 60000), h = Math.floor(m / 60), mm = m % 60;
     if(h > 0) return { num: String(h), cur: 'س' + (mm ? ' ' + mm + ' د' : '') };
     return { num: String(mm), cur: 'د' };
   }
 
+  function setTxt(id, v){
+    var e = document.getElementById(id);
+    if(e && e.textContent !== v) e.textContent = v;
+  }
+
+  function dayGoal(){
+    try{ var v = parseInt(localStorage.getItem('study.dayGoal'), 10); return isFinite(v) && v > 0 ? v : 0; }catch(e){ return 0; }
+  }
+  function lastExport(){
+    try{ var v = parseInt(localStorage.getItem('study.lastExport'), 10); return isFinite(v) && v > 0 ? v : 0; }catch(e){ return 0; }
+  }
+  function dirtyCount(){
+    try{ var v = parseInt(localStorage.getItem('study.dirtyCount'), 10); return isFinite(v) && v > 0 ? v : 0; }catch(e){ return 0; }
+  }
+  function bumpDirty(){
+    try{ localStorage.setItem('study.dirtyCount', String(dirtyCount() + 1)); }catch(e){}
+  }
+  // "نسخة احتياطية" nudge: 10 new records, or 5 new records once a week has
+  // passed since the last export. Dismissing it buys three quiet days.
+  function backupDue(){
+    var d = dirtyCount();
+    if(d <= 0) return false;
+    // Ten records is a real backlog: it asks again even if it was dismissed.
+    if(d >= 10) return true;
+    if(d < 5) return false;
+    // Five records and a week since the last export, unless it was put off.
+    try{
+      var dis = parseInt(localStorage.getItem('study.bannerDismiss'), 10);
+      if(isFinite(dis) && dis > 0 && Date.now() - dis < 3 * DAY) return false;
+    }catch(e){}
+    var le = lastExport();
+    return (!le || Date.now() - le >= 7 * DAY);
+  }
+
+  function targetBlock(act, now){
+    var t = act.target;
+    if(!t) return '<button class="tgtBtn" type="button" id="btnTarget">هدف الجلسة (اختياري)</button>';
+    var tms = t * 60000, el = now - act.s, done = el >= tms;
+    var pct = Math.min(100, Math.round((el / tms) * 100));
+    return '<div class="tgt' + (done ? ' done' : '') + '" id="tgtBox">' +
+      '<div class="tgTop"><span>هدف ' + t + ' دقيقة</span>' +
+      '<span id="tgtLabel">' + (done ? 'خلص الهدف — +' + fmtClock(el - tms) + ' زيادة' : 'باقي ' + fmtClock(tms - el)) + '</span></div>' +
+      '<div class="track"><i id="tgtBar" style="width:' + pct + '%"></i></div>' +
+      '<button class="tgtBtn" type="button" id="btnTarget" style="margin-top:8px">تعديل الهدف</button>' +
+    '</div>';
+  }
+
   function render(){
     screen = 'home';
     state = load();
-    if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
+    if(!state) state = emptyState();
     var now = Date.now();
     var t0 = midnight(now);
     var todayStudy = accumulate(studyList(state, now), t0, t0 + DAY);
@@ -774,22 +998,39 @@
     var act = state.active;
     var actMs = act ? (now - act.s) : 0;
     var long = act && actMs >= LONG_RUN;
+    var stk = streaks(state, now);
+    var dg = dayGoal();
+    var totalMs = todayStudy.ms + todayBrk.ms;
+    var brkPct = totalMs > 0 ? Math.round((todayBrk.ms / totalMs) * 100) : 0;
 
     var html = '<div class="wrap">' +
-      '<header><span class="brand">مذاكرتي</span><span class="today">' + fmtDayLong(now) + '</span></header>' +
+      '<header><span class="brand">مذاكرتي' +
+        (stk.current > 0 ? '<span class="streak">🔥 ' + dayCount(stk.current) + '</span>' : '') +
+      '</span><span class="today">' + fmtDayLong(now) + '</span></header>' +
       (storageOK ? '' : '<div class="warnBox">المتصفح ده مش بيحفظ البيانات. افتح التطبيق من Chrome أو Safari عشان الجلسات تفضل محفوظة.</div>');
+
+    if(backupDue()){
+      html += '<div class="banner" id="bannerBk">' +
+        '<span>عندك ' + sesCount(dirtyCount()) + ' متسجلة من آخر نسخة احتياطية. البيانات محفوظة على الجهاز بس.</span>' +
+        '<div class="acts"><button type="button" id="btnBkNow">اعمل نسخة دلوقتي</button>' +
+        '<button type="button" class="ghost" id="btnBkLater">بعدين</button></div></div>';
+    }
 
     if(act){
       var isBrk = act.type === 'break';
-      html += '<div class="live' + (isBrk ? ' brk' : '') + '">' +
+      html += '<div class="live' + (isBrk ? ' brk' : '') + (act.targetHit ? ' done' : '') + '">' +
         '<div class="who">' + (isBrk ? '<span>☕</span><span>استراحة' + (act.sid ? ' من ' + esc(subjectName(state, act.sid)) : '') + '</span>'
           : '<span class="dot" style="background:' + subjectColor(state, act.sid) + '"></span><span>بتذاكر <b>' + esc(subjectName(state, act.sid)) + '</b></span>') + '</div>' +
         '<div class="clock"><span id="liveClock" dir="ltr">' + fmtClock(actMs) + '</span></div>' +
-        '<div class="since">بدأت ' + fmtTime(act.s) + (act.sid && !isBrk ? '' : '') + '</div>' +
+        '<div class="since">بدأت ' + fmtTime(act.s) + '</div>' +
+        (isBrk ? '' :
+          '<input class="noteIn" id="liveNote" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
+          targetBlock(act, now)) +
         '<div class="acts">' +
           '<button class="stop" type="button" id="btnStop">إيقاف</button>' +
           (isBrk ? '<button type="button" id="btnBreak">رجعت للمذاكرة</button>' : '<button type="button" id="btnBreak">استراحة</button>') +
         '</div>' +
+        '<button class="cancel" type="button" id="btnDiscard">' + (isBrk ? 'إلغاء الاستراحة' : 'إلغاء الجلسة') + '</button>' +
       '</div>';
 
       if(long && !warnSnoozed()){
@@ -807,8 +1048,7 @@
     html += '<section class="hero">' +
       '<div class="label">مذاكرة النهاردة</div>' +
       '<div class="amount"><span class="num" id="heroNum">' + hp.num + '</span><span class="cur" id="heroCur">' + hp.cur + '</span></div>' +
-      '<div class="sub">راحة ' + fmtDur(todayBrk.ms) + ' · نسبة الراحة ' +
-        (todayStudy.ms + todayBrk.ms > 0 ? Math.round((todayBrk.ms / (todayStudy.ms + todayBrk.ms)) * 100) : 0) + '%</div>' +
+      '<div class="sub" id="heroSub">راحة ' + fmtDur(todayBrk.ms) + ' · نسبة الراحة ' + brkPct + '%</div>' +
     '</section>';
 
     var live = state.subjects.filter(function(s){ return !s.archived; });
@@ -824,7 +1064,7 @@
         var wide = (i === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
         html += '<button class="subj' + (on ? ' on' : '') + wide + '" type="button" data-subj="' + esc(s.id) + '">' +
           '<span class="top"><span class="dot" style="background:' + s.color + '"></span><span class="nm">' + esc(s.name) + '</span></span>' +
-          '<span class="tm">' + (on ? 'شغالة دلوقتي' : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) + '</span>' +
+          '<span class="tm" id="subjTm_' + esc(s.id) + '">' + (on ? 'شغالة دلوقتي' : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) + '</span>' +
         '</button>';
       }
       html += '</div>';
@@ -834,23 +1074,34 @@
     }
 
     var goals = state.subjects.filter(function(s){ return !s.archived && s.goal; });
-    if(goals.length){
-      html += '<div class="card"><div class="cardTitle">هدف النهاردة</div>';
+    if(live.length || dg){
+      html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">' +
+        '<span>هدف النهاردة</span>' +
+        '<button type="button" id="btnDayGoal" style="background:none;border:0;color:#8a9398;font:inherit;font-size:11.5px;cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px">' +
+          (dg ? 'هدف اليوم الكلي · تعديل' : 'حدّد هدف يومي كلي') + '</button></div>';
+      if(dg){
+        var dpct = Math.min(100, Math.round((todayStudy.ms / (dg * 60000)) * 100));
+        html += '<div class="goal">' +
+          '<div class="gl"><span class="dot" style="background:var(--accent)"></span><span class="nm">إجمالي المذاكرة</span>' +
+          '<span class="vl" id="dayGoalVl">' + fmtDur(todayStudy.ms) + ' / ' + fmtDur(dg * 60000) + '</span></div>' +
+          '<div class="track' + (dpct >= 100 ? ' full' : '') + '"><i id="dayGoalBar" style="width:' + dpct + '%"></i></div>' +
+        '</div>';
+      }
       for(var g = 0; g < goals.length; g++){
         var sub = goals[g], done = todayStudy.bySubj[sub.id] || 0;
         var pct = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
         html += '<div class="goal">' +
           '<div class="gl"><span class="dot" style="background:' + sub.color + '"></span><span class="nm">' + esc(sub.name) + '</span>' +
-          '<span class="vl">' + fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000) + '</span></div>' +
-          '<div class="track' + (pct >= 100 ? ' full' : '') + '"><i style="width:' + pct + '%"></i></div>' +
+          '<span class="vl" id="gvl_' + esc(sub.id) + '">' + fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000) + '</span></div>' +
+          '<div class="track' + (pct >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + pct + '%"></i></div>' +
         '</div>';
       }
       html += '</div>';
     }
 
     html += '<section class="row2">' +
-      '<div class="stat"><div class="k">جلسات النهاردة</div><div class="v">' + todayStudy.count + ' <small>' + (todayStudy.count === 1 ? 'جلسة' : 'جلسات') + '</small></div></div>' +
-      '<div class="stat hero2"><div class="k">مذاكرة الأسبوع</div><div class="v">' + fmtDur(weekStudy.ms) + '</div></div>' +
+      '<div class="stat"><div class="k">جلسات النهاردة</div><div class="v">' + todayStudy.count + ' <small>' + arUnit(todayStudy.count, 'جلسة', 'جلسة', 'جلسات', 'جلسة') + '</small></div></div>' +
+      '<div class="stat hero2"><div class="k">مذاكرة الأسبوع</div><div class="v" id="weekMs">' + fmtDur(weekStudy.ms) + '</div></div>' +
     '</section>' +
     '<button class="reportBtn" type="button" id="btnStats">📊 إحصائياتي التفصيلية</button>' +
     '<footer class="tools">' +
@@ -865,10 +1116,13 @@
 
     var el;
     if((el = document.getElementById('btnStop'))) el.addEventListener('click', stopAll);
+    if((el = document.getElementById('btnDiscard'))) el.addEventListener('click', askDiscard);
+    if((el = document.getElementById('btnTarget'))) el.addEventListener('click', openTargetSheet);
     if((el = document.getElementById('btnBreak'))) el.addEventListener('click', toggleBreak);
     if((el = document.getElementById('btnBreakOnly'))) el.addEventListener('click', toggleBreak);
     if((el = document.getElementById('btnFixEnd'))) el.addEventListener('click', openEndSheet);
     if((el = document.getElementById('btnSnooze'))) el.addEventListener('click', snoozeWarn);
+    if((el = document.getElementById('btnDayGoal'))) el.addEventListener('click', openGoalSheet);
     if((el = document.getElementById('btnStats'))) el.addEventListener('click', function(){ statsKind = 'week'; openStats(); });
     if((el = document.getElementById('btnSessions'))) el.addEventListener('click', openSessions);
     if((el = document.getElementById('btnSubjects'))) el.addEventListener('click', openSubjects);
@@ -876,6 +1130,19 @@
     if((el = document.getElementById('btnFirstSubj'))) el.addEventListener('click', function(){ openSubjectSheet(null); });
     if((el = document.getElementById('btnExport'))) el.addEventListener('click', doExport);
     if((el = document.getElementById('btnImport'))) el.addEventListener('click', function(){ document.getElementById('fileIn').click(); });
+    if((el = document.getElementById('btnBkNow'))) el.addEventListener('click', doExport);
+    if((el = document.getElementById('btnBkLater'))) el.addEventListener('click', function(){
+      try{ localStorage.setItem('study.bannerDismiss', String(Date.now())); }catch(e){}
+      render();
+    });
+    if((el = document.getElementById('liveNote'))){
+      el.addEventListener('input', function(e){
+        if(!state.active) return;
+        state.active.note = String(e.target.value || '').slice(0, 40);
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(function(){ save(state); }, 400);
+      });
+    }
     var subs = app.querySelectorAll('[data-subj]');
     for(var q = 0; q < subs.length; q++){
       subs[q].addEventListener('click', function(e){ startSubject(e.currentTarget.getAttribute('data-subj')); });
@@ -887,22 +1154,79 @@
     clearInterval(tickTimer);
     tickTimer = setInterval(function(){
       if(!state || !state.active){ clearInterval(tickTimer); return; }
-      var now = Date.now(), el = document.getElementById('liveClock');
+      var el = document.getElementById('liveClock');
       if(!el){ clearInterval(tickTimer); return; }
-      el.textContent = fmtClock(now - state.active.s);
-      if(state.active.type === 'study'){
-        var t0 = midnight(now);
-        var ms = accumulate(studyList(state, now), t0, t0 + DAY).ms;
-        var hp = heroParts(ms);
-        var hn = document.getElementById('heroNum'), hc = document.getElementById('heroCur');
-        if(hn) hn.textContent = hp.num;
-        if(hc) hc.textContent = hp.cur;
+      var now = Date.now(), act = state.active;
+      el.textContent = fmtClock(now - act.s);
+
+      // Everything on the home screen that a running timer changes is updated
+      // in place here: the hero, the goal bars and the week card. No re-render,
+      // so the note field keeps its focus and the buttons keep their handlers.
+      var t0 = midnight(now);
+      var sAcc = accumulate(studyList(state, now), t0, t0 + DAY);
+      var bAcc = accumulate(breakList(state, now), t0, t0 + DAY);
+      var hp = heroParts(sAcc.ms);
+      setTxt('heroNum', hp.num);
+      setTxt('heroCur', hp.cur);
+      var tot = sAcc.ms + bAcc.ms;
+      setTxt('heroSub', 'راحة ' + fmtDur(bAcc.ms) + ' · نسبة الراحة ' + (tot > 0 ? Math.round((bAcc.ms / tot) * 100) : 0) + '%');
+
+      if(act.type === 'study'){
+        var done = sAcc.bySubj[act.sid] || 0;
+        var sub = subjectById(state, act.sid);
+        if(sub && sub.goal){
+          var gp = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
+          setTxt('gvl_' + act.sid, fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000));
+          var gb = document.getElementById('gbar_' + act.sid);
+          if(gb){
+            gb.style.width = gp + '%';
+            if(gb.parentElement) gb.parentElement.classList.toggle('full', gp >= 100);
+          }
+        }
+        setTxt('subjTm_' + act.sid, 'النهاردة ' + fmtDur(done));
       }
-      if(now - state.active.s >= LONG_RUN && warnShownFor !== state.active.s && !warnSnoozed()){
-        warnShownFor = state.active.s;
+
+      var dg = dayGoal();
+      if(dg){
+        var dp = Math.min(100, Math.round((sAcc.ms / (dg * 60000)) * 100));
+        setTxt('dayGoalVl', fmtDur(sAcc.ms) + ' / ' + fmtDur(dg * 60000));
+        var db = document.getElementById('dayGoalBar');
+        if(db){
+          db.style.width = dp + '%';
+          if(db.parentElement) db.parentElement.classList.toggle('full', dp >= 100);
+        }
+      }
+
+      var ws = startOfWeek(now);
+      setTxt('weekMs', fmtDur(accumulate(studyList(state, now), ws, ws + 7 * DAY).ms));
+
+      tickTarget(act, now);
+
+      if(now - act.s >= LONG_RUN && warnShownFor !== act.s && !warnSnoozed()){
+        warnShownFor = act.s;
         render();
       }
     }, 1000);
+  }
+
+  // The optional session target: a countdown that keeps counting past zero,
+  // with one chime and one visual alert per session.
+  function tickTarget(act, now){
+    if(!act.target) return;
+    var tms = act.target * 60000, el = now - act.s, done = el >= tms;
+    var bar = document.getElementById('tgtBar');
+    if(bar) bar.style.width = Math.min(100, Math.round((el / tms) * 100)) + '%';
+    setTxt('tgtLabel', done ? 'خلص الهدف — +' + fmtClock(el - tms) + ' زيادة' : 'باقي ' + fmtClock(tms - el));
+    var box = document.getElementById('tgtBox');
+    if(box) box.classList.toggle('done', done);
+    if(done && !act.targetHit){
+      act.targetHit = true;
+      save(state);
+      chime();
+      var lv = document.querySelector('.live');
+      if(lv) lv.classList.add('done');
+      showToast('وصلت هدف الـ' + act.target + ' دقيقة — كمّل لو حابب');
+    }
   }
 
   /* ---------- stats screen ---------- */
@@ -952,7 +1276,7 @@
         '<div class="sublbl">' + (prev ? prevName[statsKind] + ': ' + fmtDur(prev.study.ms) : 'من أول جلسة سجلتها') + '</div></div>' +
         badgeFor(cur.study.ms, prev ? prev.study.ms : null) + '</div>' +
         '<div class="sublbl" style="margin-top:14px;font-size:12px;color:#a9b3b8">راحة ' + fmtDur(cur.brk.ms) +
-          ' · نسبة الراحة ' + cur.breakPct + '% · ' + cur.study.count + ' جلسة</div>' +
+          ' · نسبة الراحة ' + cur.breakPct + '% · ' + sesCount(cur.study.count) + '</div>' +
       '</div>';
 
     /* share per subject */
@@ -985,16 +1309,16 @@
 
     /* the numbers */
     html += '<div class="card"><div class="cardTitle">الأرقام</div><div class="kv">' +
-      kv('عدد الجلسات', cur.study.count, cur.study.count === 1 ? 'جلسة' : 'جلسة') +
+      kv('عدد الجلسات', sesCount(cur.study.count)) +
       kv('متوسط الجلسة', fmtDur(cur.avg)) +
       kv('أطول جلسة', fmtDur(cur.study.longest)) +
       kv('وقت الراحة', fmtDur(cur.brk.ms)) +
       kv('نسبة الراحة', cur.breakPct + '%') +
       kv('أفضل يوم', cur.bestDay ? fmtDayShort(parseDay(cur.bestDay.key)) + ' · ' + fmtDur(cur.bestDay.ms) : '—') +
-      kv('أيام فيها مذاكرة', cur.days, 'يوم') +
+      kv('أيام فيها مذاكرة', dayCount(cur.days)) +
       kv('متوسط يومي', fmtDur(avgDaily)) +
-      kv('streak حالي', stk.current, 'يوم') +
-      kv('أطول streak', stk.best, 'يوم') +
+      kv('streak حالي', dayCount(stk.current)) +
+      kv('أطول streak', dayCount(stk.best)) +
     '</div></div>';
 
     /* daily chart */
@@ -1011,7 +1335,8 @@
     for(var b = 0; b < vals.length; b++){
       var h = Math.round((vals[b].ms / maxV) * 100);
       var cls = vals[b].ms <= 0 ? 'zero' : (vals[b].ms === maxV ? 'hi' : '');
-      barsHtml += '<div class="col" title="' + fmtDayShort(parseDay(vals[b].key)) + ': ' + fmtDur(vals[b].ms) + '">' +
+      barsHtml += '<div class="col" role="button" tabindex="0" data-bar="' + b + '" aria-label="' +
+          esc(fmtDayShort(parseDay(vals[b].key)) + ' — ' + fmtDur(vals[b].ms)) + '">' +
         '<i class="' + cls + '" style="height:' + (vals[b].ms > 0 ? Math.max(4, h) : 3) + '%"></i></div>';
     }
     html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between">' +
@@ -1020,6 +1345,7 @@
       '<button type="button" data-span="30" class="' + (chartSpan === 30 ? 'on' : '') + '">30</button></span></div>' +
       '<div class="bars">' + barsHtml + '</div>' +
       '<div class="axis"><span>' + fmtDayShort(start) + '</span><span>النهاردة</span></div>' +
+      '<div class="read" id="barRead">دوس على أي عمود تشوف مدة اليوم بالظبط.</div>' +
       '<div class="subT" style="margin-top:10px">أعلى يوم في الفترة: ' +
         (function(){ var m = 0, mk = null; for(var z = 0; z < vals.length; z++){ if(vals[z].ms > m){ m = vals[z].ms; mk = vals[z].key; } }
           return mk ? fmtDayShort(parseDay(mk)) + ' · ' + fmtDur(m) : '—'; })() +
@@ -1035,11 +1361,14 @@
       var val = hourRange.byHour[c];
       var ratio = val / hourMax;
       var alpha = val <= 0 ? 0 : (0.18 + ratio * 0.82);
-      heatHtml += '<div class="h' + (val > 0 ? ' on' : '') + '" style="' + (val > 0 ? 'background:rgba(139,123,255,' + alpha.toFixed(2) + ')' : '') + '" title="' + hourLabel(c) + ': ' + fmtDur(val) + '">' + c + '</div>';
+      heatHtml += '<div class="h' + (val > 0 ? ' on' : '') + '" data-hour="' + c + '" role="button" tabindex="0" style="' +
+        (val > 0 ? 'background:rgba(139,123,255,' + alpha.toFixed(2) + ')' : '') + '" aria-label="' +
+        esc(hourLabel(c) + ' — ' + fmtDur(val)) + '">' + c + '</div>';
     }
     var peakMs = peak >= 0 ? hourRange.byHour[peak] : 0;
     html += '<div class="card"><div class="cardTitle">خريطة الساعات <span class="subT" style="display:inline">(كل الوقت)</span></div>' +
       '<div class="heat">' + heatHtml + '</div>' +
+      '<div class="read" id="heatRead">دوس على أي ساعة تشوف إجمالي وقتها.</div>' +
       '<div class="peak">' + (peakMs > 0
         ? 'أكتر ساعة بتذاكر فيها: <b>' + hourLabel(peak) + '</b> — إجمالي ' + fmtDur(peakMs) + ' على مدى ' + stk.days + ' يوم مذاكرة.'
         : 'لسه مفيش بيانات كفاية ترسم خريطة الساعات.') + '</div></div>';
@@ -1056,7 +1385,7 @@
         rows += '<div class="sesRow" style="cursor:default">' +
           '<span class="dot" style="background:' + col2 + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(sid === '__none' ? 'مادة قديمة' : subjectName(state, sid)) + '</div>' +
-          '<div class="sub">' + cnt + ' جلسة · متوسط ' + fmtDur(cnt ? ms / cnt : 0) + (bms > 0 ? ' · راحة ' + fmtDur(bms) : '') + '</div></div>' +
+          '<div class="sub">' + sesCount(cnt) + ' · متوسط ' + fmtDur(cnt ? ms / cnt : 0) + (bms > 0 ? ' · راحة ' + fmtDur(bms) : '') + '</div></div>' +
           '<div class="dur">' + fmtDur(ms) + '<div style="font-size:10.5px;color:#6f787d;font-weight:500;margin-top:3px">' + Math.round((ms / total) * 100) + '%</div></div>' +
         '</div>';
       }
@@ -1078,6 +1407,27 @@
     var sp = app.querySelectorAll('[data-span]');
     for(var sp2 = 0; sp2 < sp.length; sp2++){
       sp[sp2].addEventListener('click', function(e){ chartSpan = parseInt(e.currentTarget.getAttribute('data-span'), 10) || 14; renderStats(); });
+    }
+
+    // Tap a bar or an hour cell: it lights up and the exact value is printed
+    // under the chart, because a title tooltip never shows on a phone.
+    var cols = app.querySelectorAll('[data-bar]');
+    for(var bc = 0; bc < cols.length; bc++){
+      cols[bc].addEventListener('click', function(e){
+        var i2 = parseInt(e.currentTarget.getAttribute('data-bar'), 10);
+        for(var z = 0; z < cols.length; z++) cols[z].classList.toggle('on', z === i2);
+        var v = vals[i2], rd = document.getElementById('barRead');
+        if(rd && v) rd.textContent = fmtDayLong(parseDay(v.key)) + ' — ' + (v.ms > 0 ? 'ذاكرت ' + fmtDur(v.ms) : 'مفيش مذاكرة مسجلة');
+      });
+    }
+    var cells = app.querySelectorAll('[data-hour]');
+    for(var hc = 0; hc < cells.length; hc++){
+      cells[hc].addEventListener('click', function(e){
+        var h2 = parseInt(e.currentTarget.getAttribute('data-hour'), 10);
+        for(var z2 = 0; z2 < cells.length; z2++) cells[z2].classList.toggle('sel', z2 === h2);
+        var val2 = hourRange.byHour[h2] || 0, rd2 = document.getElementById('heatRead');
+        if(rd2) rd2.textContent = 'الساعة ' + hourLabel(h2) + ' — ' + (val2 > 0 ? 'إجمالي ' + fmtDur(val2) : 'مفيش مذاكرة مسجلة');
+      });
     }
   }
 
@@ -1151,7 +1501,7 @@
 
   /* ---------- interval sheet (add / edit a past session or break) ---------- */
   var sheetSes = document.getElementById('shSes');
-  var sesMode = 'study', sesEditId = null, sesPickSid = null, sesForce = false;
+  var sesMode = 'study', sesEditId = null, sesPickSid = null, sesForce = false, sesClashKey = null;
   var sesErr = document.getElementById('sesErr');
 
   function pad2(n){ return n < 10 ? '0' + n : String(n); }
@@ -1181,30 +1531,36 @@
 
     var picks = document.getElementById('sesSubj');
     var subjField = picks.parentElement;
+    var live = state.subjects.filter(function(s){ return !s.archived; });
+    if(sesMode === 'study' && !live.length){
+      showToast('ضيف مادة الأول');
+      openSubjectSheet(null);
+      return;
+    }
+    subjField.classList.remove('hidden');
+    var lbl = subjField.querySelector('label');
+    if(lbl) lbl.textContent = sesMode === 'break' ? 'الاستراحة تابعة لمادة؟' : 'المادة';
+    // A past break is never quietly attached to whatever is running now: it
+    // starts as a general break, and the tie can be set or cleared here.
+    if(sesMode === 'break') sesPickSid = rec ? (rec.sid || '') : '';
+    else sesPickSid = rec ? rec.sid : (sesPickSid && subjectById(state, sesPickSid) ? sesPickSid : live[0].id);
+    var optHtml = '';
     if(sesMode === 'break'){
-      subjField.classList.add('hidden');
-    }else{
-      subjField.classList.remove('hidden');
-      var live = state.subjects.filter(function(s){ return !s.archived; });
-      if(!live.length){
-        showToast('ضيف مادة الأول');
-        openSubjectSheet(null);
-        return;
-      }
-      sesPickSid = rec ? rec.sid : (sesPickSid && subjectById(state, sesPickSid) ? sesPickSid : live[0].id);
-      picks.innerHTML = live.map(function(s, idx){
-        var wide = (idx === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
-        return '<button class="pick' + (s.id === sesPickSid ? ' on' : '') + wide + '" type="button" data-pick="' + esc(s.id) + '">' +
-          '<span class="dot" style="background:' + s.color + '"></span><span class="nm">' + esc(s.name) + '</span></button>';
-      }).join('');
-      var pb = picks.querySelectorAll('[data-pick]');
-      for(var p = 0; p < pb.length; p++){
-        pb[p].addEventListener('click', function(e){
-          sesPickSid = e.currentTarget.getAttribute('data-pick');
-          var all = picks.querySelectorAll('[data-pick]');
-          for(var z = 0; z < all.length; z++) all[z].classList.toggle('on', all[z].getAttribute('data-pick') === sesPickSid);
-        });
-      }
+      optHtml += '<button class="pick' + (sesPickSid ? '' : ' on') + '" type="button" data-pick=""><span class="nm">استراحة عامة</span></button>';
+    }
+    optHtml += live.map(function(s, idx){
+      var wide = (idx === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
+      return '<button class="pick' + (s.id === sesPickSid ? ' on' : '') + wide + '" type="button" data-pick="' + esc(s.id) + '">' +
+        '<span class="dot" style="background:' + s.color + '"></span><span class="nm">' + esc(s.name) + '</span></button>';
+    }).join('');
+    picks.innerHTML = optHtml;
+    var pb = picks.querySelectorAll('[data-pick]');
+    for(var p = 0; p < pb.length; p++){
+      pb[p].addEventListener('click', function(e){
+        sesPickSid = e.currentTarget.getAttribute('data-pick');
+        var all = picks.querySelectorAll('[data-pick]');
+        for(var z = 0; z < all.length; z++) all[z].classList.toggle('on', all[z].getAttribute('data-pick') === sesPickSid);
+      });
     }
 
     document.getElementById('sesDate').value = dateVal(startMs);
@@ -1238,36 +1594,58 @@
     return { s: s, e: e, crossed: crossed };
   }
 
+  // One overlap check for both kinds of record plus the running timer: any two
+  // of them covering the same minutes would double the totals.
+  function findClash(st, s1, e1, mode, editId){
+    var groups = [{ list: st.sessions, mode: 'study' }, { list: st.breaks, mode: 'break' }];
+    for(var g = 0; g < groups.length; g++){
+      var list = groups[g].list, m = groups[g].mode;
+      for(var i = 0; i < list.length; i++){
+        var o = list[i];
+        if(editId && m === mode && o.id === editId) continue;
+        if(s1 < o.e && e1 > o.s){
+          var what = m === 'break' ? 'استراحة' : (o.sid ? subjectName(st, o.sid) : 'مادة قديمة');
+          return 'فيه تداخل مع ' + what + ' ' + fmtTime(o.s) + ' → ' + fmtTime(o.e) +
+            '. عدّل الأوقات، أو دوس حفظ تاني لو ده صح.';
+        }
+      }
+    }
+    if(st.active){
+      var a = st.active, aEnd = Date.now();
+      if(s1 < aEnd && e1 > a.s){
+        var lbl = a.type === 'break' ? 'الاستراحة الشغالة دلوقتي'
+          : 'الجلسة الشغالة دلوقتي (' + subjectName(st, a.sid) + ')';
+        return 'الفترة دي بتتداخل مع ' + lbl + ' اللي بدأت ' + fmtTime(a.s) +
+          '. وقّف المؤقت الأول، أو دوس حفظ تاني لو ده صح.';
+      }
+    }
+    return null;
+  }
+
   function saveInterval(){
     state = load();
     if(!state) return;
     var got = readInterval();
     if(got.err){ sesErr.textContent = got.err; return; }
-    var sid = sesMode === 'break' ? (sesEditId ? null : (state.active && state.active.sid) || null) : sesPickSid;
+    var sid = sesPickSid || null;
     if(sesMode === 'study' && !sid){ sesErr.textContent = 'اختار المادة.'; return; }
-    if(sesMode === 'break' && sesEditId){
-      for(var i = 0; i < state.breaks.length; i++){
-        if(state.breaks[i].id === sesEditId){ sid = state.breaks[i].sid; break; }
-      }
-    }
     var note = String(document.getElementById('sesNote').value || '').trim().slice(0, 40);
     var arr = sesMode === 'break' ? state.breaks : state.sessions;
 
     // Two records covering the same minutes would double every total, so the
-    // clash is named first and only a second press goes through.
-    if(!sesForce){
-      for(var c = 0; c < arr.length; c++){
-        var o = arr[c];
-        if(sesEditId && o.id === sesEditId) continue;
-        if(got.s < o.e && got.e > o.s){
-          var what = sesMode === 'break' ? 'استراحة' : (o.sid ? subjectName(state, o.sid) : 'مادة قديمة');
-          sesErr.textContent = 'فيه تداخل مع ' + what + ' ' + fmtTime(o.s) + ' → ' + fmtTime(o.e) +
-            '. عدّل الأوقات، أو دوس حفظ تاني لو ده صح.';
-          sesForce = true;
-          return;
-        }
+    // clash is named first and only a second press on the SAME interval goes
+    // through. Changing the times starts the check over.
+    var clashKey = sesMode + '|' + got.s + '|' + got.e + '|' + (sid || '');
+    if(!sesForce || clashKey !== sesClashKey){
+      var clash = findClash(state, got.s, got.e, sesMode, sesEditId);
+      if(clash){
+        sesErr.textContent = clash;
+        sesForce = true;
+        sesClashKey = clashKey;
+        return;
       }
     }
+    sesClashKey = null;
 
     if(sesEditId){
       var found = null;
@@ -1286,6 +1664,7 @@
     if(note && sesMode === 'study') rec.note = note;
     arr.push(rec);
     arr.sort(function(a, b){ return a.s - b.s; });
+    bumpDirty();
     save(state);
     closeSheet();
     showToast('اتسجلت ' + fmtDur(got.e - got.s) + (got.crossed ? ' (عدّت نص الليل)' : ''));
@@ -1344,6 +1723,59 @@
     closeSheet();
     render();
     showToast('اتقفلت ' + label + ' على ' + fmtDur(dur));
+  }
+
+  /* ---------- session target + overall daily goal ---------- */
+  var sheetTarget = document.getElementById('shTarget');
+  var sheetGoal = document.getElementById('shGoal');
+  var tgtPick = 0;
+
+  function paintTargetPicks(){
+    var box = document.getElementById('tgtPicks');
+    var btns = box.querySelectorAll('[data-t]');
+    for(var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', String(tgtPick) === btns[i].getAttribute('data-t'));
+  }
+  function openTargetSheet(){
+    state = load();
+    if(!state || !state.active) return;
+    tgtPick = state.active.target || 0;
+    document.getElementById('tgtCustom').value = state.active.target ? String(state.active.target) : '';
+    paintTargetPicks();
+    openSheet(sheetTarget);
+  }
+  function setTarget(mins){
+    state = load();
+    if(!state || !state.active) return;
+    if(mins){
+      state.active.target = mins;
+      state.active.targetHit = (Date.now() - state.active.s) >= mins * 60000;
+    }else{
+      delete state.active.target;
+      delete state.active.targetHit;
+    }
+    save(state);
+    closeSheet();
+    render();
+    showToast(mins ? 'هدف الجلسة ' + mins + ' دقيقة' : 'شلت هدف الجلسة');
+  }
+  function openGoalSheet(){
+    var g = dayGoal();
+    document.getElementById('goalMin').value = g ? String(g) : '';
+    openSheet(sheetGoal);
+  }
+  function saveGoal(){
+    var raw = String(document.getElementById('goalMin').value || '').trim();
+    try{
+      if(!raw) localStorage.removeItem('study.dayGoal');
+      else{
+        var v = parseInt(raw, 10);
+        if(!isFinite(v) || v <= 0 || v > 1440){ showToast('الهدف من 1 لـ 1440 دقيقة'); return; }
+        localStorage.setItem('study.dayGoal', String(v));
+      }
+    }catch(e){}
+    closeSheet();
+    render();
+    showToast(raw ? 'هدف اليوم اتحدد' : 'شلت هدف اليوم');
   }
 
   /* ---------- sheets ---------- */
@@ -1497,7 +1929,7 @@
         html += '<div class="sesRow" data-sub="' + esc(s.id) + '">' +
           '<span class="dot" style="background:' + s.color + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(s.name) + '</div><div class="sub">' +
-            (t.n ? t.n + ' جلسة · ' + fmtDur(t.ms) : 'لسه مفيش جلسات') +
+            (t.n ? sesCount(t.n) + ' · ' + fmtDur(t.ms) : 'لسه مفيش جلسات') +
             (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') + '</div></div>' +
           '<div class="dur" style="font-size:12px;color:#6f787d">تعديل ›</div>' +
         '</div>';
@@ -1509,7 +1941,7 @@
         var ar = arch[a], at = totalsFor(ar.id);
         html += '<div class="sesRow" data-sub="' + esc(ar.id) + '" style="opacity:.7">' +
           '<span class="dot" style="background:' + ar.color + '"></span>' +
-          '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? at.n + ' جلسة · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
+          '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
           '<div class="dur" style="font-size:12px;color:#6f787d">رجّع ›</div>' +
         '</div>';
       }
@@ -1551,8 +1983,13 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
-    try{ localStorage.setItem('study.lastExport', String(Date.now())); }catch(e){}
+    try{
+      localStorage.setItem('study.lastExport', String(Date.now()));
+      localStorage.setItem('study.dirtyCount', '0');
+      localStorage.removeItem('study.bannerDismiss');
+    }catch(e){}
     showToast('اتعمل ملف النسخة الاحتياطية');
+    if(screen === 'home') render();
   }
 
   var fileIn = document.getElementById('fileIn');
@@ -1575,10 +2012,19 @@
         fileIn.value = '';
         return;
       }
+      // A backup can hold a session that was open when it was made. A timer
+      // left running for days would poison today's total, so it is settled here.
+      var openAsk = false;
+      if(s.active && (Date.now() - s.active.s) > MAX_SES){
+        openAsk = confirm('النسخة دي فيها جلسة شغالة بدأت ' + fmtTime(s.active.s) + ' (منذ ' +
+          fmtDur(Date.now() - s.active.s) + ').\nموافق: تحدد وقت نهايتها.\nإلغاء: تتشال من النسخة.');
+        if(!openAsk) s.active = null;
+      }
       save(s);
       fileIn.value = '';
       refreshScreen();
       showToast('رجعت البيانات');
+      if(openAsk) setTimeout(openEndSheet, 80);
     };
     r.readAsText(f);
   });
@@ -1588,7 +2034,7 @@
     var lines = [];
     var names = { day: 'النهاردة', week: 'الأسبوع ده', month: 'الشهر ده', all: 'كل الوقت' };
     lines.push('📊 مذاكرتي — ' + (names[kind] || r.label));
-    lines.push('⏱️ مذاكرة: ' + fmtDur(cur.study.ms) + ' في ' + cur.study.count + ' جلسة');
+    lines.push('⏱️ مذاكرة: ' + fmtDur(cur.study.ms) + ' في ' + sesCount(cur.study.count));
     lines.push('☕ راحة: ' + fmtDur(cur.brk.ms) + ' (' + cur.breakPct + '%)');
     if(prev){
       var diff = cur.study.ms - prev.study.ms;
@@ -1620,6 +2066,17 @@
 
   /* ---------- wiring ---------- */
   document.getElementById('sesSave').addEventListener('click', saveInterval);
+  // Editing the times clears the "press save again to force it" state, so a
+  // second clash has to be confirmed on its own instead of riding the first.
+  (function(){
+    var f = ['sesDate', 'sesFrom', 'sesTo'];
+    for(var i = 0; i < f.length; i++){
+      var el = document.getElementById(f[i]);
+      if(!el) continue;
+      el.addEventListener('input', function(){ sesForce = false; sesErr.textContent = ''; });
+      el.addEventListener('change', function(){ sesForce = false; sesErr.textContent = ''; });
+    }
+  })();
   document.getElementById('sesDel').addEventListener('click', deleteInterval);
   document.getElementById('endSave').addEventListener('click', saveEnd);
   document.getElementById('endCancel').addEventListener('click', closeSheet);
@@ -1631,6 +2088,22 @@
   document.getElementById('sesNote').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('sesSave').click(); }
   });
+
+  document.getElementById('tgtSave').addEventListener('click', function(){
+    var custom = parseInt(String(document.getElementById('tgtCustom').value || '').trim(), 10);
+    var mins = (isFinite(custom) && custom > 0) ? custom : tgtPick;
+    if(mins && (mins < 1 || mins > 600)){ showToast('الهدف من 1 لـ 600 دقيقة'); return; }
+    setTarget(mins || 0);
+  });
+  var tgtBtns = document.getElementById('tgtPicks').querySelectorAll('[data-t]');
+  for(var tb2 = 0; tb2 < tgtBtns.length; tb2++){
+    tgtBtns[tb2].addEventListener('click', function(e){
+      tgtPick = parseInt(e.currentTarget.getAttribute('data-t'), 10) || 0;
+      document.getElementById('tgtCustom').value = '';
+      paintTargetPicks();
+    });
+  }
+  document.getElementById('goalSave').addEventListener('click', saveGoal);
 
   undoBtn.addEventListener('click', function(){
     if(!lastAction) return;
@@ -1683,30 +2156,54 @@
   /* ---------- go ---------- */
   render();
 
-  // exposed for verification only
-  window.APP = {
-    load: load, save: save, normalize: normalize, render: render, renderStats: renderStats,
-    renderSessions: renderSessions, renderSubjects: renderSubjects, refreshScreen: refreshScreen,
-    startSubject: startSubject, stopAll: stopAll, toggleBreak: toggleBreak,
-    accumulate: accumulate, periodStats: periodStats, streaks: streaks, rangeOf: rangeOf,
-    dayTotals: dayTotals, studyList: studyList, breakList: breakList,
-    fmtDur: fmtDur, fmtClock: fmtClock, fmtTime: fmtTime, dayKey: dayKey, parseDay: parseDay,
-    midnight: midnight, startOfWeek: startOfWeek, addDays: addDays,
-    openIntervalSheet: openIntervalSheet, saveInterval: saveInterval, readInterval: readInterval,
-    openSubjectSheet: openSubjectSheet, saveSubject: saveSubject, openEndSheet: openEndSheet, saveEnd: saveEnd,
-    setStatsKind: function(k){ statsKind = k; }, setChartSpan: function(v){ chartSpan = v; },
-    setScreen: function(v){ screen = v; }, getScreen: function(){ return screen; },
-    getState: function(){ return load(); }, subjectName: subjectName, uid: uid
-  };
+  // Test hooks, reachable only with ?debug=1: the live page exposes nothing.
+  if(/[?&]debug=1/.test(location.search)){
+    window.APP = {
+      load: load, save: save, normalize: normalize, render: render, renderStats: renderStats,
+      renderSessions: renderSessions, renderSubjects: renderSubjects, refreshScreen: refreshScreen,
+      startSubject: startSubject, stopAll: stopAll, toggleBreak: toggleBreak,
+      discardActive: discardActive, askDiscard: askDiscard, captureLiveNote: captureLiveNote,
+      accumulate: accumulate, periodStats: periodStats, streaks: streaks, rangeOf: rangeOf,
+      dayTotals: dayTotals, studyList: studyList, breakList: breakList,
+      fmtDur: fmtDur, fmtClock: fmtClock, fmtTime: fmtTime, dayKey: dayKey, parseDay: parseDay,
+      midnight: midnight, startOfWeek: startOfWeek, addDays: addDays,
+      openIntervalSheet: openIntervalSheet, saveInterval: saveInterval, readInterval: readInterval,
+      findClash: findClash, openSubjectSheet: openSubjectSheet, saveSubject: saveSubject,
+      openEndSheet: openEndSheet, saveEnd: saveEnd,
+      openTargetSheet: openTargetSheet, setTarget: setTarget, openGoalSheet: openGoalSheet, saveGoal: saveGoal,
+      dayGoal: dayGoal, backupDue: backupDue, dirtyCount: dirtyCount, bumpDirty: bumpDirty,
+      sesCount: sesCount, dayCount: dayCount, heroParts: heroParts, chime: chime,
+      setStatsKind: function(k){ statsKind = k; }, setChartSpan: function(v){ chartSpan = v; },
+      setScreen: function(v){ screen = v; }, getScreen: function(){ return screen; },
+      getState: function(){ return load(); }, setState: function(v){ save(v); },
+      subjectName: subjectName, uid: uid
+    };
+  }
 })();
 </script>
 <script>
-/* PWA: the offline shell. Fails silently on file:// and older browsers. */
-if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+/* PWA: the offline shell, plus the "new version is ready" bar. Fails silently
+   on file:// and in browsers that have no service worker. */
+(function(){
+  if(!('serviceWorker' in navigator) || location.protocol.indexOf('http') !== 0) return;
+  var hadController = !!navigator.serviceWorker.controller;
+  var upd = document.getElementById('upd'), updBtn = document.getElementById('updBtn');
+  function showUpd(){ if(hadController && upd) upd.classList.add('on'); }
+  navigator.serviceWorker.addEventListener('controllerchange', showUpd);
+  if(updBtn) updBtn.addEventListener('click', function(){ location.reload(); });
   window.addEventListener('load', function(){
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function(){});
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function(reg){
+      if(reg.waiting) showUpd();
+      reg.addEventListener('updatefound', function(){
+        var nw = reg.installing;
+        if(!nw) return;
+        nw.addEventListener('statechange', function(){
+          if(nw.state === 'installed' && navigator.serviceWorker.controller) showUpd();
+        });
+      });
+    }).catch(function(){});
   });
-}
+})();
 </script>
 </body>
 </html>

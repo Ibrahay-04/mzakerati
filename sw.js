@@ -1,5 +1,5 @@
 /* مذاكرتي — offline shell. Bump CACHE on every change. */
-var CACHE = 'mzakerati-v1';
+var CACHE = 'mzakerati-v2';
 var ASSETS = [
   './',
   './index.html',
@@ -14,6 +14,11 @@ self.addEventListener('install', function(e){
   e.waitUntil(
     caches.open(CACHE).then(function(c){ return c.addAll(ASSETS); }).then(function(){ return self.skipWaiting(); })
   );
+});
+
+// A page can ask a waiting worker to take over (used by the update bar).
+self.addEventListener('message', function(e){
+  if(e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', function(e){
