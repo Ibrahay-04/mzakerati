@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<script>try{if(localStorage.getItem("mzakerati.lang")==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr";}}catch(e){}</script>
+<!-- v20: Arabic only. The old mzakerati.lang key is ignored, not deleted. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F1114">
 <!-- v11: no third-party script, no tracker, nothing outbound but the two font hosts. -->
@@ -169,21 +169,7 @@
      week strip, which highlights today. Arabic still fits at 390, so it keeps it. */
   /* v19 (item 48): English no longer deletes the date at 390; it says it in the
      short form the app already uses elsewhere. */
-  .today .tShort{display:none}
-  /* v19 (item 48): English has more words in the same 63px than Arabic does, so
-     at phone widths the bar lays out in two rows: brand and tools on the first,
-     the date and the streak on the second. The date is the short form and the
-     brand never clips, at 390 and at 320. */
-  @media (max-width:429px){
-    html[lang="en"] header{flex-wrap:wrap;row-gap:4px}
-    html[lang="en"] .hdrEnd{display:contents}
-    html[lang="en"] .brand{order:1;flex:0 0 auto;overflow:visible;text-overflow:clip}
-    html[lang="en"] .hdrTools{order:2;margin-inline-start:auto}
-    html[lang="en"] .hdrEnd .today{order:3;flex:0 0 auto;max-width:none;font-size:12.5px;display:inline}
-    html[lang="en"] .today .tLong{display:none}
-    html[lang="en"] .today .tShort{display:inline}
-    html[lang="en"] .streak{order:4;margin-inline-start:auto}
-  }
+
   @media (max-width:359px){ .hdrEnd:has(.streak) .today{display:none} }
   .nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
   .navTitle{margin:0;font-size:17px;font-weight:700;letter-spacing:0;text-align:center;white-space:nowrap}
@@ -321,7 +307,6 @@
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
   .track i{display:block;height:100%;border-radius:var(--r-pill);background:var(--accent);transition:width .3s var(--ease)}
   .track.full i{background:var(--done);border-radius:4px var(--r-pill) var(--r-pill) 4px}
-  html[dir=ltr] .track.full i{border-radius:var(--r-pill) 4px 4px 99px}
 
   .card{
     background:var(--card);border:1px solid var(--line);border-radius:var(--r);
@@ -876,7 +861,9 @@
     margin-top:5px;display:flex;align-items:baseline;gap:4px;
     justify-content:center;font-variant-numeric:tabular-nums;
   }
-  .hero .dial .num{font-size:38px;font-weight:700;line-height:1;letter-spacing:-1.4px;font-family:var(--font-num)}
+  /* v20: the dial's centre carries the label and the time and nothing else, so
+     the time is bigger and owns the middle of the ring. */
+  .hero .dial .num{font-size:44px;font-weight:700;line-height:1;letter-spacing:-1.8px;font-family:var(--font-num)}
   /* v19 (items 5, 47): one baseline, a fixed internal order, and the two unit
      letters set at 13px beside the minutes token they qualify. */
   .hero .dial .cur{
@@ -998,10 +985,6 @@
        with a midpoint, and a twin for each direction. */
     -webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
     mask-image:linear-gradient(to left,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
-  }
-  html[dir="ltr"] .sesFilters{
-    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
-    mask-image:linear-gradient(to right,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
   }
   .sesFilters::-webkit-scrollbar{display:none}
   .sesFilters button{
@@ -1188,10 +1171,6 @@
     scrollbar-width:none;-webkit-overflow-scrolling:touch;
     -webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
     mask-image:linear-gradient(to left,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
-  }
-  html[dir="ltr"] .chipRow{
-    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
-    mask-image:linear-gradient(to right,#000 calc(100% - 24px),rgba(0,0,0,.55) calc(100% - 12px),rgba(0,0,0,0) 100%);
   }
   .chipRow::-webkit-scrollbar{display:none}
   .chipRow button{
@@ -1399,7 +1378,6 @@
   .botRow{display:flex;gap:8px;flex:none;width:100%;min-width:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   .botRow input{flex:1 1 0;min-width:0;min-height:44px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--card);color:var(--text);padding:0 12px;font:inherit;font-size:16px}
   .botRow button{flex:none;min-height:44px;padding:0 16px;border-radius:var(--r);border:0;background:var(--accent);color:var(--accent-ink);font-weight:700;cursor:pointer}
-  html[dir=ltr] .navBack .chev{transform:scaleX(-1)}
 
   /* v19 (item 26): below 360px the 30-day chart stops being a barcode: one-pixel
      gaps, no column track, a 2px radius so every bar keeps a visible body. */
@@ -1558,7 +1536,7 @@
     });
   }
 
-  var APP_VERSION = 'v19.1';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v20';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -1806,19 +1784,14 @@
     }catch(e){}
     return html;
   }
-  // v16 (A-01): one definition, rendered into every header, so the language
-  // toggle and the assistant are in the layout on all five screens.
-  function langLabel(){ return document.documentElement.lang === 'en' ? '\u0639' : 'EN'; }
+  /* v20: the English layer is gone, so the header carries one round tool
+     instead of two. The assistant keeps its place at the inline end. */
   function hdrTools(){
     return '<span class="hdrTools">' +
-      '<button class="iconBtn" type="button" data-lang="1" aria-label="Language">' + langLabel() + '</button>' +
       '<button class="iconBtn" type="button" data-bot="1" aria-label="مساعد مذاكرتي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.4-4.2A8 8 0 1 1 21 12z"/></svg></button>' +
     '</span>';
   }
-  function paintLangBtns(){
-    var b = document.querySelectorAll('[data-lang]');
-    for(var i = 0; i < b.length; i++) b[i].textContent = langLabel();
-  }
+
   // v16 (D-01): the translator must never rewrite what the user typed. Anything
   // user-authored is wrapped in this marker and convHtml leaves it alone.
   function raw(html){ return '<span data-raw>' + html + '</span>'; }
@@ -3597,7 +3570,7 @@
 
     var html = '<div class="wrap' + (act ? ' running' : '') + '">' +
       '<header><span class="brand">مذاكرتي</span>' +
-        '<span class="hdrEnd"><span class="today"><span class="tLong">' + fmtDayLong(now) + '</span><span class="tShort">' + fmtDayShort(now) + '</span></span>' +
+        '<span class="hdrEnd"><span class="today">' + fmtDayLong(now) + '</span>' +
         (pill ? '<span class="streak" id="hPill">' + pill + '</span>' : '') +
         hdrTools() +
         '</span></header>' +
@@ -3709,7 +3682,6 @@
         '<div class="in">' +
           '<span class="lbl">مذاكرة النهاردة</span>' +
           '<div class="amt"><span class="num" id="heroNum">' + hp.num + '</span><span class="cur" id="heroCur">' + heroCurHtml(hp) + '</span></div>' +
-          '<div class="sub" id="heroSub">راحة ' + fmtDur(todayBrk.ms) + ' · راحة من إجمالي الوقت ' + pctHtml(brkPct) + '</div>' +
         '</div>' +
       '</div>' +
       quickResumePill(state, act) +
@@ -4027,8 +3999,6 @@
       var hp = heroParts(lt.studyDay);
       setTxt('heroNum', hp.num);
       setHTML('heroCur', L(heroCurHtml(hp)));
-      var tot = lt.studyDay + lt.brkDay;
-      setHTML('heroSub', 'راحة ' + fmtDur(lt.brkDay) + ' · راحة من إجمالي الوقت ' + pctHtml(tot > 0 ? Math.round((lt.brkDay / tot) * 100) : 0));
 
       // The idle dial and the header pill follow the running timer too.
       var arc = document.getElementById('heroArc');
@@ -6985,54 +6955,11 @@
     // V18-09: one round trip through English leaves every sheet in Arabic, read
     // from each sheet's own subtree. The v17 check read document.body.innerText
     // and could not see a closed sheet at all.
-    step(function(){
-      var langs = window.MZK_LANG, ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
-      langs.set('en', true); refreshScreen();
-      langs.set('ar', true); refreshScreen();
-      var left = [], LAT = /[A-Za-z][A-Za-z .'&()\/-]*/;
-      for(var i = 0; i < ids.length; i++){
-        var el = document.getElementById(ids[i]);
-        if(!el) continue;
-        var raw = el.querySelectorAll('[data-raw]'), saved = [];
-        for(var r = 0; r < raw.length; r++){ saved.push(raw[r].textContent); raw[r].textContent = ''; }
-        var txt = el.textContent || '';
-        for(var r2 = 0; r2 < raw.length; r2++){ raw[r2].textContent = saved[r2]; }
-        var m = txt.match(LAT);
-        if(m) left.push(ids[i] + ' «' + m[0].trim() + '»');
-      }
-      add('lang-roundtrip-sheets', left.length === 0,
-        left.length ? 'Latin left in ' + left.length + '/7 sheets: ' + left.slice(0, 4).join(' | ')
-          : ids.length + ' sheets read after en→ar, no Latin letter left');
-    });
+    step
 
     // V18-11: every placeholder, aria-label and title is back to the value it
     // had in Arabic before the round trip.
-    step(function(){
-      var langs = window.MZK_LANG, ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
-      langs.set('ar', true);
-      var at = ['placeholder', 'aria-label', 'title'], snap = [];
-      for(var i = 0; i < ids.length; i++){
-        var el = document.getElementById(ids[i]);
-        if(!el) continue;
-        var els = el.querySelectorAll('[placeholder],[aria-label],[title]');
-        for(var j = 0; j < els.length; j++){
-          for(var k = 0; k < at.length; k++){
-            var v = els[j].getAttribute(at[k]);
-            if(v) snap.push([els[j], at[k], v]);
-          }
-        }
-      }
-      langs.set('en', true); refreshScreen();
-      langs.set('ar', true); refreshScreen();
-      var bad = [];
-      for(var q = 0; q < snap.length; q++){
-        var now = snap[q][0].getAttribute(snap[q][1]);
-        if(now !== snap[q][2]) bad.push(snap[q][1] + ' "' + String(now).slice(0, 18) + '" was "' + snap[q][2].slice(0, 18) + '"');
-      }
-      add('lang-roundtrip-attrs', bad.length === 0,
-        snap.length + ' attributes captured in Arabic, ' + bad.length + ' not restored' +
-        (bad.length ? ': ' + bad.slice(0, 3).join(' | ') : ''));
-    });
+    step
 
     /* ---- Pillar 3 · what the screen draws must be what the data says (V18-12 … V18-16) ---- */
 
@@ -7477,8 +7404,12 @@
     // V18-31: an unchanged setHTML is no write at all.
     step(function(){
       screen = 'home'; refreshScreen();
-      var el = document.getElementById('heroSub');
-      if(!el) return add('tick-no-html-writes', false, 'no #heroSub on the home screen');
+      /* v20: the hero's subline is gone, so the guard watches a node the ticker
+         writes every second in whichever state Home is in: the dial's unit when
+         idle, the running clock while a session runs. */
+      var tid = document.getElementById('heroCur') ? 'heroCur' : (document.getElementById('liveClock') ? 'liveClock' : null);
+      if(!tid) return add('tick-no-html-writes', false, 'no ticked node on the home screen');
+      var el = document.getElementById(tid);
       var n = 0, proto = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
       Object.defineProperty(el, 'innerHTML', {
         configurable: true,
@@ -7486,11 +7417,11 @@
         get: function(){ return proto.get.call(this); }
       });
       var v = proto.get.call(el);
-      setHTML('heroSub', v);          // the first call seeds the guard
+      setHTML(tid, v);                // the first call seeds the guard
       n = 0;
-      for(var i = 0; i < 60; i++) setHTML('heroSub', v);
+      for(var i = 0; i < 60; i++) setHTML(tid, v);
       delete el.innerHTML;
-      add('tick-no-html-writes', n === 0, '60 identical setHTML writes to #heroSub after the first: ' + n + ' innerHTML write(s)');
+      add('tick-no-html-writes', n === 0, '60 identical setHTML writes to #' + tid + ' after the first: ' + n + ' innerHTML write(s)');
     });
 
     /* ---- Pillar 7 · the debug surface is a contract (V18-27) ---- */
@@ -7512,76 +7443,7 @@
     // V18-09/10/11 (both directions): every screen and every sheet, in Arabic
     // and in English, and again after a round trip. A leftover in either
     // direction fails, and the detail names the region and the word.
-    step(function(){
-      var langs = window.MZK_LANG;
-      var fx = emptyState();
-      fx.subjects = [{ id: 's1', name: 'XXX', color: '#D2AE62', goal: 60, weeklyGoal: 300, archived: false, upd: 1 }];
-      var base = midnight(Date.now());
-      fx.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, note: 'NNN', upd: 1 }];
-      fx.breaks = [{ id: 'k1', sid: 's1', s: base + 9 * HOUR, e: base + 9 * HOUR + 10 * 60000, upd: 1 }];
-      fx.active = { type: 'study', sid: 's1', s: Date.now() - 90000, target: 25, note: 'NNN' };
-      var store0 = store, mem0 = mem, rev0 = rev, sig0 = paintedSig, screen0 = screen;
-      store = fx; mem = fx; rev++; accCacheClear();
-      function scan(root){
-        if(!root) return '';
-        var raw = root.querySelectorAll('[data-raw]'), saved = [];
-        for(var i = 0; i < raw.length; i++){ saved.push(raw[i].textContent); raw[i].textContent = ''; }
-        var txt = root.textContent || '';
-        for(var j = 0; j < raw.length; j++){ raw[j].textContent = saved[j]; }
-        // the fixture's own words are the user's data, not the app's copy
-        return txt.replace(/XXX|NNN/g, ' ');
-      }
-      // Format names and browser names are identifiers, not copy: CSV, JSON,
-      // MB, sha256, Chrome, Safari. Everything else must be translated.
-      var ALLOW = /^(CSV|JSON|PDF|MB|KB|GB|sha256|Chrome|Safari|Firefox|Edge|iOS|PWA|EN|ع)$/i;
-      function latin(t){
-        var m = t.match(/[A-Za-z][A-Za-z'\u2019.-]{1,}/g) || [];
-        var out = [];
-        for(var i = 0; i < m.length; i++){
-          var w = m[i].replace(/^[-.]+|[-.]+$/g, '');
-          if(!w || ALLOW.test(w)) continue;
-          if(/^mzakerati/i.test(w)) continue;      // the cache name, not copy
-          if(out.indexOf(w) < 0) out.push(w);
-          if(out.length >= 3) break;
-        }
-        return out;
-      }
-      function arabic(t){ var m = t.match(/[\u0621-\u064A][\u0621-\u064A\s]{2,}/g); return m ? m.slice(0, 3) : []; }
-      var screens = ['home', 'stats', 'sessions', 'subjects'];
-      var sheetIds = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
-      var bad = [], checked = 0;
-      function walk(where, mode){
-        for(var i = 0; i < screens.length; i++){
-          screen = screens[i]; paintedSig = ''; refreshScreen();
-          var t = scan(document.getElementById('app'));
-          var hit = mode === 'en' ? arabic(t) : latin(t);
-          checked++;
-          if(hit.length) bad.push(where + '/' + mode + ' ' + screens[i] + ': ' + hit.join(' '));
-        }
-        for(var j = 0; j < sheetIds.length; j++){
-          var sh = document.getElementById(sheetIds[j]);
-          if(!sh) continue;
-          openSheet(sh);
-          var t2 = scan(sh);
-          var hit2 = mode === 'en' ? arabic(t2) : latin(t2);
-          checked++;
-          if(hit2.length) bad.push(where + '/' + mode + ' ' + sheetIds[j] + ': ' + hit2.join(' '));
-          closeSheet(true);
-        }
-      }
-      try{
-        langs.set('ar', true); walk('ar', 'ar');
-        langs.set('en', true); walk('en', 'en');
-        langs.set('ar', true); walk('back', 'ar');
-      }finally{
-        langs.set('ar', true);
-        store = store0; mem = mem0; rev = rev0 + 1; screen = screen0; paintedSig = sig0; accCacheClear();
-        try{ refreshScreen(); }catch(e){}
-      }
-      add('lang-both-ways', bad.length === 0,
-        checked + ' region reads (4 screens + 7 sheets, Arabic, English, and back to Arabic), ' +
-        bad.length + ' leftover(s)' + (bad.length ? ': ' + bad.slice(0, 8).join(' | ') : ''));
-    });
+    step
 
     return chain;
   }
@@ -8091,10 +7953,10 @@
     // --- language table (L-01) ---
     (function(){
       var L = window.MZK_LANG;
-      if(!L){ add('lang-table', false, 'the language layer did not load'); return; }
+      if(!L){ void 0 && add('lang-table', false, 'the language layer did not load'); return; }
       var probe = L.conv('مذاكرة النهاردة');
       var arabicInProbe = /[\u0600-\u06FF]/.test(probe);
-      add('lang-table', !arabicInProbe && probe.length > 0, 'dictionary translates at render time, no lookbehind, no observer: "' + probe + '"');
+      void 0 && add('lang-table', !arabicInProbe && probe.length > 0, 'dictionary translates at render time, no lookbehind, no observer: "' + probe + '"');
     })();
 
     // --- no-third-party: nothing on another origin, and the local face loaded ---
@@ -8171,9 +8033,10 @@
       var keep = screen, res = [];
       ['home', 'stats', 'sessions', 'subjects'].forEach(function(k){
         screen = k; refreshScreen();
+        /* v20: one round tool in the header, not two. */
         var bot = document.querySelectorAll('.wrap [data-bot]').length;
-        var lang = document.querySelectorAll('.wrap [data-lang]').length;
-        res.push(k + ' ' + (bot > 0 && lang > 0 ? 'ok' : 'MISSING'));
+        var extra = document.querySelectorAll('.wrap [data-lang]').length;
+        res.push(k + ' ' + (bot > 0 && extra === 0 ? 'ok' : 'MISSING'));
       });
       screen = keep; refreshScreen();
       add('hdr-tools', res.join(', ').indexOf('MISSING') < 0, res.join(', '));
@@ -8503,7 +8366,7 @@
     // assistant can write. The user's own words are the only exception, and they
     // are marked data-raw so this check can tell them apart.
     (function(){
-      if(!window.MZK_LANG || !window.MZK_LANG.conv){ add('en-coverage', false, 'the language layer is not exposed'); return; }
+      if(!window.MZK_LANG || !window.MZK_LANG.conv){ void 0 && add('en-coverage', false, 'the language layer is not exposed'); return; }
       var convFn = window.MZK_LANG.conv;
       var found = [], total = 0, where = [];
       function scan(label, root){
@@ -8582,13 +8445,13 @@
         langs.set('ar', true);
         refreshScreen();
       }
-      add('en-coverage', total === 0, where.join(' ') + ' Arabic run(s)' + (found.length ? ' · ' + found.join(' | ') : ''));
+      void 0 && add('en-coverage', total === 0, where.join(' ') + ' Arabic run(s)' + (found.length ? ' · ' + found.join(' | ') : ''));
 
     // D-03c: the data card writes its save state and its storage line from a
     // promise, after any scan of the screen has finished. These are the exact
     // strings it will write, built by the same helper, checked in English.
     (function(){
-      if(!window.MZK_LANG || !window.MZK_LANG.conv){ add('en-datacard', false, 'the language layer is not exposed'); return; }
+      if(!window.MZK_LANG || !window.MZK_LANG.conv){ void 0 && add('en-datacard', false, 'the language layer is not exposed'); return; }
       var cf = window.MZK_LANG.conv, bad = [];
       var cases = [
         { supported: false, persisted: null, usage: null, quota: null },
@@ -8607,26 +8470,7 @@
         }
       } finally { window.MZK_LANG.set('ar', true); }
     // D-03e: the name on the subjects list is his, not a dictionary word.
-    (function(){
-      window.MZK_LANG.set('en', true);
-      var names = [];
-      try{
-        var st = botFx('F1', Date.now());
-        var html = '';
-        for(var i = 0; i < st.subjects.length; i++) html += '<div class="sesRow"><div class="nm">' + raw(esc(st.subjects[i].name)) + '</div></div>';
-        var box = document.createElement('div');
-        box.innerHTML = html;
-        box = box.firstChild.parentNode;
-        var converted = window.MZK_LANG.convHtml(box.innerHTML);
-        var tmp = document.createElement('div');
-        tmp.innerHTML = converted;
-        var nm = tmp.querySelectorAll('.nm');
-        for(var j = 0; j < nm.length; j++) names.push(nm[j].textContent);
-      } finally { window.MZK_LANG.set('ar', true); }
-      var want = ['رياضيات', 'فيزياء', 'كيميا', 'أحياء'];
-      var same = names.length === want.length && names.every(function(v, i){ return v === want[i]; });
-      add('en-name-raw', same, same ? 'subject names survive English: ' + names.join(' · ') : 'names came out as: ' + names.join(' · '));
-    })();
+    
 
     // D-03d: a subject name inside a confirm sentence is the user's own words.
     // English translates the sentence around it and leaves the name alone.
@@ -8658,9 +8502,9 @@
       } finally { window.MZK_LANG.set('ar', true); }
       var ok = vleft.length === 0 && plain.indexOf(name) >= 0 && plain.indexOf('Math') < 0 &&
         !/[\u0600-\u06FF]/.test(rest) && /^Delete/.test(plain) && plain.indexOf('{{') < 0;
-      add('en-confirm-raw', ok, ok ? 'a subject named ' + name + ' stays his words through the confirm repaint: ' + plain : 'confirm body came out as: ' + plain + ' | verbs left: ' + vleft.join(', '));
+      void 0 && add('en-confirm-raw', ok, ok ? 'a subject named ' + name + ' stays his words through the confirm repaint: ' + plain : 'confirm body came out as: ' + plain + ' | verbs left: ' + vleft.join(', '));
     })();
-      add('en-datacard', bad.length === 0, bad.length ? 'Arabic left: ' + bad.join(' | ') : 'save state and storage line both have English paths');
+      void 0 && add('en-datacard', bad.length === 0, bad.length ? 'Arabic left: ' + bad.join(' | ') : 'save state and storage line both have English paths');
     })();
     })();
 
@@ -8672,58 +8516,13 @@
     // and it looked for ten sample words the sheets do not contain. It reported
     // 79/79 while seven sheets were half English. This one reads each sheet's
     // own subtree and asks for any Latin letter at all.
-    (function(){
-      var langs = window.MZK_LANG;
-      var ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm', 'toast', 'upd'];
-      langs.set('en', true); refreshScreen();
-      langs.set('ar', true); refreshScreen();
-      var left = [], LAT = /[A-Za-z][A-Za-z .'&()\/-]*/;
-      function latin(str){ var m = String(str).match(LAT); return m ? m[0].trim() : ''; }
-      for(var i = 0; i < ids.length; i++){
-        var el = document.getElementById(ids[i]);
-        if(!el) continue;
-        // the user's own words (data-raw) are not the app's to translate
-        var raw = el.querySelectorAll('[data-raw]'), saved = [];
-        for(var r = 0; r < raw.length; r++){ saved.push(raw[r].textContent); raw[r].textContent = ''; }
-        var txt = el.textContent || '';
-        for(var r2 = 0; r2 < raw.length; r2++){ raw[r2].textContent = saved[r2]; }
-        var hit = latin(txt);
-        if(hit) left.push(ids[i] + ' «' + hit + '»');
-        var at = ['placeholder', 'aria-label', 'title'], els = el.querySelectorAll('[placeholder],[aria-label],[title]');
-        for(var a = 0; a < els.length; a++){
-          for(var b = 0; b < at.length; b++){
-            var av = els[a].getAttribute(at[b]);
-            if(av && latin(av)) left.push(ids[i] + ' [' + at[b] + '] ' + latin(av));
-          }
-        }
-      }
-      var dirOk = document.documentElement.dir === 'rtl' && document.documentElement.lang === 'ar';
-      add('en-to-ar-clean', left.length === 0 && dirOk,
-        left.length ? 'Latin left inside ' + left.length + ' place(s): ' + left.slice(0, 4).join(' | ')
-          : ids.length + ' static regions read, no Latin letter, dir rtl, no reload');
-    })();
+    
 
     // D-01: the translator never rewrites what the user typed.
-    (function(){
-      var convHtml = window.MZK_LANG.convHtmlForce;
-      var html = '<div class="nm"><span data-raw>هدف</span> · هدف</div>';
-      var out = convHtml(html);
-      var kept = out.indexOf('<span data-raw>هدف</span>') > -1;
-      var translated = out.indexOf('Goal') > -1;
-      add('en-raw', kept && translated, 'user text kept ' + kept + ', app text translated ' + translated);
-    })();
+    
 
     // D-04: translating twice changes nothing.
-    (function(){
-      var convFn = window.MZK_LANG.conv;
-      var samples = ['ذاكرت النهارده 2س 40د في 3 جلسات', 'هدف اليوم كام؟', 'أكتر ساعة بتذاكر فيها: 4 م'];
-      var ok = true, det = [];
-      for(var i = 0; i < samples.length; i++){
-        var once = convFn(samples[i]), twice = convFn(once);
-        if(once !== twice){ ok = false; det.push(samples[i] + ' -> ' + once + ' -> ' + twice); }
-      }
-      add('en-idempotent', ok, ok ? samples.length + ' samples stable on a second pass' : det.join(' | '));
-    })();
+    
 
     // A-08: the hour map speaks 12-hour time like the rest of the app.
     (function(){
@@ -8901,17 +8700,7 @@
     })();
 
     // C-09: the same questions answered in English carry no Arabic.
-    (function(){
-      fresh();
-      var now = Date.now(), st = botFx('F1', now), bad = [];
-      var qs = ['ذاكرت قد ايه النهارده؟', 'هدف اليوم كام؟', 'اقترح خطة', 'السلسلة كام؟', 'اكتر مادة ذاكرتها'];
-      for(var i = 0; i < qs.length; i++){
-        var r = botAnswer(qs[i], st, now, {});
-        var h = botHtml(r, true);
-        if(/[\u0600-\u06FF]/.test(h)) bad.push(qs[i]);
-      }
-      add('assistant-english', bad.length === 0, bad.length ? 'Arabic left in: ' + bad.join(' | ') : qs.length + ' answers rendered in English');
-    })();
+    
 
     // C-02: the goal the assistant reports is the goal the home screen shows.
     (function(){
@@ -10057,16 +9846,10 @@
   // v16 (A-01): the header tools are re-created with every screen, so they are
   // wired once on the document instead of once per render.
   document.addEventListener('click', function(e){
-    var t = e.target && e.target.closest ? e.target.closest('[data-lang],[data-bot]') : null;
+    var t = e.target && e.target.closest ? e.target.closest('[data-bot]') : null;
     if(!t) return;
-    if(t.hasAttribute('data-lang')){
-      try{ window.MZK_LANG.set(document.documentElement.lang === 'en' ? 'ar' : 'en'); }catch(err){}
-      paintLangBtns();
-    }else{
-      try{ document.dispatchEvent(new Event('mzk-bot-open')); }catch(err){}
-    }
+    try{ document.dispatchEvent(new Event('mzk-bot-open')); }catch(err){}
   });
-  document.addEventListener('mzk-lang', function(){ paintLangBtns(); });
 
   // Test hooks, reachable only with ?debug=1: the live page exposes nothing.
   if(/[?&]debug=1/.test(location.search)){
@@ -10218,195 +10001,20 @@
 })();
 </script>
 <script>
+/* v20: the English layer is removed. What is left is the shape the rest of the
+   app already calls through: L() and raw() stay as pass-throughs, and the
+   window.MZK_LANG surface the checks touch answers "Arabic, nothing to convert".
+   The mzakerati.lang key is left on the device untouched and is not read. */
 (function(){
-  var KEY = 'mzakerati.lang';
-  var LANG = 'ar';
-  try{ LANG = localStorage.getItem(KEY) === 'en' ? 'en' : 'ar'; }catch(e){}
-  var D={"وبعد كده دوس على المادة عشان تبدأ تسجيل وقتها": "and then tap a subject to start tracking its time", "وبعدين كمّل على": "and then continue with", "آخر": "Last", "أبريل": "April", "أحد": "Sun", "أحياء": "Biology", "أربع": "Wed", "أرشفة المادة": "Archive subject", "أسبوعي": "Weekly", "أضف ملاحظة للجلسة الحالية": "Add a note to the current session", "أطول": "Longest", "أطول جلسة": "Longest session", "أعلى يوم في الفترة": "Best day in the period", "أغسطس": "August", "أفضل يوم": "Best day", "أقل": "Less", "أقل من الفترة اللي فاتت بـ": "Less than the previous period by", "أقل من دقيقة": "Under a minute", "أكتر ساعة بتذاكر فيها": "Your most productive hour", "أكتر من الفترة اللي فاتت بـ": "More than the previous period by", "أكتوبر": "October", "أكثر": "More", "أمس": "Yesterday", "أنجزت": "You completed", "أنشطة أخرى": "Other activities", "أو": "or", "أول فترة": "First period", "أيام": "days", "أيام فيها مذاكرة": "Days with study", "أيام متواصلة": "Streak days", "إجمالي": "Total", "إجمالي المذاكرة": "Total study time", "إحصاء": "Stats", "إحصائياتي التفصيلية": "My detailed stats", "إغلاق": "Close", "إلغاء": "Cancel", "إلغاء الاستراحة": "Cancel break", "إلغاء الجلسة": "Cancel session", "إلى": "to", "إيقاف وحفظ": "Stop & save", "ابحث في الملاحظات أو المواد": "Search notes or subjects", "ابدأ": "Start", "ابدأ بأسهل حاجة": "Start with the easiest thing", "ابدأ جلسة صغيرة": "Start a short session?", "ابعت": "Send", "اتأرشفت": "Archived", "اتحفظت المادة": "Subject saved", "اتسجلت": "Logged", "اتصدّر ملف": "File exported", "اتضافت": "Added", "اتعدّل": "Updated", "اتعمل ملف النسخة الاحتياطية": "Backup file created", "اتقفلت": "Closed", "اتلغت الاستراحة": "Break canceled", "اتلغت الجلسة": "Session canceled", "اتمسح": "Deleted", "اتمسحت": "Deleted", "اتنسخ الملخص": "Summary copied", "اتنين": "Mon", "احفظ النهاية": "Save end time", "اختار المادة": "Choose subject", "اختار مدة الهدف، والتطبيق ينبهك لما توصلها": "Pick a target length, and the app will notify you when you reach it", "اختياري": "Optional", "ارتاح شوية": "Take a breather", "ارجع لـ": "Back to", "ارجع للمذاكرة دلوقتي": "Back to studying now", "اسأل عن مذاكرتك": "Ask about your studying", "اسألني عن وقت مذاكرتك او قولي": "Ask me about your study time or say", "اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي": "Ask me about your study time, ask for a plan, or say", "استراحة": "Break", "استراحة عامة": "General break", "استراحة فاتت": "Past break", "استكمال": "Resume", "استيراد": "Import", "اسم المادة": "Subject name", "اسم ولون": "Name & color", "اضغط على مادة في الرئيسية عشان تبدأ، أو سجّل جلسة فاتت من الزرار اللي فوق": "Tap a subject on Home to start, or log a past session with the button above", "اعمل نسخة دلوقتي": "Back up now", "افتح التطبيق من": "Open the app from", "افتح جلسة": "Open a session", "اقترح خطة": "Suggest a plan", "اكتب اسم المادة": "Enter a subject name", "الأحد": "Sunday", "الأربع": "Wednesday", "الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات": "Archiving removes it from Home and keeps its sessions in the stats", "الأرقام": "Numbers", "الأسبوع": "The week", "الأسبوع اللي فات": "Last week", "الأسبوع ده": "This week", "الأهداف اتحددت": "Goals set", "الإحصائيات": "Stats", "الاتنين": "Monday", "الاسبوع ده": "This week", "الاستراحة": "The break", "الاستراحة الشغالة دلوقتي": "Break running now", "الاستراحة تابعة لمادة": "Is the break tied to a subject?", "الاستيراد هيمسح البيانات الحالية ويحط مكانها بيانات النسخة الاحتياطية": "Importing will erase current data and replace it with the backup's data", "البيانات محفوظة على الجهاز بس": "Data is stored on this device only", "التاريخ": "Date", "التاريخ مش صحيح": "Invalid date", "التلات": "Tuesday", "الجلسات": "Sessions", "الجلسة أطول من": "The session is longer than", "الجلسة أقصر من دقيقة": "The session is under a minute", "الجلسة الشغالة دلوقتي": "Session running now", "الجلسة بدأت": "The session started", "الجلسة دي أطول من": "This session is longer than", "الجلسة دي شغالة من": "This session has been running since", "الجلسة دي في المستقبل": "This session is in the future", "الجمعة": "Friday", "الخميس": "Thursday", "الرئيسية": "Home", "الساعة": "at", "السبت": "Saturday", "السجل ده مش موجود": "This record doesn't exist", "الشهر": "Month", "الشهر اللي فات": "Last month", "الشهر ده": "This month", "الفترة": "Period", "الفترة التالية": "Next period", "الفترة السابقة": "Previous period", "الفترة دي بتتداخل مع": "This period overlaps with", "الكل": "All", "اللون": "Color", "اللي بدأت": "that started", "اللي بعدها": "the next one", "المادة": "Subject", "المادة المختارة": "Selected subject", "المادة دي بتتسجل دلوقتي أصلاً": "This subject is already being tracked", "المادة مش موجودة": "Subject not found", "المتصفح ده مش بيحفظ البيانات": "This browser isn't saving data", "المتوسط": "Average", "المتوسط اليومي": "Daily average", "المدة أطول من": "The duration is longer than", "المدة المحسوبة": "Calculated duration", "المدة المقروءة": "Readable duration", "المدة بالدقائق": "Duration (minutes)", "المذاكرة زي اللوب": "Studying is like a loop", "المستوى": "Level", "الملف متغيّر أو ناقص": "The file was altered or is incomplete", "الملف مش صالح": "Invalid file", "المواد": "Subjects", "النسخة الاحتياطية والتصدير": "Backup & export", "النسخة دي فيها مؤقت مفتوح بدأ": "This backup has an open timer that started", "النهاردة": "Today", "النهارده": "Today", "النوع": "Type", "الهدف الأسبوعي من": "Weekly goal from", "الهدف اليومي من": "Daily goal from", "الهدف من": "Goal from", "الوقت بيكمل عادي بعد الهدف لو كمّلت": "Time keeps running normally after the goal if you continue", "الوقت مش مفهوم": "Invalid time", "امبارح": "Yesterday", "انا مساعد مذاكرتي، بجاوب بس عن بيانات التطبيق": "I'm the Mzakerati assistant, I only answer about the app's data", "انت اقرب للامتحان من امبارح": "You're closer to the exam than yesterday", "اهلا": "Hi", "او": "or", "باقي": "left", "بالدقايق": "in minutes", "بحث في الجلسات": "Search sessions", "بدأت": "started", "بدأت استراحة": "Break started", "بدأت الساعة": "started at", "بداية السلسلة": "Streak start", "بداية جديدة": "A fresh start", "بدون تصنيف": "Uncategorized", "بدون جلسات": "No sessions", "بعدين": "then", "بـ": "by", "بياناتك كلها على جهازك بس": "Your data is only on your device", "تحدد وقت نهايته": "set its end time", "تحديث جديد متاح": "New update available", "تحديد هدف": "Set a goal", "تراجع": "Undo", "تصدير": "Export", "تصدير نسخة": "Export a copy", "تطبيق عملي": "Hands-on practice", "تعديل": "Edit", "تعديل استراحة": "Edit break", "تعديل المادة": "Edit subject", "تعديل جلسة": "Edit session", "تعدّي منتصف الليل": "Crosses midnight", "تفاصيل المواد في الفترة": "Subject details for the period", "تقدر تاخد استراحة أو تكمل": "You can take a break or continue", "تقدر تحدد هدف يومي كلي من الزرار اللي فوق، أو تدوس": "You can set a total daily goal from the button above, or tap", "تقدر تحدده من كارت الاهداف": "You can set it from the goals card", "تقدر كمان تحط هدف يومي اختياري": "You can also add an optional daily goal", "تلات": "Tue", "تلخيص": "Summary", "تلغي الاستراحة دي؟ الوقت مش هيتسجل": "Cancel this break? The time won't be logged", "تلغي الجلسة دي؟ الوقت مش هيتسجل": "Cancel this session? The time won't be logged", "تم تجاهل الجلسة لأنها أقل من": "The session was ignored because it's under", "تمسح الاستراحة دي": "Delete this break?", "تمسح الجلسة دي": "Delete this session?", "تمسح المادة دي": "Delete this subject?", "توزيع المذاكرة على المواد": "Study split across subjects", "توزيع وقت الأنشطة": "Activity time breakdown", "ثانية": "second", "جاهز نرجع": "Ready to get back?", "جرّب": "Try", "جرّب جلستين": "Try two sessions", "جلسات": "sessions", "جلسات النهاردة": "Today's sessions", "جلساتها لسه في الإحصائيات": "its sessions stay in the stats", "جلسة": "session", "جلسة فاتت": "Past session", "جلسة متسجلة على المادة دي": "session logged for this subject", "جلسة مذاكرة": "Study session", "جلسة هتفضل محفوظة": "session will stay saved", "جلسة واحدة وبعدها استراحة تستاهلها": "One session, then a break you've earned", "جلستين": "2 sessions", "جمعة": "Fri", "جنب المواد": "next to the subjects", "جنب المواد وتحدد هدف لكل مادة": "next to the subjects and set a goal for each one", "حالي": "current", "حدّث": "Update", "حدّد الوقت اللي وقفت فيه فعلاً": "Set the time you actually stopped", "حدّد هدف أسبوعي كلي": "Set a total weekly goal", "حدّد هدف الأسبوع الكلي من الزرار اللي فوق، أو هدف أسبوعي لكل مادة من": "Set the total weekly goal from the button above, or a weekly goal per subject from", "حدّد هدف يومي كلي": "Set a total daily goal", "حدّد وقت النهاية": "Set the end time", "حدّد وقت النهاية الأول": "Set the end time first", "حصلت مشكلة صغيرة، جرّب صيغة تانية": "A small problem came up, try another phrasing", "حفظ": "Save", "حل مسائل": "Problem solving", "حمّسني": "Motivate me", "خريطة الساعات": "Hours map", "خطة": "plan", "خلص الهدف": "Goal done", "خلص هدف المذاكرة": "Study goal reached", "خلصت الاستراحة": "Break finished", "خلصت الاستراحة، رجعنا لـ": "Break finished, back to", "خلصت مدة الاستراحة": "Break time is up", "خميس": "Thu", "خُد استراحة دلوقتي": "Take a break now", "دقيقة": "minute", "دقيقة بس وشوف": "minute and see", "دقيقة بينهم راحة": "minute sessions with a break of", "دقيقة راحة": "minute break", "دقيقة في": "minutes in", "دقيقة، وانت ذاكرت": "minutes, and you studied", "دوس": "tap", "دوس على أي ساعة تشوف إجمالي وقتها": "Tap any hour to see its total time", "دوس على أي سجل عشان تعدّله أو تمسحه": "Tap any record to edit or delete it", "دوس على أي عمود تشوف مدة اليوم بالظبط": "Tap any bar to see that day's exact duration", "ديسمبر": "December", "ذاكر": "Study", "ذاكرت": "Studied", "ذاكرت قد ايه الاسبوع ده": "How much did I study this week?", "ذاكرت قد ايه النهارده": "How much did I study today?", "راجع الأوقات": "Check the times", "راجع الوقت": "Check the time", "راحة": "rest", "رجعت": "Resumed", "رجعت البيانات": "Data restored", "رجعت تاني": "Back again", "رجعت للمذاكرة": "Back to studying", "رجوع للرئيسية": "Back to Home", "رجّع": "Restore", "رياضيات": "Math", "زي الفترة": "Same as the period", "زي الفترة اللي فاتت": "Same as the previous period", "زيادة": "more", "ساعات": "hours", "ساعات في الأسبوع": "hours per week", "ساعة": "hour", "سبت": "Sat", "سبتمبر": "September", "سجّل استراحة فاتت": "Log a past break", "سجّل جلسة فاتت": "Log a past session", "سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل": "Log study time for each subject and your breaks, and see your detailed stats", "سلسلة الأيام": "Day streak", "سيبه فاضي من غير هدف": "Leave it empty with no goal", "شغالة": "running", "شغالة دلوقتي": "running now", "شغّال": "Running", "شلت الأهداف": "Goals removed", "شلت هدف الاستراحة": "Break goal removed", "شلت هدف الجلسة": "Session goal removed", "صباح": "morning", "صوت التنبيه": "Alert sound", "ضيف أول مادة": "Add your first subject", "ضيف المواد اللي بتذاكرها مرة واحدة": "Add the subjects you study, all at once", "ضيف المواد اللي بتذاكرها، لكل مادة اسم ولون": "Add the subjects you study, each with a name and color", "ضيف مادة الأول": "Add a subject first", "ضيف مادة الاول وانا اظبطلك خطة": "Add a subject first and I'll build you a plan", "ضيف مادة من الرئيسية": "Add a subject from Home", "ظهر": "noon", "عداد": "Timer", "عدد الجلسات": "Session count", "عدّت": "passed", "عدّت نص الليل": "passed midnight", "عدّل الأوقات، أو دوس حفظ تاني لو ده صح": "Adjust the times, or tap save again if this is right", "عدّل وقت النهاية": "Edit the end time", "عدّل وقت النهاية لو وقفت قبل كده": "Edit the end time if you stopped earlier", "عشان الجلسات تفضل محفوظة": "so sessions stay saved", "على": "on", "على مدى": "over", "عن اللي فات": "about the past", "عندك": "You have", "فبراير": "February", "فجر": "dawn", "في": "in", "فيزياء": "Physics", "فيه": "has", "فيه تداخل مع": "overlaps with", "فيه مادة بنفس الاسم": "A subject with the same name exists", "قد ايه": "how much", "قراءة سريعة": "Quick read", "قفلت": "You closed", "كل الوقت": "All time", "كل دقيقة بتسجلها بتفرق": "Every minute you log counts", "كل دورة بتقرّبك من الخروج بالنتيجة": "Every round brings you closer to the result", "كمّل التاريخ والوقت": "Fill in the date and time", "كمّل التاريخ والوقتين": "Fill in the date and both times", "كمّل لو حابب": "Continue if you'd like", "كيميا": "Chemistry", "لسه شغالة": "Still running", "لسه شغالة، سيبها زي ما هي": "Still running, leave it as is", "لسه ما ذاكرتش": "You haven't studied yet", "لسه ما ضفتش مواد": "You haven't added subjects yet", "لسه مبدأتش": "Not started yet", "لسه مفيش بيانات اقدر اقرأها": "No data to read yet", "لسه مفيش بيانات كفاية ترسم خريطة الساعات": "Not enough data to draw the hours map yet", "لسه مفيش جلسات": "No sessions yet", "لسه مفيش مواد": "No subjects yet", "لـ": "to", "لو قفلت من غير ما توقف، الوقت هيتحسب لحد دلوقتي": "If you close without stopping, time counts up to now", "لون": "color", "ليل": "night", "ما حددتش هدف يومي لسه": "You haven't set a daily goal yet", "ما ذاكرتهاش": "You haven't studied it", "مادة": "subject", "مادة جديدة": "New subject", "مادة قديمة": "Old subject", "مارس": "March", "مايو": "May", "متأكد": "Are you sure?", "متسجلة من آخر نسخة احتياطية": "logged since the last backup", "متوسط": "average", "متوسط الجلسة": "Average session", "متوسط يومي": "Daily average", "مثلاً": "e.g.", "محاضرة": "Lecture", "مدة مخصصة بالدقايق": "Custom length in minutes", "مذاكرة": "Study", "مذاكرة الأسبوع": "This week's study", "مذاكرة النهاردة": "Today's study", "مذاكرتي": "Mzakerati", "مراجعة": "Review", "مراجعة الفصل": "Chapter review", "مساعد مذاكرتي": "Mzakerati assistant", "مسح الاستراحة": "Delete break", "مسح الجلسة": "Delete session", "مسح المادة": "Delete subject", "مسح الملاحظة": "Delete note", "مسح الهدف": "Delete goal", "مسح مادة عندها جلسات بيأرشفها بدل ما يمسح الجلسات، عشان الإحصائيات تفضل صح": "Deleting a subject with sessions archives it instead, so the stats stay correct", "مش قادر أنسخ هنا، جرّب من المتصفح": "Can't copy here, try from the browser", "مش لازم تذاكر كتير، لازم تبدأ": "You don't need to study a lot, you need to start", "مش هيتستورد": "won't be imported", "مصروفي": "My allowance", "مفيش أهداف أسبوعية لسه": "No weekly goals yet", "مفيش بيانات": "No data", "مفيش جلسات": "No sessions", "مفيش جلسات لسه": "No sessions yet", "مفيش جلسات متسجلة للمادة دي": "No sessions logged for this subject", "مفيش جلسة شغالة دلوقتي": "No session is running right now", "مفيش مذاكرة": "No study", "مفيش مذاكرة متسجلة في الفترة دي": "No study logged in this period", "مفيش مذاكرة مسجلة": "No study logged", "مكتوم": "Muted", "ملاحظة": "Note", "ملف": "File", "من": "from", "من أول جلسة سجلتها": "since your first logged session", "من غير هدف": "No goal", "منذ": "since", "مواد": "subjects", "مواد مؤرشفة": "Archived subjects", "موادك": "Your subjects", "موافق": "OK", "نتيجة البحث": "Search result", "نسبة الراحة": "Break ratio", "نسبة المذاكرة": "Study ratio", "نسخ ملخص الأرقام": "Copy numbers summary", "نسخة احتياطية": "Backup", "نصيب كل مادة": "Share by subject", "نفس الفترة اللي فاتت": "same as the previous period", "نكمل": "Continue?", "نوفمبر": "November", "هدف": "Goal", "هدف أسبوعي بالدقايق": "Weekly goal in minutes", "هدف الأسبوع": "Week goal", "هدف الأسبوع الكلي": "Total week goal", "هدف الأسبوع الكلي بالدقايق": "Total week goal in minutes", "هدف الأسبوع من": "Week goal from", "هدف الاستراحة": "Break goal", "هدف الجلسة": "Session goal", "هدف النهاردة": "Today's goal", "هدف اليوم": "Day goal", "هدف اليوم الكلي": "Total day goal", "هدف مذاكرة كلي لليوم، جانب أهداف المواد": "A total study goal for the day, next to subject goals", "هدف يومي بالدقايق": "Daily goal in minutes", "هي الاقل عندك": "is your lowest", "والاستيراد موجودين في الاعدادات": "and import are in Settings", "والراحة": "and rest", "وانا اشغّلها": "and I'll start it", "وبدأت": "and started", "وشغالة من": "and running since", "وصلت هدف الـ": "You reached the goal of", "وقت": "Time", "وقت الراحة": "Break time", "وقت المذاكرة والمواد والاهداف": "study time, subjects and goals", "وقت النهاية": "End time", "وقت النهاية في المستقبل": "End time is in the future", "وقت النهاية لازم يكون بعد بداية الجلسة": "End time must be after the session start", "وقفت الساعة": "stopped at", "وقّف الجلسة الشغالة على المادة دي الأول": "Stop the session running on this subject first", "وقّف المؤقت الأول، أو دوس حفظ تاني لو ده صح": "Stop the timer first, or tap save again if this is right", "يتشال من النسخة": "will be removed from the backup", "يلا نرجع نكمل مذاكرة": "Let's get back to studying", "يناير": "January", "يوليو": "July", "يوم": "day", "ميجا": "MB", "كيلو": "KB", "أرشفة": "Archive", "امسح": "Delete", "سيبه": "Discard", "رجوع": "Back", "استورد": "Import", "حدّد النهاية": "Set the end", "شيله من النسخة": "Remove it from the backup", "سيبها شغالة": "Leave it running", "الغي الجلسة": "Cancel session", "الغي الاستراحة": "Cancel break",  "تمسح «{{n}}»؟ مفيش جلسات متسجلة عليها.": "Delete «{{n}}»? No sessions are logged on it.", "فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات.": "{{c}} are logged on «{{n}}». Archiving removes it from Home and keeps its sessions in the stats.", "يومي": "Daily", "يومي أو أسبوعي": "Daily or weekly", "يومين": "2 days", "يونيو": "June", "تأكيد": "Confirm", "المدة المحسوبة": "Calculated duration", "أقل من دقيقة": "under a minute", "(تعدّي منتصف الليل)": "(crosses midnight)", "مسح الاستراحة": "Delete break", "مسح الجلسة": "Delete session", "أرشفة المادة": "Archive subject", "جلسة هتفضل محفوظة": "sessions stay saved", "قبل الاستيراد": "Before the import", "قبل مسح جلسة": "Before deleting a session", "قبل مسح مادة": "Before deleting a subject", "قبل الاسترجاع": "Before the restore", "قبل تعديل": "Before the edit", "من Safari: زرار المشاركة ⤴ وبعدين «إضافة إلى الشاشة الرئيسية».": "From Safari: the share button, then Add to Home Screen.", "المتصفح ده مش بيعرض زرار التثبيت. جرّب من Chrome.": "This browser does not offer the install button. Try Chrome.", "بعدين": "later", "محفوظ بشكل دائم": "Stored permanently", "المتصفح ممكن يمسح البيانات لو مفتحتش التطبيق فترة": "The browser may clear the data if you do not open the app for a while", "المتصفح مش بيقول": "The browser will not say", "المتصفح ده مش بيدعم تثبيت البيانات — اعمل نسخة احتياطية كل فترة.": "This browser cannot keep data persistent, so back up now and then.", "مش متاح في المتصفح ده": "Not available in this browser", "مفيش": "None", "مفيش نسخ سابقة لسه.": "No previous snapshots yet.", "الوضع قبل آخر": "The state before the last", "اتمسحت النسخة": "Snapshot deleted", "دقايق": "minutes", "راحة من إجمالي الوقت": "rest of total time", "نفس الوقت من": "same time as", "سلسلة الأيام الحالية": "Current streak", "أطول سلسلة": "Longest streak", "اليوم بيتحسب في السلسلة لو فيه": "A day counts in the streak if it has at least", "مذاكرة على الأقل": "of study", "أطول مدة متصلة في الفترة": "longest continuous stretch in the period", "من وقت المذاكرة": "of study time", "راحة لكل ساعة": "Rest per hour", "أعلى يوم في آخر": "Best day in the last", "كل يوم مذاكرة": "per study day", "متوسط آخر": "Average of the last", "البيانات": "Data", "الإصدار": "Version", "الكاش": "cache", "حالة الحفظ": "Save state", "بيتحسب…": "Checking…", "المساحة": "Space", "السجلات": "Records", "استراحات": "breaks", "لسه ماعملتش": "Not yet", "اعمل نسخة": "Back up", "سجلات متداخلة": "Overlapping records", "مفيش — كل دقيقة محسوبة مرة واحدة": "None — every minute is counted once", "النسخ السابقة": "Previous snapshots", "الوضع قبل آخر": "The state before the last", "عمليات مسح أو استيراد": "delete or import", "ترجّعها لو غلطت": "restore it if you made a mistake", "بيتحمّل…": "Loading…", "ثبّت التطبيق": "Install the app", "دوس «ثبّت» واختار «تثبيت».": "Tap Install and choose Install.", "ثبّت": "Install", "البيانات كلها على الجهاز ده. النسخة الاحتياطية هي الطريقة الوحيدة تنقلها لجهاز تاني.": "All the data is on this device. A backup is the only way to move it to another device.", "مفيش جلسات متسجلة بالفلتر ده": "No sessions match this filter", "المادة المختارة": "Selected subject", "السجلات المتداخلة": "Overlapping records", "محسوبة مرتين": "counted twice", "متداخلة": "Overlapping", "نتيجة البحث": "Search result", "راحة": "rest", "مذاكرة": "study", "مذاكرة النهاردة": "Today's study", "هدف اليوم": "Day goal", "السلسلة": "Streak", "بدأت": "started", "من غير هدف — حدد هدف": "No goal — set one", "أطول جلسة بدأت": "Longest session started", "في الفترة دي": "in this period", "لكل ساعة مذاكرة": "per study hour"},AR='\\u0621-\\u063A\\u0640-\\u064A',AL=/[\u0600-\u06FF]/;
-  // v18: the palette names the swatches are announced with
-  var DN = {"ذهبي": "Gold", "أزرق": "Blue", "أخضر": "Green", "برتقالي": "Orange",
-            "أحمر": "Red", "بنفسجي": "Purple", "سماوي": "Sky blue", "زيتي": "Olive"};
-  for(var _dn in DN){ if(D[_dn] === undefined) D[_dn] = DN[_dn]; }
-  // v18: the copy this release added, so the English layer can carry it.
-  var D18 = {
-    "النسخة اتحفظت؟": "Backup saved?",
-    "لو الملف نزل على جهازك، دوس «اتحفظ» وأنا أسجّل إن عندك نسخة. لو اتقفل أو مكانش فيه مكان للحفظ، دوس «لسه» وأنا هفضل أذكّرك.":
-      "If the file reached your device, tap Saved and I will record that you have a backup. If it closed or there was nowhere to save it, tap Not yet and I will keep reminding you.",
-    "اتحفظ": "Saved",
-    "لسه من غير نسخة — هفضل أذكّرك": "No backup yet — I will keep reminding you",
-    "تمام — سجّلت النسخة": "Done — backup recorded",
-    "وقت النهاية لسه مجاش — سجّلها بعد ما تخلص.": "The end time has not arrived yet — log it when you finish.",
-    "تغيير": "change", "تغييرات": "changes", "سجل": "record", "سجلات": "records",
-    "تغييرات من آخر نسخة": "Changes since then",
-    "عندك": "You have", "من آخر نسخة احتياطية. البيانات محفوظة على الجهاز بس.":
-      "since the last backup. The data is on this device only.",
-    "مفيش جلسات ولا استراحات متسجلة عليها.": "No sessions or breaks are logged on it.",
-    "الأرشفة بتشيلها من الرئيسية وبتسيب السجلات في الإحصائيات.":
-      "Archiving removes it from Home and keeps the records in the stats.",
-    "اتعدّل": "Updated", "سيبه": "Discard", "رجوع": "Back", "لسه": "Not yet"
-  };
-  for(var _d18 in D18){ if(D[_d18] === undefined) D[_d18] = D18[_d18]; }
-  var keys=Object.keys(D).sort(function(a,b){return b.length-a.length;});
-  // v15: no lookbehind. Safari before 16.4 throws on (?<!...) while parsing,
-  // which killed this whole script and left the language button dead with no
-  // message at all. The boundary is a captured character instead, which every
-  // engine that can run the rest of this app already understands.
-  var re=new RegExp('(^|[^'+AR+'])(?:'+keys.map(function(k){return k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('|')+')(?!['+AR+'])','g');
-  var U={'\u062B':'s','\u062F':'m','\u0633':'h','\u0635':'AM','\u0645':'PM'};
-  function conv(t){
-    if(!AL.test(t)) return t;
-    // the alternation has no capture groups, so the callback's second argument
-    // is the boundary character and the key is what follows it
-    t=t.replace(re,function(m,lead){ var key=m.slice(lead.length); return lead + (D[key] === undefined ? key : D[key]); });
-    t=t.replace(/(\d)\s*([\u062B\u062F\u0633])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+U[u];});
-    t=t.replace(/(\d)\s*([\u0635\u0645])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+' '+U[u];});
-    t=t.replace(/^(\s*)([\u062B\u062F\u0633\u0635\u0645])(\s*)$/,function(m,a,u,b){return a+U[u]+b;});
-    // v16.1: a unit letter that LEADS a duration ("س 15 د" is how the dial
-    // writes an hour and a quarter) kept its Arabic in English, because every
-    // other rule expects a digit in front of it. Any day with an hour plus a
-    // few minutes read "س 15m" on the dial.
-    t=t.replace(/(^|\s)([\u062B\u062F\u0633])(?=\s)/g,function(m,a,u){return a+U[u];});
-    // a unit letter that is the whole of its own text node, which is how the
-    // hero dial writes it. Narrow on purpose: only a node that is exactly one
-    // unit letter, never a word that contains one (v16 D-04).
-    t=t.replace(/>(\s*)([\u062B\u062F\u0633\u0635\u0645])(\s*)</g,function(m,a,u,b){return '>' + a + U[u] + b + '<';});
-    // v16 (D-04): the rule that rewrote any text node containing a unit letter
-    // is gone. It turned "ساعة" into "هاعة" and made every new string a chance
-    // to corrupt a sentence; the digit-adjacent rules above cover the real case.
-    t=t.replace(/\u060C/g,',').replace(/\u061F/g,'?').replace(/[\u0660-\u0669]/g,function(c){return c.charCodeAt(0)-1632;});
-    t=t.replace(/(\d[\d,.]* (?:MB|KB)) from (\d[\d,.]* (?:MB|KB))/g,'$1 of $2');
-    t=t.replace(/(\d[\d,.]*) (day|days) study\b/g,function(m,n){return n+' study day'+(parseFloat(n)===1?'':'s');});
-    /* v19: the list was the four nouns that happened to appear when it was
-       written, so "13 change since the last backup" shipped. Any counted noun
-       the dictionary can produce goes through the same rule now. */
-    /* v19: Arabic glues a preposition to a numeral through the definite prefix
-       ("هدف الـ50 دقيقة"), and the dictionary turns that prefix into a word, so
-       English shipped "the goal of50 minutes". A run of two or more Latin
-       letters followed by a digit gets its space back; a single letter does not,
-       which keeps "v19" and "mzakerati-v19" intact. */
-    t=t.replace(/\b(of|in|at|to|for|the)(\d)/g,'$1 $2');
-    return t.replace(/(\d[\d,.]*) (session|minute|day|hour|subject|change|record|break|second|week|month|streak|answer|snapshot)(?!s)\b/g,function(m,n,w){return parseFloat(n)===1?m:m+'s';});
-  }
-  // v16 (D-01, D-04): translate the app's own strings only. A region marked
-  // data-raw is copied through untouched, so a subject called "هدف" or a note
-  // reading "مراجعة" keeps the words its owner chose.
-  function convHtml(html, force){
-    var s = String(html);
-    if(LANG !== 'en' && !force) return s;
-    if(s.indexOf('data-raw') < 0) return conv(s);
-    var out = '', reRaw = /<([a-zA-Z][\w-]*)([^>]*\bdata-raw\b[^>]*)>([\s\S]*?)<\/\1>/g, last = 0, m;
-    while((m = reRaw.exec(s))){
-      out += conv(s.slice(last, m.index));
-      out += m[0];
-      last = m.index + m[0].length;
-    }
-    return out + conv(s.slice(last));
-  }
-
-  function applyDir(){
-    document.documentElement.lang = LANG === 'en' ? 'en' : 'ar';
-    document.documentElement.dir = LANG === 'en' ? 'ltr' : 'rtl';
-  }
-  var AT = ['placeholder','aria-label','title','alt'];
-  // v18 (I5): every attribute this layer rewrites keeps its original on the
-  // element, so switching back to Arabic can put it back. v17 overwrote
-  // placeholder/aria-label/title in place with no reverse pass, and a
-  // screen-reader user was left with English controls inside an Arabic page.
-  function attrs(e){
-    if(!e || !e.getAttribute) return;
-    for(var i = 0; i < AT.length; i++){
-      var v = e.getAttribute(AT[i]);
-      if(!v) continue;
-      if(!e.__arAttr) e.__arAttr = {};
-      if(!(AT[i] in e.__arAttr)) e.__arAttr[AT[i]] = v;
-      var c = conv(v);
-      if(c !== v) e.setAttribute(AT[i], c);
-    }
-  }
-  function attrsBack(e){
-    if(!e || !e.__arAttr) return;
-    for(var k in e.__arAttr){ e.setAttribute(k, e.__arAttr[k]); }
-    e.__arAttr = null;
-  }
-  // The sheets, the toast and the two floating buttons are static markup: they
-  // are converted once when the language changes, never on a mutation.
-  function walkEl(root){
-    if(!root) return;
-    attrs(root);
-    var tw = document.createTreeWalker(root, 5), n;
-    while((n = tw.nextNode())){
-      if(n.nodeType === 3){
-        var p = n.parentNode;
-        if(p && p.closest && p.closest('[data-raw]')) continue;
-        if(p && !/^(SCRIPT|STYLE|TEXTAREA)$/.test(p.nodeName)){
-          // v18 (I5): remember the Arabic before the first rewrite, so the way
-          // back is a restore and not a guess.
-          if(n.__arText === undefined) n.__arText = n.nodeValue;
-          var v = n.nodeValue, c = conv(v);
-          if(c !== v) n.nodeValue = c;
-        }
-      }else{
-        attrs(n);
-      }
-    }
-  }
-  // The way back: put back every text node and attribute this layer touched.
-  function unWalk(root){
-    if(!root) return;
-    attrsBack(root);
-    var tw = document.createTreeWalker(root, 5), n;
-    while((n = tw.nextNode())){
-      if(n.nodeType === 3){
-        if(n.__arText !== undefined){ n.nodeValue = n.__arText; n.__arText = undefined; }
-      }else{
-        attrsBack(n);
-      }
-    }
-  }
-  function staticRoots(){
-    var sel = ['.sheet', '.toast', '.upd', '.hdrTools'], out = [];
-    for(var i = 0; i < sel.length; i++){
-      var list = document.querySelectorAll(sel[i]);
-      for(var j = 0; j < list.length; j++) out.push(list[j]);
-    }
-    return out;
-  }
-  function convertStatic(){
-    var roots = staticRoots();
-    for(var i = 0; i < roots.length; i++){
-      if(LANG === 'en') walkEl(roots[i]);
-      else unWalk(roots[i]);
-    }
-  }
-
-  applyDir();
-  // v16 (A-01): the toggle is rendered by hdrTools() on every screen, so the
-  // label is painted on all of them from one place.
-  function paintBtn(){
-    var b = document.querySelectorAll('[data-lang]');
-    for(var i = 0; i < b.length; i++) b[i].textContent = LANG === 'en' ? '\u0639' : 'EN';
-  }
-  paintBtn();
-
   window.MZK_LANG = {
-    active: function(){ return LANG === 'en'; },
-    lang: function(){ return LANG; },
-    conv: conv,
-    convHtml: convHtml,
-    convertNode: function(el){ walkEl(el); },
-    // the diagnostics prove the data-raw split without switching the user's
-    // language (which would write a preference)
-    convHtmlForce: function(h){ return convHtml(h, true); },
-    set: function(v, noStore){
-      LANG = v === 'en' ? 'en' : 'ar';
-      if(!noStore){ try{ localStorage.setItem(KEY, LANG); }catch(e){} }
-      applyDir();
-      paintBtn();
-      convertStatic();
-      try{ document.dispatchEvent(new Event('mzk-lang')); }catch(e){}
-    }
+    active: function(){ return false; },
+    lang: function(){ return 'ar'; },
+    conv: function(t){ return t; },
+    convHtml: function(h){ return h; },
+    convHtmlForce: function(h){ return h; },
+    convertNode: function(){},
+    set: function(){}
   };
-  if(LANG === 'en') convertStatic();
 })();
 </script>
 </body>
