@@ -214,7 +214,7 @@
     background:rgba(210,174,98,.12);border:1px solid rgba(210,174,98,.28);
     border-radius:var(--r-pill);padding:4px 12px;
   }
-  .live .who > span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .live .who > span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:2px;margin-inline:-2px}
   .live.brk .who{color:var(--gold-soft)}
   .live .who b{font-weight:700;color:#fff}
   .live .who .dot{position:relative;width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 12px currentColor}
@@ -290,8 +290,12 @@
   .subj .top{display:flex;align-items:center;gap:8px;min-width:0}
   /* v19 (item 51): an Arabic name inside an LTR card is laid out from the start
      edge and given the middle of the row, in both languages. */
+  /* v19 (item 51): an Arabic run inside an LTR row is clipped at its own side
+     bearing when the box is exactly as wide as the advance, which shaves the
+     first glyph. Two pixels of padding with an equal negative margin give the
+     overhang room without moving the name or the row. */
   .subj .nm{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-    text-align:start;flex:1 1 auto;min-width:0}
+    text-align:start;flex:1 1 auto;min-width:0;padding-inline:2px;margin-inline:-2px}
   .subj .tm{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
   .subj.wide{grid-column:1 / -1}
 
@@ -590,7 +594,7 @@
   .sesRow:active{opacity:.6}
   .sesRow .dot{width:9px;height:9px;border-radius:3px;flex:none}
   .sesRow .meta{flex:1;min-width:0}
-  .sesRow .nm{font-size:14px;color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sesRow .nm{font-size:14px;color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:2px;margin-inline:-2px}
   .sesRow .sub{font-size:12.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sesRow .dur{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;min-inline-size:56px;text-align:end}
   .sesRow.brk{opacity:.72}
@@ -10275,6 +10279,12 @@
     /* v19: the list was the four nouns that happened to appear when it was
        written, so "13 change since the last backup" shipped. Any counted noun
        the dictionary can produce goes through the same rule now. */
+    /* v19: Arabic glues a preposition to a numeral through the definite prefix
+       ("هدف الـ50 دقيقة"), and the dictionary turns that prefix into a word, so
+       English shipped "the goal of50 minutes". A run of two or more Latin
+       letters followed by a digit gets its space back; a single letter does not,
+       which keeps "v19" and "mzakerati-v19" intact. */
+    t=t.replace(/([a-z]{2,})(\d)/g,'$1 $2');
     return t.replace(/(\d[\d,.]*) (session|minute|day|hour|subject|change|record|break|second|week|month|streak|answer|snapshot)(?!s)\b/g,function(m,n,w){return parseFloat(n)===1?m:m+'s';});
   }
   // v16 (D-01, D-04): translate the app's own strings only. A region marked
