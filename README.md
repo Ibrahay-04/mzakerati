@@ -10,6 +10,20 @@
 
 ---
 
+## v20 — عربي بس
+
+- **اللغة الإنجليزية اتشالت بالكامل**: القاموس، والمحوّل، وزرار اللغة، وقواعد `html[dir=ltr]`، وكل
+  اختبار كان بيخصها. التطبيق عربي بس، والاتجاه ثابت `rtl`.
+- **مفتاح `mzakerati.lang` مش بيتقرا ولا بيتمسح**: لو الجهاز فيه `en` من نسخة قديمة، بيتجاهله.
+- **الكاش `mzakerati-v20`**، و`APP_VERSION = 'v20'`.
+- **الاختبارات بقت 96** بدل 108: اتناشر اختبار كانوا بيختبروا الطبقة الإنجليزية مش موجودين لأن مفيش
+  طبقة إنجليزية يتختبروا عليها: `en-coverage`, `en-name-raw`, `en-confirm-raw`, `en-datacard`,
+  `en-to-ar-clean`, `en-raw`, `en-idempotent`, `lang-table`, `lang-both-ways`,
+  `lang-roundtrip-sheets`, `lang-roundtrip-attrs`, `assistant-english`.
+- **دايل الرئيسية**: السطر الصغير تحت الوقت اتشال، والوقت بقى 44px في وسط الحلقة، والفاصل بقى
+  «مذاكرة النهاردة» والوقت بس.
+- **الشريط العلوي** بقى فيه زرار دائري واحد (المساعد) بعد ما زرار اللغة مشي.
+
 ## v18 — تصحيح كامل مقابل العقد
 
 الجولة دي مش إضافة ميزات: هي إغلاق الفرق بين اللي التطبيق بيقوله واللي بيعمله. كل بند تحت
@@ -17,7 +31,7 @@
 
 ### التغييرات اللي هتحسها
 
-- **الكاش `mzakerati-v18`**، و`APP_VERSION = 'v18'`.
+- **الكاش `mzakerati-v20`**، و`APP_VERSION = 'v20'`.
 - **تعديل المادة بيثبت**: الاسم واللون والهدف اليومي والأسبوعي بيفضلوا بعد أي كتابة وبعد إعادة الفتح. (كان الميرج بيعتبر النسخة المخزنة هي الصح في كل حاجة ما عدا الأرشفة، فالتعديل كان بيضيع.)
 - **تقصير جلسة مسجلة بيفضل مقصوص**، وتطويلها بيفضل برضه، وأي تعديل بعد كده (ملاحظة، مادة) بيثبت. (كان الميرج بيحسم باللي نهايته أبعد، وده اختبار طول مش اختبار حداثة.)
 - **المؤقت الملغي مابيرجعش** من تاب تاني: الإلغاء بقى متسجل جوّه البيانات (`clearedAt`) بدل متغير في الصفحة، والميرج بيقراه في الاتجاهين.
@@ -40,7 +54,6 @@
 - **`?go=stats`** بيفتح الإحصائيات من أول رسمة، مفيش وميض للرئيسية.
 - **14 hook** في `window.APP` كانوا موثّقين ومش موجودين (منهم `mergeStates`)، ودلوقتي موجودين — وده اللي خلّى الميرج قابل للاختبار أصلاً.
 - **4 اختبارات** كانت بتقرا نص الكود (`Function.prototype.toString`) بدل السلوك، بقت بتقيس النتيجة المرسومة: قوس الجلسة، عنوان اليوم، تعليق خريطة الساعات، وسطر قاعدة السلسلة.
-- **مفتاح اللغة بقى اتجاهين**: `lang-both-ways` بيمشي على 4 شاشات و7 شيتات في العربي، وفي الإنجليزي، وبعد الرجوع للعربي، وبيفشل على أي سطر متبقي في أي اتجاه. أسماء صيغ الملفات وأسماء المتصفحات مستثناة لأنها أسماء مش كلام.
 
 ### ادعاء ← الاختبار اللي بيثبته
 
@@ -53,9 +66,6 @@
 | المسار الاحتياطي بيدمج | `fallback-merges` |
 | «النهاردة» و«الأسبوع» نوافذ تقويمية | `dst-window-day` / `dst-window-week` |
 | مفيش دقايق مستقبلية | `no-future-minutes` / `interval-rejects-future-end` |
-| الرجوع لعربي بينضّف الشيتات | `en-to-ar-clean` / `lang-roundtrip-sheets` |
-| الرجوع بيرجّع الخصائص | `lang-roundtrip-attrs` |
-| الاتجاهين نظيفين | `lang-both-ways` |
 | شريط الهدف بنسبة المادة | `subject-goal-bar` / `goal-bar-after-stop` |
 | نسب المساعد معزولة | `bot-pct-isolated` |
 | عدّ الاستيراد صح | `import-copy-plural` |
@@ -89,7 +99,7 @@ python3 -m http.server 8000
 ## الملفات
 
 - `index.html` — التطبيق كله (HTML + CSS + JS في ملف واحد)
-- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v18'`)
+- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v20'`)
 - `manifest.webmanifest` — بيانات التثبيت، الاختصارات، وألوان الشاشة الافتتاحية
 - `ibm-plex-arabic-400-arabic.woff2` … `ibm-plex-arabic-700-latin.woff2` — 8 ملفات خط (4 أوزان × عربي/لاتيني)، بنفس الـ`unicode-range` اللي جوجل بتستخدمه
 - `screenshot-home.png` — صورة 390×844 بيستخدمها المتصفح في شاشة التثبيت
@@ -183,11 +193,11 @@ python3 -m http.server 8000
 
 مفاتيح `localStorage`: `study.v1` (بديل IndexedDB)، `study.boot.v2` (المرآة)، `study.migrated.v2`، `study.dayGoal`، `study.weekGoal`، `study.mute`، `study.lastExport`، `study.dirtyCount`، `study.bannerDismiss`، `study.snooze`، `study.persisted`، `mzakerati.lang`. وIndexedDB `mzakerati_db` فيها `state` و`snapshots`.
 
-الاختبارات الـ108: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
+الاختبارات الـ96: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
 
 اختبارات v16.1 (2): `launch-no-autostart`, `clear-sticks`.
 
-اختبارات v16 (32): `streak-dst`, `longest-clipped`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `en-coverage`, `en-raw`, `en-idempotent`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-english`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`, `en-datacard`, `en-to-ar-clean`, `en-confirm-raw`, `en-name-raw`.
+اختبارات v16 (32): `streak-dst`, `longest-clipped`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`.
 
 ## سجل التغييرات
 
@@ -197,12 +207,10 @@ python3 -m http.server 8000
 
 الزرار `EN` / `ع` في الهيدر بيبدّل اللغة على نفس الصفحة، من غير reload. الترجمة بتحصل وقت الرسم على النصوص اللي التطبيق بيكتبها، واللي بيكتبه المستخدم (اسم مادة، ملاحظة) بيتعلّم `data-raw` وبيعدّي زي ما هو.
 
-`en-coverage` بيمشي على الأربع شاشات، وأربع شيتات، وكوربس المساعد كله (61 سؤال + الشرائح)، وأي نص إنجليزي لسه فيه حرف عربي بيفشل. `en-datacard` بيغطي حالة الحفظ وسطر المساحة، اللي بيتكتبوا بعد ما الـpromise يرجع. `en-to-ar-clean` بيتأكد إن الرجوع لعربي مابيسيبش إنجليزي ومابيرجّعش `dir` لـltr.
 
-اسم المادة اسمه، مش كلمة في القاموس: `en-name-raw` بيتأكد إن أسماء المواد بتفضل زي ما هي في الوضع الإنجليزي، و`en-confirm-raw` بيمشي المسار كامل (ترجمة الجملة، تركيب الاسم، إعادة رسم الشيت) ويتأكد إن «رياضيات» بتفضل «رياضيات» جوه شيت تأكيد إنجليزي.
 
 ### v16.1 — الجلسة اللي كانت بتشتغل لوحدها
-- **الكاش `mzakerati-v18`**، و`APP_VERSION = 'v18'`.
+- **الكاش `mzakerati-v20`**، و`APP_VERSION = 'v20'`.
 - **فتح التطبيق مابقاش يبدأ جلسة**: رابط الفتح (أيقونة الشاشة الرئيسية) بيفضل شايل نفس الـ`?go=start` اللي التطبيق اتثبت بيه، فكل فتحة كانت بتعمل جلسة على آخر مادة اتذاكرت. دلوقتي الـ`go` بيتشال من الرابط ومابيبدأش أي مؤقت؛ الجلسة بتبدأ بدوسة على المادة بس. اختصار «ابدأ مذاكرة» اتشال من المانيڤست، و«إحصائياتي» فضل زي ما هو.
 - **الجلسة اللي بتتلغي مابترجعش**: كل كتابة بتدمج مع المتخزن، والدمج كان بيقرا «مفيش مؤقت شغال» على إنه «رأي مش موجود»، فكل إيقاف أو إلغاء كان بيترجع في أول كتابة بعديه والجلسة كانت ترجع شغالة مع كل فتح. دلوقتي وقت الإلغاء بيتسجل، والدمج بيحترمه: المؤقت اللي بدأ بعد الإلغاء بس هو اللي بيكسب.
 - **سطر الوحدة في دايرة الرئيسية بقى إنجليزي**: «س 15 د» (ساعة وربع) كانت بتطلع «س 15m» في الوضع الإنجليزي، لأن كل قواعد الترجمة كانت مستنية رقم قبل حرف الوحدة.
