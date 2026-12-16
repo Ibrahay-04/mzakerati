@@ -950,6 +950,14 @@
      rest of the app uses, so the strip's geometry does not move. */
   .wd::after{content:'';position:absolute;inset:-6px -4px}
   .wd .dl{font-size:var(--fs-xs);color:var(--muted-2);font-weight:600;line-height:1}
+  /* v24.3: the gold gradient now covers the disc once instead of once per
+     border box. `.dc` carries a 1.5px transparent border, so background-origin's
+     default (padding-box) sized the gradient to 29px and background-repeat's
+     default (repeat) tiled that tile into the 32px border box: the last 1.5px
+     column and row re-showed the gradient's first, lightest stop, two straight
+     bright bands cutting across the circle at the right and bottom edges.
+     border-box makes the image the whole border box, so the fill ends on the
+     same radius as the border-radius outline, at every tier. */
   .wd .dc{
     width:min(clamp(32px,4.6vw,44px),100%);aspect-ratio:1;height:auto;border-radius:50%;display:grid;place-items:center;
     font-size:var(--fs-sm);font-weight:700;font-variant-numeric:tabular-nums;
@@ -959,7 +967,7 @@
   .wd .dc svg{width:14px;height:14px;display:block}
   /* v19 (item 6): done is a dim filled disc; today keeps the only solid gold. */
   .wd.done .dc{border-color:transparent;background:rgba(210,174,98,.10);color:var(--gold-bright)}
-  .wd.today .dc{background:var(--gold-grad);color:var(--accent-ink);border-color:transparent;box-shadow:0 0 18px rgba(210,174,98,.4)}
+  .wd.today .dc{background:var(--gold-grad);background-origin:border-box;color:var(--accent-ink);border-color:transparent;box-shadow:0 0 18px rgba(210,174,98,.4)}
   .wd.today .dl{color:var(--text)}
   .wd:active .dc{transform:scale(.94)}
 
@@ -1693,7 +1701,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.2';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.3';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
