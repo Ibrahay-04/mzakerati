@@ -17,7 +17,7 @@ python3 -m http.server 8000
 ## الملفات
 
 - `index.html` — التطبيق كله (HTML + CSS + JS في ملف واحد)
-- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v15'`)
+- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v16'`)
 - `manifest.webmanifest` — بيانات التثبيت، الاختصارات، وألوان الشاشة الافتتاحية
 - `ibm-plex-arabic-400-arabic.woff2` … `ibm-plex-arabic-700-latin.woff2` — 8 ملفات خط (4 أوزان × عربي/لاتيني)، بنفس الـ`unicode-range` اللي جوجل بتستخدمه
 - `screenshot-home.png` — صورة 390×844 بيستخدمها المتصفح في شاشة التثبيت
@@ -98,7 +98,7 @@ python3 -m http.server 8000
 
 `?debug=1` بيطلّع `window.APP` للاختبار. زيادة على v12 فيه:
 
-- `APP.runDiagnostics()` — **44 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
+- `APP.runDiagnostics()` — **73 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
 - `APP.normalize` / `APP.normalizeFull` — الأولى بترجّع الحالة بس، والتانية `{ state, report }`.
 - `APP.mergeStates` / `APP.listSnapshots` / `APP.restoreSnapshot` / `APP.deleteSnapshot` / `APP.storageInfo` / `APP.persistTarget` / `APP.shouldDeferWrite`.
 - `APP.liveTotals` / `APP.accBase` / `APP.screenSig` / `APP.tickCanPaint` / `APP.askConfirm`.
@@ -106,14 +106,32 @@ python3 -m http.server 8000
 - `APP.accStudy` / `accBreak` / `accAll` / `accumulate` / `addInterval` — محرك الحساب.
 - `APP.canonicalState` / `sha256Hex` / `verifyImport` / `csvCell` — خدمة النسخ الاحتياطي.
 - `APP.storage.get/put/all` / `APP.snapshot()` / `APP.flush()` / `APP.isHydrated()` / `APP.getRev()` — طبقة التخزين.
+- `APP.botAnswer(q, st, now, ctx)` / `APP.botPlain` / `APP.botHtml` / `APP.botCorpus` / `APP.botFx` / `APP.botKnowledge` / `APP.methods` — محرك المساعد وكوربس الاختبار (v16).
+- `APP.periodCompare` / `APP.calendarDays` / `APP.findOverlaps` / `APP.restPerHourMs` / `APP.dayHeadText` / `APP.hoursCaption` / `APP.summaryText` / `APP.pct` — حساب v16.
 
 مفاتيح `localStorage`: `study.v1` (بديل IndexedDB)، `study.boot.v2` (المرآة)، `study.migrated.v2`، `study.dayGoal`، `study.weekGoal`، `study.mute`، `study.lastExport`، `study.dirtyCount`، `study.bannerDismiss`، `study.snooze`، `study.persisted`، `mzakerati.lang`. وIndexedDB `mzakerati_db` فيها `state` و`snapshots`.
 
-الاختبارات الـ44: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `fab-clearance`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
+الاختبارات الـ73: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
+
+اختبارات v16 الجديدة (29): `streak-dst`, `longest-clipped`, `session-start-count`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `en-coverage`, `en-raw`, `en-idempotent`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-english`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`.
 
 ## سجل التغييرات
 
 **قاعدة السجل**: كل إصدار بياخد عنوان `### vN`، وأول بند فيه دايمًا اسم الكاش، وبعده بند لكل تغيير المستخدم بيشوفه أو بيحسّه. مفيش بند من غير كود بيتغيّر معاه.
+
+### v16 — التصميم والإحصائيات والمساعد
+- **الكاش `mzakerati-v16`**، و`APP_VERSION = 'v16'`.
+- **الاتجاه الزمني واحد في كل حاجة: من الشمال لليمين**. شريط الأسبوع بقى السبت أول عمود والنهاردة آخر عمود، زي الرسم البياني وخريطة الساعات بالظبط. السبب: الرسم والخريطة هما اللي فيهم بيانات أكتر واتنينهم كانوا كده أصلاً، ودي عادة لوحات البيانات العربية وHealth؛ قلبهم للعكس كان أغرب وأكبر من قلب سبع دواير.
+- **زراير المساعد وEN دخلت التخطيط**: العمود العايم اللي كان فوق المحتوى اتشال خالص، والزرارين بقوا في هيدر كل شاشة (44×44)، فمفيش حاجة بتغطي محتوى في أي سكرول، والـ`wrap` مش محتاج يحجز 140 بكسل تحت. المساعد مش بيفتح الكيبورد لوحده بقى.
+- **كارت الجلسة الشغالة بقى مضغوط**: الدايرة 150 (120 على 320)، واللي جنبها اسم المادة والهدف ووقت البداية، وتحتها صف بأرقام اليوم والهدف والسلسلة، وشبكة المواد بقت تحته على طول. أول كارت مادة بقى على 654 بكسل في 390×844 (كان 993) و554 في 320×568 (كان 941).
+- **الدايرة مبتكذبش**: من غير هدف مفيش قوس خالص، ومكانه زرار «من غير هدف» بيفتح شيت الهدف. القوس القديم كان 72% ثابتة شبه تقدّم مش موجود.
+- **النسب اتظبطت**: كل نسبة بقت في مقطع LTR لوحده، فمفيش `%8` ولا `6 %` في أي شاشة.
+- **الأرقام**: شبكة الـKPI بقى ليها عقد واحد (رقم واحد + وحدة، وتحتيه سطر صغير اختياري) وكل التايلز بنفس الطول، ولافتة «المتوسط» على الرسم بقى ليها ممر لوحدها مش فوق الأعمدة، والخط الفاصل الزايد تحت عنوان كارت البيانات اتشال، وخريطة الساعات بقت بتنطق 12 ساعة زي باقي التطبيق.
+- **الإحصائيات بقت صح**: سلسلة الأيام بتقارن أيام تقويم مش 86,400,000 مللي (5 أيام متواصلة عبر التوقيت الصيفي بقت 5 مش 3)، و«أطول جلسة» بتتقص على الفترة فمش بتطلع أطول من يومها، ومتوسط يومي واحد بس محسوب بأيام تقويم، والترند بيقارن نفس الوقت من الفترة اللي فاتت، وهيدر اليوم في الجلسات بيشيل الراحات، ومجموع الساعات في الخريطة بياخد عدّاد الأيام من نفس النطاق، والملخص المنسوخ بيسمّي فترته بالظبط، ونسبة الراحة بتتقال مرة واحدة + راحة لكل ساعة، والسجلات المتداخلة بتتكشف وبتتعرض في كارت البيانات بزرار يفتحها.
+- **المساعد بقى مساعد بجد**: تطبيع عربي كامل، استخراج كيانات (مادة/فترة/مقياس/موعد)، 21 نية بأوزان، لقطة معرفة واحدة لكل سؤال، خطط محسوبة (طول الجلسة من وسيط جلساتك، العدد، المكان في أفضل ساعة ليك، الراحة من نسبتك الحقيقية، والموعد لو اتقال)، مكتبة 10 طرق مذاكرة مربوطة بأرقامك، تلات أشكال للرد (رقم كبير / قايمة / خطوات)، أزرار تنفيذ جوه الرد، سياق تلات أدوار، تلات ردود مختلفة لما ميفهمش، وإنجليزي من نفس مسار البيانات.
+- **كوربس 61 سؤال** جوه `runDiagnostics` — الأسئلة التمانية اللي كانت بتتجاوب غلط بقت كلها صح.
+- **الإنجليزية بقت بتترجم كلام التطبيق بس**: أسماء المواد والملاحظات اللي كتبها المستخدم متلفّة في `data-raw` والمترجم بيتخطاها، والقاعدة اللي كانت بتعيد كتابة أي عقدة نص فيها حرف وحدة اتشالت، واستكمال بقت Resume.
+- **`APP.runDiagnostics()` بقى 73 اختبار**.
 
 ### v15 — البنية التحتية والسرعة والكمال
 - **الكاش `mzakerati-v15`**، و`APP_VERSION = 'v15'` بقى مصدر واحد للرقم بيظهر في كارت البيانات.
