@@ -97,6 +97,9 @@
     --gutter:16px;
     --col-max:100%;
     --tap:44px;
+    /* v23.3: the header measures 62px at every tier (44px assistant button + 9 + 8
+       + the 1px rule), so the fixed band needs one value, not one per tier. */
+    --hdr-h:62px;
 
     --fs-xs:clamp(11px, 0.10vw + 10.6px, 12px);
     --fs-sm:clamp(12.5px, 0.16vw + 11.9px, 14.5px);
@@ -211,6 +214,30 @@
     -webkit-backdrop-filter:saturate(180%) blur(12px);
     backdrop-filter:saturate(180%) blur(12px);
     border-bottom:1px solid var(--line);
+  }
+  /* v23.3 (D1): the full-bleed band is back, as a fixed layer that cannot overflow.
+     A vw width includes the classic vertical scrollbar, so the old absolute band was
+     one scrollbar too wide; position:fixed with inset-inline:0 resolves against the
+     initial containing block, which excludes it, so the band is exactly the visible
+     width in any engine and in either direction. z-index 29 keeps it above the
+     scrolling page and below the header's own content (z-index 30), and
+     pointer-events:none keeps every tap and click going through to the page. */
+  @media (min-width:768px){
+    html::before{
+      content:'';position:fixed;inset-inline:0;top:0;height:var(--hdr-h);
+      background:rgba(15,17,20,.78);
+      -webkit-backdrop-filter:saturate(180%) blur(12px);backdrop-filter:saturate(180%) blur(12px);
+      border-bottom:1px solid var(--line);
+      z-index:29;pointer-events:none;
+    }
+    /* the fixed band owns the paint across the whole window, so the header stops
+       painting its own column-width copy: otherwise the column strip takes the
+       translucent background and the blur twice and reads darker than the sides. */
+    header{
+      background:transparent;
+      -webkit-backdrop-filter:none;backdrop-filter:none;
+      border-bottom-color:transparent;
+    }
   }
   /* v16: the header now carries the language toggle and the assistant as well,
      so the brand and the date have to give way instead of overlapping. */
@@ -1652,7 +1679,7 @@
     });
   }
 
-  var APP_VERSION = 'v23.2';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v23.3';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
