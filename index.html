@@ -10284,7 +10284,7 @@
        English shipped "the goal of50 minutes". A run of two or more Latin
        letters followed by a digit gets its space back; a single letter does not,
        which keeps "v19" and "mzakerati-v19" intact. */
-    t=t.replace(/([a-z]{2,})(\d)/g,'$1 $2');
+    t=t.replace(/\b(of|in|at|to|for|the)(\d)/g,'$1 $2');
     return t.replace(/(\d[\d,.]*) (session|minute|day|hour|subject|change|record|break|second|week|month|streak|answer|snapshot)(?!s)\b/g,function(m,n,w){return parseFloat(n)===1?m:m+'s';});
   }
   // v16 (D-01, D-04): translate the app's own strings only. A region marked
