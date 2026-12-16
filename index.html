@@ -1108,7 +1108,7 @@
   function pad(n){ return n < 10 ? '0' + n : String(n); }
   // "2س 15د" / "45د" — the unit is written out so a bare number is never ambiguous.
   function fmtDur(ms){
-    if(ms > 0 && ms < 60000) return Math.max(1, Math.round(ms / 1000)) + 'ث';
+    if(ms > 0 && ms < 59500) return Math.max(1, Math.round(ms / 1000)) + 'ث';
     var m = Math.round(ms / 60000);
     if(m <= 0) return '0د';
     var h = Math.floor(m / 60), mm = m % 60;
@@ -1249,6 +1249,7 @@
   var rev = 0;                  // bumped on every real mutation, never on a tick
   var hydrated = false;         // IndexedDB (or its fallback) has answered
   var mutatedBeforeHydrate = false;
+  var deferredPersist = false;  // a write parked until hydration lands
   var storageOK = (function(){
     try{ localStorage.setItem('study.probe', '1'); localStorage.removeItem('study.probe'); return true; }
     catch(e){ return false; }
@@ -1411,9 +1412,15 @@
   function persist(st){
     pendingState = st || store;
     if(!pendingState) return;
+    // Before hydration the in-memory state is only the fast-boot mirror, which
+    // carries no history. Writing it now would replace the stored record with
+    // an empty one, so the write is parked (pendingState is kept) until the
+    // full state has been merged; the hydration path lands it.
+    if(!hydrated){ deferredPersist = true; return; }
     if(pendingTimer) clearTimeout(pendingTimer);
     pendingTimer = setTimeout(function(){
       pendingTimer = null;
+      if(!hydrated){ deferredPersist = true; return; }
       var s = pendingState; pendingState = null;
       var p = persistNow(s);
       if(p && p.then) p.then(storeEmit, storeEmit); else storeEmit();
@@ -1421,11 +1428,11 @@
   }
   function flushPersist(){
     if(pendingTimer){ clearTimeout(pendingTimer); pendingTimer = null; }
-    if(pendingState){
-      var s = pendingState; pendingState = null;
-      var p = persistNow(s);
-      if(p && p.then) p.then(storeEmit, storeEmit); else storeEmit();
-    }
+    if(!pendingState) return;
+    if(!hydrated){ deferredPersist = true; return; }
+    var s = pendingState; pendingState = null;
+    var p = persistNow(s);
+    if(p && p.then) p.then(storeEmit, storeEmit); else storeEmit();
   }
   if(window.addEventListener){
     window.addEventListener('pagehide', flushPersist);
@@ -1574,7 +1581,10 @@
         var wasOpen = typeof sheetOpen === 'function' && sheetOpen();
         store = norm; mem = norm;
         rev++; accCacheClear();
-        if(!wasOpen) refreshScreen();
+        // A sheet on screen owns the frame: repaint once it closes instead of
+        // pulling the form out from under whoever is filling it.
+        if(wasOpen) pendingRemoteRefresh = true;
+        else refreshScreen();
       });
     }, 120);
   }
@@ -2092,7 +2102,7 @@
   function heroParts(ms){
     // Under a minute the hero speaks seconds, the same unit the subject card
     // uses, so the two numbers on screen can never disagree.
-    if(ms > 0 && ms < 60000) return { num: String(Math.max(1, Math.round(ms / 1000))), cur: 'ث' };
+    if(ms > 0 && ms < 59500) return { num: String(Math.max(1, Math.round(ms / 1000))), cur: 'ث' };
     var m = Math.round(ms / 60000), h = Math.floor(m / 60), mm = m % 60;
     if(h > 0) return { num: String(h), cur: 'س' + (mm ? ' ' + mm + ' د' : '') };
     return { num: String(mm), cur: 'د' };
@@ -3536,6 +3546,7 @@
 
   /* ---------- sheets ---------- */
   var sheetFocusBack = null;
+  var pendingRemoteRefresh = false;   // another tab changed the data while a sheet was open
   function focusablesIn(el){
     var sel = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select,textarea,[tabindex]:not([tabindex="-1"])';
     var list = el.querySelectorAll(sel), out = [];
@@ -3571,6 +3582,9 @@
     if(back && back.focus && document.contains(back)){
       try{ back.focus({ preventScroll: true }); }catch(e){ try{ back.focus(); }catch(e2){} }
     }
+    // The data moved while this sheet was open; catch the screen up now that
+    // the user is done with the form.
+    if(pendingRemoteRefresh){ pendingRemoteRefresh = false; refreshScreen(); }
   }
   // Tab and Shift+Tab stay inside the open sheet; focus that escaped the sheet
   // is pulled back to its first control.
@@ -3871,12 +3885,15 @@
       rows.push({ s: r2.s, e: r2.e, kind: 'استراحة', name: r2.sid ? subjectName(state, r2.sid) : 'استراحة عامة', note: '' });
     }
     rows.sort(function(x, y){ return x.s - y.s; });
-    var out = ['التاريخ,النوع,المادة,من,إلى,المدة بالدقائق,ملاحظة'];
+    var out = ['التاريخ,النوع,المادة,من,إلى,المدة بالدقائق,المدة المقروءة,ملاحظة'];
     for(var r = 0; r < rows.length; r++){
       var o = rows[r];
+      var ms = o.e - o.s;
       out.push([
         dayKey(o.s), o.kind, o.name, fmtTime(o.s), fmtTime(o.e),
-        Math.round((o.e - o.s) / 60000), o.note
+        // One decimal, so a 20-second session reads 0.3 instead of a bare 0,
+        // plus the same "12د" string the app shows on screen.
+        Math.round((ms / 60000) * 10) / 10, fmtDur(ms), o.note
       ].map(csvCell).join(','));
     }
     var blob = new Blob(['\uFEFF' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -3978,6 +3995,9 @@
         }
       }catch(e){}
       fileIn.value = '';
+      // The old subject filter may point at an id this backup never had, which
+      // would leave the sessions screen looking empty after a restore.
+      sesFilter = null;
       refreshScreen();
       showToast('رجعت البيانات');
       if(openAsk) setTimeout(openEndSheet, 80);
@@ -4191,7 +4211,13 @@
     mirrorWrite(store || emptyState());
     if(first) boot();
     else if(res && res.state) refreshScreen();
-  }).catch(function(){ hydrated = true; });
+    // A tap that landed inside the hydration window parked its write instead of
+    // overwriting the stored history. The merge above is done, so land it now.
+    if(deferredPersist){ deferredPersist = false; persist(store); }
+  }).catch(function(){
+    hydrated = true;
+    if(deferredPersist){ deferredPersist = false; persist(store); }
+  });
 
   /* ==========================================================================
      v11 · LAYER 5 — Diagnostics (?debug=1 only)
@@ -4291,6 +4317,33 @@
     add('csv-injection',
       csvCell('=1+1') === "'=1+1" && csvCell('-2+3') === "'-2+3" && csvCell('@sum') === "'@sum" && csvCell('مراجعة') === 'مراجعة' && csvCell('a,b') === '"a,b"',
       'formula escaped, plain text untouched');
+
+    // 6. 59.5s rollover: the seconds count flips to a minute before it could
+    // round up to a bogus "60ث" and flash for half a second.
+    add('duration-rollover',
+      fmtDur(59400) === '59ث' && fmtDur(59500) === '1د' && heroParts(59500).cur === 'د' && heroParts(59400).num === '59',
+      fmtDur(59400) + ' then ' + fmtDur(59500) + ', hero ' + heroParts(59500).num + heroParts(59500).cur);
+
+    // 7. hydration guard: a tap that lands before IndexedDB answers parks its
+    // write instead of overwriting the stored history with the mirror-only state.
+    chain = chain.then(function(){
+      var live = store || emptyState();
+      var liveCount = live.sessions.length;
+      var wasMutated = mutatedBeforeHydrate;
+      hydrated = false;
+      deferredPersist = false;
+      save(live);
+      var queued = deferredPersist === true && pendingState !== null;
+      hydrated = true;
+      deferredPersist = false;
+      mutatedBeforeHydrate = wasMutated;
+      if(pendingState) persist(pendingState);   // drain the queue, same state
+      return dbGet('state', 'main').then(function(saved){
+        var kept = saved ? normalize(saved).sessions.length : liveCount;
+        add('hydration-guard', queued && kept === liveCount,
+          'write ' + (queued ? 'queued' : 'NOT queued') + ', stored history ' + kept + ' of ' + liveCount + ' sessions');
+      });
+    });
 
     return chain.then(function(){
       // never leave the fake test state's buckets in the memo

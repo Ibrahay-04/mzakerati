@@ -1,4 +1,4 @@
-/* مذاكرتي — offline shell (v11).
+/* مذاكرتي — offline shell (v11.1).
    Bump CACHE on every change.
 
    v11 rules:
@@ -9,8 +9,10 @@
    - local static assets are stale-while-revalidate: instant from cache, then
      refreshed in the background;
    - the Google Fonts face is cache-first and survives an offline reload;
+   - install does not call skipWaiting(): a fresh worker parks in the waiting
+     state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v11';
+var CACHE = 'mzakerati-v11.1';
 var FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 var ASSETS = [
   './',
@@ -40,7 +42,7 @@ self.addEventListener('install', function(e){
       return Promise.all(ASSETS.map(function(url){
         return c.add(url).catch(function(){ return null; });
       }));
-    }).then(function(){ return self.skipWaiting(); })
+    })
   );
 });
 
