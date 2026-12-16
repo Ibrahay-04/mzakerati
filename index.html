@@ -522,10 +522,11 @@
   .heat .h.peak{box-shadow:0 0 0 1.5px var(--gold),0 0 14px -1px rgba(227,200,136,.75)}
   /* v19 (item 30): the star sits inside the cell it belongs to, as a quiet
      second signal under the gold ring. */
-  .heat .h.peak::after{
+  .heat .h.peak::before{
     content:'✦';position:absolute;top:1px;inset-inline-end:2px;
     font-size:11px;line-height:1;color:var(--gold);text-shadow:none;
   }
+  /* the star is decoration on ::before so ::after stays the 44px hit area */
   .heat .h.sel.peak{box-shadow:0 0 0 2px #fff,0 0 14px -1px rgba(227,200,136,.75)}
   .heatAxis{
     display:grid;grid-template-columns:repeat(2,1fr);direction:ltr;margin:7px 0 3px;
@@ -744,6 +745,11 @@
   /* the hour map already carried a -10px inset (42x42 on a 22px cell); -11px
      is the same idea taken to the 44 the app promises. */
   .heat .h::after{inset:-11px}
+  /* v21: the card preview keeps the exported aspect and never stretches */
+  .shotPrev{margin:6px 0 4px;border-radius:var(--r-md);overflow:hidden;background:rgba(255,255,255,.04);
+    display:flex;align-items:center;justify-content:center;min-height:180px}
+  .shotPrev img{display:block;width:100%;height:auto}
+  .shotPrev span{font-size:13px;color:var(--muted)}
   .hidden{display:none !important}
   /* ---------- v18 (I8): motion is optional ---------------------------------
      Nothing in this stylesheet honoured prefers-reduced-motion, so a user who
@@ -1509,6 +1515,17 @@
   <button class="bigBtn hidden" type="button" id="cfAlt"></button>
 </div>
 
+<div class="sheet" id="shShot" role="dialog" aria-modal="true" aria-labelledby="shotTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="shotTitle">صورة الملخص</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <div class="seg" id="shotSizes">
+    <button type="button" data-shot="story" class="on">ستوري 1080×1920</button>
+    <button type="button" data-shot="square">مربع 1080×1080</button>
+  </div>
+  <div class="shotPrev" id="shotPrev"><span>بجهّز الصورة…</span></div>
+  <button class="bigBtn pri" type="button" id="shotSave">احفظ الصورة</button>
+  <button class="bigBtn" type="button" id="shotShare">شارك</button>
+</div>
+
 <div class="upd" id="upd" role="status"><span>تحديث جديد متاح</span><button type="button" id="updBtn">حدّث</button></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="undo" type="button" aria-label="تراجع">تراجع</button></div>
@@ -1547,7 +1564,7 @@
     });
   }
 
-  var APP_VERSION = 'v20.1';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v21';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -1604,6 +1621,11 @@
       '<rect x="15.4" y="14.2" width="3.4" height="4" rx="1.2" stroke="currentColor" stroke-width="1.8"/></svg>',
     flame: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<path d="M12 2.8s4.6 3.8 4.6 8.3a4.6 4.6 0 1 1-9.2 0c0-2.2 1.5-4 2.5-5.2.4 1.4 1 2.2 1.9 2.6.5-1.9.2-4.3.2-5.7Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+    shot: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<rect x="3.2" y="5.2" width="17.6" height="13.6" rx="3" stroke="currentColor" stroke-width="1.8"/>' +
+      '<circle cx="8.6" cy="10.2" r="1.7" fill="currentColor"/>' +
+      '<path d="M4.4 16.6l4.7-4.2 3.4 3 2.6-2.3 4.5 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '</svg>',
     copy: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<rect x="8.4" y="8.4" width="11.4" height="11.4" rx="2.8" stroke="currentColor" stroke-width="1.8"/>' +
       '<path d="M15.6 5.4H6.6a2.2 2.2 0 0 0-2.2 2.2v8.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -4574,6 +4596,7 @@
     }
 
     html += '<button class="bigBtn withIco" type="button" id="stCopy"><span class="btnIco">' + ICO.copy + '</span><span>نسخ ملخص الأرقام</span></button>' +
+      '<button class="bigBtn withIco" type="button" id="stShot"><span class="btnIco">' + ICO.shot + '</span><span>صوّر ملخص الفترة</span></button>' +
       '<button class="bigBtn" type="button" id="stBack2">رجوع للرئيسية</button>' +
       '</div></div>';
 
@@ -4633,6 +4656,11 @@
     document.getElementById('stBack').addEventListener('click', backToHome);
     document.getElementById('stBack2').addEventListener('click', render);
     document.getElementById('stCopy').addEventListener('click', function(){ copySummary(state, cmp, stk, statsKind); });
+    var shotBtn = document.getElementById('stShot');
+    if(shotBtn) shotBtn.addEventListener('click', function(){
+      openSheet(document.getElementById('shShot'));
+      refreshShotPreview();
+    });
     var tb = app.querySelectorAll('[data-kind]');
     for(var t = 0; t < tb.length; t++){
       tb[t].addEventListener('click', function(e){ statsKind = e.currentTarget.getAttribute('data-kind'); periodOffset = 0; renderStats(); });
@@ -5621,6 +5649,26 @@
   });
   scrim.addEventListener('click', requestClose);
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape') requestClose(); });
+  // v21: the card sheet. The size buttons re-render the preview; save and share
+  // both go through the same blob so the two paths can never disagree.
+  (function(){
+    var sizes = document.getElementById('shotSizes');
+    if(sizes){
+      var btns = sizes.querySelectorAll('[data-shot]');
+      for(var i = 0; i < btns.length; i++){
+        btns[i].addEventListener('click', function(e){
+          shotSize = e.currentTarget.getAttribute('data-shot') === 'square' ? 'square' : 'story';
+          for(var j = 0; j < btns.length; j++) btns[j].classList.toggle('on', btns[j] === e.currentTarget);
+          refreshShotPreview();
+        });
+      }
+    }
+    var sv = document.getElementById('shotSave');
+    if(sv) sv.addEventListener('click', saveShot);
+    var sh = document.getElementById('shotShare');
+    if(sh) sh.addEventListener('click', shareShot);
+  })();
+
   var closeBtns = document.querySelectorAll('[data-close]');
   for(var cb = 0; cb < closeBtns.length; cb++) closeBtns[cb].addEventListener('click', requestClose);
 
@@ -6338,6 +6386,226 @@
   // v16 (B-10): the summary is the artefact that leaves the app, so it names the
   // period it actually covers — navigator offset included — and carries its own
   // date range. It used to print "الأسبوع ده" over last week's numbers.
+  // ===== v21: the period card (see the comment at the top of this block) =====
+/* مذاكرتي — v21 infographic renderer.
+
+   The card is built as SVG markup and rasterised through an Image into a
+   1080-wide canvas, then handed to toBlob as a PNG. It is SVG rather than
+   ctx.fillText because Chrome's canvas text path drops letters of this Arabic
+   subset ('مذاكرتي' renders as 'مذاكري'), while the same font in SVG text
+   shapes correctly — verified by an A/B at the exact footer size.
+
+   Everything is offline: the four weights of the app's own woff2 files are
+   read from the same origin (already cached by the service worker) and
+   embedded as data URIs inside the SVG, because an SVG loaded as an image
+   cannot reach the document's fonts.
+
+   renderInfographic({ size, facts, palette }) -> Promise<{canvas, facts}>
+*/
+  var SIZES = {
+    story: {
+      w: 1080, h: 1920, m: 76,
+      head: 168, labelPx: 60, rangePx: 32, headGap: 52,
+      heroPx: 168, heroGap: 30, subPx: 34, heroBlock: 62,
+      pillH: 84, pillPx: 32, pillGap: 56,
+      secPx: 34, secGap: 44, rowH: 118, rowPx: 38, durPx: 32, trackH: 14,
+      chartMin: 240, chartGap: 26, seriesPx: 28, durCol: 172,
+      footPx: 32, footGap: 70, sub2Px: 22
+    },
+    square: {
+      w: 1080, h: 1080, m: 68,
+      head: 96, labelPx: 46, rangePx: 26, headGap: 40,
+      heroPx: 112, heroGap: 22, subPx: 28, heroBlock: 40,
+      pillH: 66, pillPx: 26, pillGap: 34,
+      secPx: 27, secGap: 32, rowH: 84, rowPx: 30, durPx: 26, trackH: 11,
+      chartMin: 150, chartGap: 14, seriesPx: 23, durCol: 142,
+      footPx: 25, footGap: 52, sub2Px: 17
+    }
+  };
+
+  var AR_RANGE = 'U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC';
+  var LA_RANGE = 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD';
+  var WEIGHTS = [400, 500, 600, 700];
+
+  function esc(s){
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function toB64(buf){
+    var a = new Uint8Array(buf), s = '', chunk = 0x8000;
+    for (var i = 0; i < a.length; i += chunk){
+      s += String.fromCharCode.apply(null, a.subarray(i, i + chunk));
+    }
+    return btoa(s);
+  }
+
+  // The four weights, both subsets, read from the app's own files.
+  async function loadFonts(){
+    var out = {}, jobs = [];
+    WEIGHTS.forEach(function(w){
+      ['arabic', 'latin'].forEach(function(sub){
+        var url = './ibm-plex-arabic-' + w + '-' + sub + '.woff2';
+        jobs.push(fetch(url).then(function(r){
+          if (!r.ok) throw new Error('font ' + url + ' ' + r.status);
+          return r.arrayBuffer();
+        }).then(function(buf){
+          out[w] = out[w] || {};
+          out[w][sub] = toB64(buf);
+        }));
+      });
+    });
+    await Promise.all(jobs);
+    return out;
+  }
+
+  function faceCss(fonts){
+    var css = '';
+    WEIGHTS.forEach(function(w){
+      if (!fonts[w]) return;
+      if (fonts[w].arabic) css += '@font-face{font-family:Card;font-weight:' + w + ';src:url(data:font/woff2;base64,' + fonts[w].arabic + ') format("woff2");unicode-range:' + AR_RANGE + ';}';
+      if (fonts[w].latin) css += '@font-face{font-family:Card;font-weight:' + w + ';src:url(data:font/woff2;base64,' + fonts[w].latin + ') format("woff2");unicode-range:' + LA_RANGE + ';}';
+    });
+    return css;
+  }
+
+  // one text run. Arabic-led strings carry direction:rtl so the bidi pass keeps
+  // digits in order; a digits-only run is ltr.
+  // SVG anchors are relative to the run's own direction: in RTL the start edge
+  // is the RIGHT edge. Callers here always mean visual right ('end') or visual
+  // left ('start'), so the anchor is flipped for RTL runs.
+  function t(x, y, size, weight, fill, anchor, text, rtl){
+    var isRtl = rtl !== false;
+    var svgAnchor = isRtl ? (anchor === 'end' ? 'start' : 'end') : anchor;
+    return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" font-size="' + size +
+      '" font-weight="' + weight + '" fill="' + fill + '" text-anchor="' + svgAnchor +
+      '" direction="' + (isRtl ? 'rtl' : 'ltr') + '">' + esc(text) + '</text>';
+  }
+
+  function buildSVG(o, fonts){
+    var K = SIZES[o.size] || SIZES.story;
+    var W = K.w, H = K.h, M = K.m, f = o.facts, P = o.palette || {};
+    var ink = P.ink || '#f4efe6', muted = P.muted || 'rgba(244,239,230,.62)';
+    var gold = P.gold || '#e3c888', goldSoft = P.goldSoft || 'rgba(227,200,136,.40)';
+    var surface = P.surface || 'rgba(255,255,255,.07)';
+    var out = [];
+
+    out.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">');
+    out.push('<defs><style type="text/css">' + faceCss(fonts) +
+      'text{font-family:Card;}</style>' +
+      '<linearGradient id="bg" x1="0" y1="0" x2="0.4" y2="1">' +
+        '<stop offset="0" stop-color="' + (P.bg0 || '#0e1412') + '"/>' +
+        '<stop offset="1" stop-color="' + (P.bg1 || '#141a17') + '"/>' +
+      '</linearGradient>' +
+      '<radialGradient id="glow" cx="0.16" cy="0.08" r="0.95">' +
+        '<stop offset="0" stop-color="' + (P.glow || 'rgba(227,200,136,.15)') + '"/>' +
+        '<stop offset="1" stop-color="rgba(227,200,136,0)"/>' +
+      '</radialGradient>' +
+      '<linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="' + gold + '"/>' +
+        '<stop offset="1" stop-color="' + goldSoft + '"/>' +
+      '</linearGradient>' +
+      '<linearGradient id="track" x1="0" y1="0" x2="1" y2="0">' +
+        '<stop offset="0" stop-color="' + goldSoft + '"/>' +
+        '<stop offset="1" stop-color="' + gold + '"/>' +
+      '</linearGradient>' +
+      '</defs>');
+
+    // ---- ground -------------------------------------------------------
+    out.push('<rect width="' + W + '" height="' + H + '" fill="url(#bg)"/>');
+    out.push('<rect width="' + W + '" height="' + H + '" fill="url(#glow)"/>');
+
+    // ---- header -------------------------------------------------------
+    var y = K.head;
+    out.push(t(W - M, y, K.labelPx, 700, gold, 'end', f.label));
+    out.push(t(W - M, y + K.headGap, K.rangePx, 500, muted, 'end', f.range));
+
+    // ---- hero ---------------------------------------------------------
+    y += K.headGap + K.heroPx * 0.84 + K.heroGap;
+    out.push(t(W - M, y, K.heroPx, 700, ink, 'end', f.total));
+    y += K.subPx + Math.round(K.heroPx * 0.26) + 12;
+    out.push(t(W - M, y, K.subPx, 500, muted, 'end', f.sessionsLine));
+    y += K.heroBlock;
+
+    // ---- streak pills -------------------------------------------------
+    var pillH = K.pillH, gap = 18, pillW = (W - 2 * M - gap) / 2;
+    function pill(x, label, value){
+      out.push('<rect x="' + x + '" y="' + y + '" width="' + pillW + '" height="' + pillH +
+        '" rx="' + (pillH / 2) + '" fill="' + surface + '" stroke="rgba(227,200,136,.22)" stroke-width="2"/>');
+      var base = y + pillH / 2 + K.pillPx * 0.36;
+      out.push(t(x + pillW - 24, base, K.pillPx, 500, muted, 'end', label));
+      out.push(t(x + 24, base, K.pillPx + 2, 700, ink, 'start', value));
+    }
+    pill(W - M - pillW, 'سلسلة الأيام', f.streakNow);
+    pill(M, 'أطول سلسلة', f.streakBest);
+    y += pillH + K.pillGap;
+
+    // ---- top three ----------------------------------------------------
+    out.push(t(W - M, y, K.secPx, 600, muted, 'end', 'أكتر مواد'));
+    y += K.secGap;
+    var rows = (f.top || []).slice(0, 3);
+    for (var i = 0; i < rows.length; i++){
+      var row = rows[i], rowBase = y + K.rowPx;
+      // the duration owns the far-right edge; the name ends before it
+      out.push(t(W - M, rowBase, K.durPx, 500, muted, 'end', row.dur));
+      var nameX = W - M - K.durCol;   // a fixed column, so the names line up
+      out.push(t(nameX, rowBase, K.rowPx, 600, ink, 'end', row.name));
+      out.push(t(M, rowBase, K.durPx - 2, 500, muted, 'start', row.pct, false));
+      var tw = W - 2 * M, ty = y + K.rowPx + 18, th = K.trackH;
+      out.push('<rect x="' + M + '" y="' + ty + '" width="' + tw + '" height="' + th +
+        '" rx="' + (th / 2) + '" fill="rgba(255,255,255,.07)"/>');
+      var wv = Math.max(0, Math.min(1, row.w));
+      out.push('<rect x="' + M + '" y="' + ty + '" width="' + Math.max(th, tw * wv) + '" height="' + th +
+        '" rx="' + (th / 2) + '" fill="url(#track)"/>');
+      y += K.rowH;
+    }
+    y += K.chartGap;
+
+    // ---- chart --------------------------------------------------------
+    var footY = H - K.footGap;
+    var chartTop = y + K.seriesPx + 10;
+    var chartH = Math.max(K.chartMin, footY - K.sub2Px - K.footPx - 34 - chartTop);
+    var base = chartTop + chartH;
+    var s = f.series || [], max = 1;
+    for (var k = 0; k < s.length; k++) if (s[k] > max) max = s[k];
+    var n = s.length || 1, bw = (W - 2 * M) / n, barW = Math.max(6, bw * 0.58);
+    for (var b = 0; b < s.length; b++){
+      var hgt = s[b] <= 0 ? 4 : Math.max(10, (s[b] / max) * (chartH - 8));
+      var bx = W - M - (b + 1) * bw + (bw - barW) / 2;
+      out.push('<rect x="' + bx.toFixed(1) + '" y="' + (base - hgt).toFixed(1) + '" width="' + barW.toFixed(1) +
+        '" height="' + hgt.toFixed(1) + '" rx="' + Math.min(barW / 2, 8) + '" fill="' +
+        (s[b] <= 0 ? 'rgba(255,255,255,.08)' : 'url(#bar)') + '"/>');
+    }
+    out.push('<rect x="' + M + '" y="' + base + '" width="' + (W - 2 * M) + '" height="2" fill="rgba(255,255,255,.12)"/>');
+    out.push(t(W - M, y + K.seriesPx, K.seriesPx, 500, muted, 'end', f.seriesLabel || ''));
+
+    // ---- footer: one wordmark, Arabic over Latin ----------------------
+    out.push(t(W - M, footY, K.footPx, 600, 'rgba(244,239,230,.62)', 'end', f.appName || 'مذاكرتي'));
+    out.push(t(W - M, footY + K.sub2Px + 6, K.sub2Px, 500, 'rgba(244,239,230,.34)', 'end', f.tagline || 'mzakerati', false));
+
+    out.push('</svg>');
+    return { svg: out.join(''), W: W, H: H };
+  }
+
+  async function renderInfographic(o){
+    var fonts = await loadFonts();
+    var built = buildSVG(o, fonts);
+    var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(built.svg);
+    var img = new Image();
+    await new Promise(function(ok, bad){
+      img.onload = ok;
+      img.onerror = function(){ bad(new Error('infographic svg failed to load')); };
+      img.src = url;
+    });
+    var c = document.createElement('canvas');
+    c.width = built.W; c.height = built.H;
+    var ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return { canvas: c, facts: o.facts, w: built.W, h: built.H, svg: built.svg };
+  }
+
+
   function summaryText(st, cmp, stk, kind){
     var r = cmp.r, cur = cmp.cur, prev = cmp.prevFull;
     var lines = [];
@@ -6362,6 +6630,112 @@
     lines.push('🔥 سلسلة الأيام: ' + dayCount(stk.current) + ' · أطول سلسلة: ' + dayCount(stk.best));
     if(cur.bestDay) lines.push('⭐ أفضل يوم: ' + fmtDayShort(parseDay(cur.bestDay.key)) + ' بـ ' + fmtDur(cur.bestDay.ms));
     return lines.join('\n');
+  }
+  // The facts the card draws. Every value is read from the same periodCompare
+  // and streaks the statistics screen already uses, and formatted through the
+  // app's own formatters — the card computes nothing itself.
+  function infographicFacts(st, cmp, stk, kind){
+    var r = cmp.r, cur = cmp.cur, ms = cur.study.ms;
+    var keys = [];
+    for(var k in cur.study.bySubj){ if(cur.study.bySubj[k] > 0) keys.push(k); }
+    keys.sort(function(a, b){ return cur.study.bySubj[b] - cur.study.bySubj[a]; });
+    var top = [];
+    for(var i = 0; i < keys.length && top.length < 3; i++){
+      var v = cur.study.bySubj[keys[i]];
+      top.push({
+        name: keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i]),
+        dur: fmtDur(v), pct: Math.round((v / ms) * 100) + '%',
+        w: ms > 0 ? v / ms : 0
+      });
+    }
+    // a contiguous run of days ending at the period end, capped at 30 so the
+    // bars stay readable on a year-long period
+    var end = midnight(r.to), start = Math.max(midnight(r.from), addDays(end, -29));
+    var series = [];
+    for(var t = start; t < r.to; t = addDays(t, 1)){ series.push(cur.study.byDay[dayKey(t)] || 0); }
+    var rng = kind === 'day'
+      ? fmtDayLong(r.from)
+      : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(r.to - 1)));
+    return {
+      label: r.label, range: rng,
+      total: fmtDur(ms),
+      sessionsLine: 'مذاكرة في ' + sesCount(cur.study.startedCount),
+      streakNow: dayCount(stk.current), streakBest: dayCount(stk.best),
+      top: top, series: series, seriesLabel: 'أيام الفترة',
+      appName: 'مذاكرتي', tagline: 'mzakerati'
+    };
+  }
+  function shotPalette(){
+    var cs = getComputedStyle(document.documentElement);
+    function v(n, fb){ var x = (cs.getPropertyValue(n) || '').trim(); return x || fb; }
+    return {
+      gold: v('--gold', '#e3c888'), goldSoft: 'rgba(227,200,136,.40)',
+      ink: v('--ink', '#f4efe6'), muted: v('--muted', 'rgba(244,239,230,.62)'),
+      bg0: v('--bg', '#0e1412'), bg1: '#141a17'
+    };
+  }
+  var shotSize = 'story', shotCanvas = null, shotBusy = false;
+  async function buildShot(size){
+    var now = Date.now(), st = state;
+    var cmp = periodCompare(st, statsKind, periodOffset, now);
+    var stk = streaks(st, now);
+    var facts = infographicFacts(st, cmp, stk, statsKind);
+    var r = await renderInfographic({ size: size, facts: facts, palette: shotPalette() });
+    shotCanvas = r.canvas;
+    return r;
+  }
+  function shotBlob(cb){
+    if(!shotCanvas){ cb(null); return; }
+    shotCanvas.toBlob(function(b){ cb(b); }, 'image/png');
+  }
+  function shotName(size){ return 'mzakerati-' + (size === 'square' ? '1080x1080' : '1080x1920') + '-' + dayKey(Date.now()) + '.png'; }
+  function saveShot(){
+    shotBlob(function(b){
+      if(!b){ showToast('مش قادر أجهّز الصورة، جرّب تاني'); return; }
+      try{
+        var url = URL.createObjectURL(b);
+        var a = document.createElement('a');
+        a.href = url; a.download = shotName(shotSize);
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+        showToast('الصورة اتحفظت');
+      }catch(e){ showToast('مش قادر أحفظ الصورة هنا، جرّب من متصفح تاني'); }
+    });
+  }
+  async function shareShot(){
+    shotBlob(async function(b){
+      if(!b){ showToast('مش قادر أجهّز الصورة، جرّب تاني'); return; }
+      try{
+        var file = new File([b], shotName(shotSize), { type: 'image/png' });
+        if(navigator.canShare && navigator.canShare({ files: [file] })){
+          await navigator.share({ files: [file], title: 'ملخص مذاكرتي' });
+          return;
+        }
+        saveShot();
+      }catch(e){
+        if(e && e.name === 'AbortError') return;
+        showToast('المشاركة مش متاحة هنا، جرّب تحفظ الصورة');
+      }
+    });
+  }
+  async function refreshShotPreview(){
+    if(shotBusy) return;
+    shotBusy = true;
+    var box = document.getElementById('shotPrev');
+    if(box) box.innerHTML = '<span>بجهّز الصورة…</span>';
+    try{
+      var r = await buildShot(shotSize);
+      if(box){
+        box.innerHTML = '';
+        var img = document.createElement('img');
+        img.alt = 'معاينة صورة الملخص';
+        img.src = r.canvas.toDataURL('image/png');
+        box.appendChild(img);
+      }
+    }catch(e){
+      if(box) box.innerHTML = '<span>مش قادر أجهّز الصورة، جرّب تاني</span>';
+    }
+    shotBusy = false;
   }
   function copySummary(st, cmp, stk, kind){
     var txt = summaryText(st, cmp, stk, kind);
@@ -7179,6 +7553,105 @@
       });
     });
 
+    // ===== v21: the period card =========================================
+    function pngInfo(cv){
+      var url = cv.toDataURL('image/png');
+      var bin = atob(url.split(',')[1]);
+      var sig = true, want = [137, 80, 78, 71, 13, 10, 26, 10];
+      for(var i = 0; i < 8; i++){ if(bin.charCodeAt(i) !== want[i]) sig = false; }
+      function u32(o){ return ((bin.charCodeAt(o) << 24) | (bin.charCodeAt(o + 1) << 16) | (bin.charCodeAt(o + 2) << 8) | bin.charCodeAt(o + 3)) >>> 0; }
+      var w = u32(16), h = u32(20), ink = 0, n = 0;
+      var d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      for(var y = 0; y < cv.height; y += 13){
+        for(var x = 0; x < cv.width; x += 13){
+          var k = (y * cv.width + x) * 4;
+          n++;
+          if(d[k] > 150 && d[k + 1] > 140) ink++;
+        }
+      }
+      return { sig: sig, w: w, h: h, ink: n ? ink / n : 0, bytes: bin.length };
+    }
+    step(function(){
+      return buildShot('story').then(function(a){
+        return buildShot('square').then(function(b){
+          var A = pngInfo(a.canvas), B = pngInfo(b.canvas);
+          var ok = A.sig && B.sig && A.w === 1080 && A.h === 1920 && B.w === 1080 && B.h === 1080 &&
+                   A.ink > 0.004 && B.ink > 0.004 && A.bytes > 20000 && B.bytes > 20000;
+          add('export-png-sizes', ok,
+            'story ' + A.w + '×' + A.h + ' ' + Math.round(A.bytes / 1024) + 'KB ink ' + (A.ink * 100).toFixed(1) + '% · ' +
+            'square ' + B.w + '×' + B.h + ' ' + Math.round(B.bytes / 1024) + 'KB ink ' + (B.ink * 100).toFixed(1) + '%');
+        });
+      });
+    });
+    step(function(){
+      return buildShot('story').then(function(r){
+        var now = Date.now(), st = state;
+        var cmp = periodCompare(st, statsKind, periodOffset, now), stk = streaks(st, now);
+        var f = infographicFacts(st, cmp, stk, statsKind);
+        var want = [];
+        want.push(['total', fmtDur(cmp.cur.study.ms)]);
+        want.push(['streak', dayCount(stk.current)]);
+        want.push(['best', dayCount(stk.best)]);
+        var keys = [];
+        for(var k in cmp.cur.study.bySubj){ if(cmp.cur.study.bySubj[k] > 0) keys.push(k); }
+        keys.sort(function(a, b){ return cmp.cur.study.bySubj[b] - cmp.cur.study.bySubj[a]; });
+        for(var i = 0; i < keys.length && i < 3; i++){
+          want.push(['top' + (i + 1), keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i])]);
+          want.push(['topdur' + (i + 1), fmtDur(cmp.cur.study.bySubj[keys[i]])]);
+        }
+        var bad = [];
+        if(f.total !== want[0][1]) bad.push('total ' + f.total + ' ≠ ' + want[0][1]);
+        if(f.streakNow !== want[1][1]) bad.push('streak ' + f.streakNow + ' ≠ ' + want[1][1]);
+        if(f.streakBest !== want[2][1]) bad.push('best ' + f.streakBest + ' ≠ ' + want[2][1]);
+        for(var j = 3; j < want.length; j++){
+          var pair = want[j], val = pair[0].indexOf('topdur') === 0
+            ? (f.top[parseInt(pair[0].replace('topdur', ''), 10) - 1] || {}).dur
+            : (f.top[parseInt(pair[0].replace('top', ''), 10) - 1] || {}).name;
+          if(val !== pair[1]) bad.push(pair[0] + ' ' + val + ' ≠ ' + pair[1]);
+        }
+        // and the strings must be on the card itself, not only in the facts object
+        var svg = r.svg || '';
+        var missing = [];
+        [f.total, f.streakNow, f.streakBest].forEach(function(v){ if(svg.indexOf(v.replace(/&/g, '&amp;')) < 0) missing.push(v); });
+        f.top.forEach(function(row){ if(svg.indexOf(row.name.replace(/&/g, '&amp;')) < 0) missing.push(row.name); });
+        add('export-numbers-match', bad.length === 0 && missing.length === 0,
+          (bad.length ? 'mismatch: ' + bad.slice(0, 3).join(' / ') : 'total, streak, best and ' + f.top.length + ' subjects equal the screen') +
+          (missing.length ? ' · not on the card: ' + missing.slice(0, 3).join(' / ') : ''));
+      });
+    });
+    step(function(){
+      return buildShot('story').then(function(r){
+        var svg = r.svg || '';
+        var embedded = svg.indexOf('data:font/woff2;base64,') > 0;
+        // strip the @font-face rules and rasterise again: if the two rasters are
+        // identical the app font was never used
+        var stripped = svg.replace(/@font-face\{[^}]*\}/g, '');
+        var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(stripped);
+        return new Promise(function(ok){
+          var img = new Image();
+          img.onload = function(){
+            var c = document.createElement('canvas');
+            c.width = r.w; c.height = r.h;
+            c.getContext('2d').drawImage(img, 0, 0);
+            var a = r.canvas.getContext('2d').getImageData(0, 0, r.w, r.h).data;
+            var b = c.getContext('2d').getImageData(0, 0, r.w, r.h).data;
+            var diff = 0, n = 0;
+            for(var i = 0; i < a.length; i += 4 * 7){
+              n++;
+              if(Math.abs(a[i] - b[i]) > 12 || Math.abs(a[i + 1] - b[i + 1]) > 12) diff++;
+            }
+            var frac = n ? diff / n : 0;
+            add('export-font-real', embedded && frac > 0.01,
+              (embedded ? 'font embedded' : 'font NOT embedded') + ' · ' + (frac * 100).toFixed(1) +
+              '% of sampled pixels differ from a no-font render');
+            ok();
+          };
+          img.onerror = function(){ add('export-font-real', false, 'stripped svg failed to load'); ok(); };
+          img.src = url;
+        });
+      });
+    });
+
     // V18-18: every visible control on every screen reaches 43.5x43.5, measured
     // with its ::after hit area — not a hand-written selector list.
     step(function(){
@@ -7200,6 +7673,7 @@
           checked++;
           if(Math.min(w, h) < smallest) smallest = Math.min(w, h);
           if(w < 43.5 || h < 43.5){
+            try{ (window.__tt = window.__tt || []).push({w: Math.round(w), h: Math.round(h), html: el.outerHTML.slice(0, 160)}); }catch(e){}
             bad.push((el.id ? '#' + el.id : (el.className || el.tagName).toString().split(' ')[0]) +
               ' ' + Math.round(w) + 'x' + Math.round(h));
           }
@@ -9923,6 +10397,9 @@
       calendarDays: calendarDays, periodCompare: periodCompare, findOverlaps: findOverlaps,
       restPerHourMs: restPerHourMs, dayHeadText: dayHeadText, hoursCaption: hoursCaption,
       summaryText: summaryText, periodStatsRaw: periodStats,
+      // ---- v21 hooks ----
+      infographicFacts: infographicFacts, buildShot: buildShot,
+      shotSize: function(){ return shotSize; }, shotCanvasEl: function(){ return shotCanvas; },
       setSesDay: function(v){ sesDay = v || null; }, setSesOverlap: function(v){ sesOverlap = !!v; },
       getSesDay: function(){ return sesDay; }, getSesOverlap: function(){ return sesOverlap; },
       bumpRev: function(){ rev++; accCacheClear(); },
