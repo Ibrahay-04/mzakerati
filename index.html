@@ -453,7 +453,7 @@
        the 44px hit area at 41. A floor keeps the target legal everywhere. */
     min-height:28px;
   }
-  .seg button::after{content:'';position:absolute;inset:-8px -2px}
+  .seg button::after{content:'';position:absolute;inset:-8px -5px}
   .seg button.on{background:var(--gold-grad);color:var(--accent-ink);font-weight:700}
 
   /* ---------- stats: hour map ---------- */
@@ -632,7 +632,46 @@
   }
   .toast.on{opacity:1;transform:translateY(0);pointer-events:auto}
   .toast button{background:none;border:0;color:var(--accent);font-weight:700;font-size:13.5px;cursor:pointer;padding:4px}
+  /* ---------- v18 (I7): 44x44 of tappable area, whatever the drawn size ----
+     The rule was applied selector by selector, and the check reused the same
+     curated list, so a control that was never added to it was never measured:
+     «تعديل» was 37x31, the day-goal pill 114x26, the four footer links 37 tall
+     and the undo button 41x28. One inset reaches 44 in both axes without moving
+     a pixel of the design. */
+  #btnManage, #btnDayGoal, footer.tools button, .toast button,
+  .tabs button, .navBack, .heat .h{position:relative}
+  #btnManage::after, #btnDayGoal::after, footer.tools button::after, .toast button::after{
+    content:'';position:absolute;inset:-10px -8px;border-radius:12px;
+  }
+  .tabs button::after{content:'';position:absolute;inset:-4px -2px;border-radius:999px}
+  /* and the sheet buttons: a bigBtn draws 35 tall, a pick 35, the data card's
+     «اعمل نسخة» 34. The inset takes each to 44 without moving it. */
+  .bigBtn, .pick, #botSend, #dExport, .botChips button{position:relative}
+  .bigBtn::after, .pick::after, #botSend::after, #dExport::after, .botChips button::after{
+    content:'';position:absolute;inset:-5px -4px;border-radius:14px;
+  }
+  .navBack::after{content:'';position:absolute;inset:-3px -2px}
+  /* the hour map already carried a -10px inset (42x42 on a 22px cell); -11px
+     is the same idea taken to the 44 the app promises. */
+  .heat .h::after{inset:-11px}
   .hidden{display:none !important}
+  /* ---------- v18 (I8): motion is optional ---------------------------------
+     Nothing in this stylesheet honoured prefers-reduced-motion, so a user who
+     asked the OS for less motion still got a breathing aura, two pulsing dots
+     and a full entrance animation on every repaint. The decorative animations
+     stop; the functional transition on the ring is kept at 0s so a progress
+     change is still instant rather than animated. */
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{
+      animation-duration:.001ms !important;
+      animation-iteration-count:1 !important;
+      animation-name:none !important;
+      transition-duration:.001ms !important;
+      scroll-behavior:auto !important;
+    }
+    .dial circle{transition:none !important}
+    .card,.twinCard,.subj,.sesRow{--stagger:0 !important}
+  }
 
   /* ---------- live card: note, target, discard ---------- */
   .live .noteIn{
@@ -1343,8 +1382,8 @@
     });
   }
 
-  var APP_VERSION = 'v17';      // one source of truth, shown in the data card
-  var SCHEMA = 2;               // stored state shape; see migrateState()
+  var APP_VERSION = 'v18';      // one source of truth, shown in the data card
+  var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
   var STREAK_MIN = 5 * 60000;   // a day needs five real minutes to count as a streak day
@@ -1352,6 +1391,14 @@
   var MAX_KEEP = 24 * HOUR;     // nothing stored longer than this can be real
   var LONG_RUN = 3 * HOUR;      // a session still open after 3 hours gets flagged
   var COLORS = ['#D2AE62','#7FB3E8','#5FD0A8','#F2A65A','#E8807A','#C89BE0','#8FD6F0','#B9C46A'];
+  // v18 (I5, I7): a swatch announced as "لون #D2AE62" is a colour code read
+  // aloud. Each palette entry carries a name instead.
+  var COLOR_NAMES = ['ذهبي','أزرق','أخضر','برتقالي','أحمر','بنفسجي','سماوي','زيتي'];
+  function colorName(c){
+    var i = COLORS.indexOf(String(c).toUpperCase());
+    if(i < 0) i = COLORS.indexOf(String(c));
+    return i < 0 ? 'لون' : COLOR_NAMES[i];
+  }
   var MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
   var DAYN = ['الأحد','الاتنين','التلات','الأربع','الخميس','الجمعة','السبت'];
   var DAYS = ['أحد','اتنين','تلات','أربع','خميس','جمعة','سبت'];
@@ -1476,7 +1523,10 @@
   // v16 (A-04): in an RTL paragraph a neutral "%" takes the paragraph
   // direction, so "8%" renders as "%8" and a KPI tile reads "6 %". One helper,
   // used everywhere, isolates the sign into its own LTR run.
-  function pct(n){ return '<span dir="ltr" class="pctn">' + n + '%</span>'; }
+  // v18 (V18-12): named `pctHtml`, not `pct`, because it returns markup. A
+  // numeric expression that reaches for it now throws a ReferenceError instead
+  // of silently producing a string, which is exactly how the goal bar broke.
+  function pctHtml(n){ return '<span dir="ltr" class="pctn">' + n + '%</span>'; }
   // For textContent and SVG text, where markup cannot help: U+2066/2069 wrap the
   // number in its own left-to-right run.
   function pctTxt(n){ return '\u2066' + n + '%\u2069'; }
@@ -1503,6 +1553,28 @@
     n = Math.round(n) || 0;
     if(n === 2) return 'دقيقتين';
     return n + ' ' + arUnit(n, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة');
+  }
+  // v18 (V18-15): the sentence that asks the user to replace his whole history
+  // read "3 استراحة" — breaks were concatenated by hand while sessions went
+  // through sesCount(). Every count here goes through the app's own helper.
+  function recCount(n){
+    n = Math.round(n) || 0;
+    if(n === 2) return 'سجلين';
+    return n + ' ' + arUnit(n, 'سجل', 'سجلين', 'سجلات', 'سجل');
+  }
+  function importHead(s, removed){
+    s = s || {};
+    return 'هيتستورد ' + sesCount((s.sessions || []).length) + ' و' + brkCount((s.breaks || []).length) +
+      (removed ? '، وهيتشال ' + recCount(removed) : '، ومفيش حاجة هتتشال') + '.';
+  }
+  // v18 (V18-16): study.dirtyCount counts mutations, not sessions, and it is
+  // not decremented when a record is removed — deleting three sessions used to
+  // raise the "sessions to back up" number by three. The counter keeps its
+  // meaning; the copy now says what it actually counts.
+  function chgCount(n){
+    n = Math.round(n) || 0;
+    if(n === 2) return 'تغييرين';
+    return n + ' ' + arUnit(n, 'تغيير', 'تغييرين', 'تغييرات', 'تغيير');
   }
   function subjCount(n){
     n = Math.round(n) || 0;
@@ -1539,6 +1611,14 @@
   // v16 (D-03): anything the app paints into a sheet or a toast after load is
   // passed through the same translator the render sites use. One call, no
   // observer, and safe to repeat because conv() is idempotent.
+  // v18 (I5): write the Arabic, then let the language layer translate it. A
+  // static region written straight into English has no way back, which is how
+  // seven sheets stayed half English for the rest of the page's life.
+  function setAr(el, ar){
+    if(!el) return;
+    el.textContent = ar;
+    translateNow(el);
+  }
   function translateNow(el){
     try{
       if(el && window.MZK_LANG && window.MZK_LANG.active() && window.MZK_LANG.convertNode) window.MZK_LANG.convertNode(el);
@@ -1608,21 +1688,11 @@
   }
 
   var NOTE_CHIPS = ['مراجعة', 'حل مسائل', 'محاضرة', 'تلخيص', 'تطبيق عملي'];
-  function noteChipsHtml(cur, id){
-    cur = String(cur || '').trim();
-    var out = '<div class="chipRow" id="' + (id || 'liveChips') + '">';
-    for(var i = 0; i < NOTE_CHIPS.length; i++){
-      var t = NOTE_CHIPS[i];
-      out += '<button type="button" data-chip="' + esc(t) + '"' + (cur === t ? ' class="on"' : '') + '>' + t + '</button>';
-    }
-    return out + '</div>';
-  }
-  function paintLiveChips(){
-    var box = document.getElementById('liveChips'), note = document.getElementById('liveNote');
-    if(!box || !note) return;
-    var v = String(note.value || '').trim(), btns = box.querySelectorAll('[data-chip]');
-    for(var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-chip') === v);
-  }
+  // v18 (V18-32): the v9 "quick tags in the live card" row was dropped from the
+  // live card, but its renderer, its painter, its wiring and its debug export
+  // stayed behind. Nothing renders #liveChips any more, so this was dead code
+  // on a live path. Removed, and the changelog says so. NOTE_CHIPS stays: the
+  // activity breakdown still reads it.
   function paintSesChips(){
     var box = document.getElementById('sesChips'), note = document.getElementById('sesNote');
     if(!box || !note) return;
@@ -1633,6 +1703,8 @@
   // Entrance choreography: the first ten surfaces on a screen rise in order,
   // everything after them starts at once so a long list never crawls.
   function staggerIn(root){
+    // v18 (I8): no choreography for a user who asked for none.
+    if(prefersReduced()) return;
     var els = root.querySelectorAll('.card,.twinCard,.subj,.sesRow');
     for(var i = 0; i < els.length && i < 10; i++) els[i].style.setProperty('--stagger', String(i));
   }
@@ -1649,6 +1721,7 @@
      active }, byte-compatible with v10.
      ========================================================================== */
   var KEY = 'study.v1';
+  var STATE_KEY = 'main';        // the IndexedDB record key the app writes
   var MIRROR_KEY = 'study.boot.v2';
   var MIGRATED_KEY = 'study.migrated.v2';
   var DB_NAME = 'mzakerati_db';
@@ -1742,19 +1815,27 @@
 
   // Union of two states, by record id. Used by the late open, by cross-tab
   // pulls and by every write, so no copy can ever drop a record the other copy
-  // had. Ids removed in this session stay removed (tombstones); the record with
-  // the later end wins a collision; a live subject definition wins over an
-  // archived one; the timer that started later is the one that is running.
+  // had. Ids removed in this session stay removed (tombstones).
+  //
+  // v18: a collision is settled by the record's own `upd` stamp — the copy
+  // written last wins, whatever the change was. v17 settled it by "the later
+  // end wins", which is a length test, not a recency test: shortening a
+  // session or renaming a subject produced a live copy that lost to the stored
+  // one, so the edit never reached the database. `archived` is a normal field
+  // here now; it used to be the one special case, and that special case is what
+  // let a rename be reverted while an archive stuck.
   function mergeStates(a, b, clearedAt){
     a = a || emptyState(); b = b || emptyState();
-    var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], active: null };
+    var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], active: null, clearedAt: 0 };
     var byId = {}, i, r, prev;
     for(i = 0; i < b.subjects.length; i++){ r = b.subjects[i]; if(r && r.id) byId[r.id] = r; }
     for(i = 0; i < a.subjects.length; i++){
       r = a.subjects[i];
       if(!r || !r.id) continue;
       prev = byId[r.id];
-      if(!prev || (prev.archived && !r.archived)) byId[r.id] = r;
+      // `a` is the live copy, so it wins a tie: an edit made on this page is
+      // at least as new as the copy it was made against.
+      if(!prev || (r.upd || 0) >= (prev.upd || 0)) byId[r.id] = r;
     }
     for(var k in byId) out.subjects.push(byId[k]);
     out.sessions = mergeRecords(a.sessions, b.sessions);
@@ -1762,11 +1843,15 @@
     var aa = a.active, bb = b.active;
     if(aa && bb) out.active = (bb.s || 0) > (aa.s || 0) ? bb : aa;
     else out.active = aa || bb || null;
-    // v16.1: a timer this page cleared stays cleared. The merge used to read
-    // "nothing running" as "no opinion", so every stop and every discard was
-    // undone by the very next write and the session was running again on the
-    // next launch. A timer that started after the clear is a real new one.
-    if(out.active && !aa && bb && clearedAt && (bb.s || 0) <= clearedAt) out.active = null;
+    // v16.1: a cleared timer stays cleared. v18: the fact lives in the data —
+    // `clearedAt` is part of the persisted state, so a second tab that still
+    // holds the timer in memory reads the same answer this page does instead of
+    // relying on a per-page variable and a three-second window. The page-level
+    // stamp is still accepted as a third source so the tab that did the clearing
+    // is right even before its own write lands.
+    var clr = Math.max(numStamp(a.clearedAt, 0), numStamp(b.clearedAt, 0), numStamp(clearedAt, 0));
+    out.clearedAt = clr;
+    if(out.active && clr && (out.active.s || 0) <= clr) out.active = null;
     return out;
   }
   function mergeRecords(x, y){
@@ -1778,7 +1863,10 @@
       if(!r || !r.id || tombstones[r.id]) continue;
       prev = map[r.id];
       if(!prev){ map[r.id] = r; order.push(r.id); }
-      else if((r.e || 0) > (prev.e || 0)) map[r.id] = r;
+      // v18: last write wins, not longest write. v17 compared end times, so
+      // shortening a session (the normal correction) lost to the stored copy
+      // and every later edit to that record lost with it.
+      else if(recStamp(r) > recStamp(prev)) map[r.id] = r;
     }
     var out = [];
     for(i = 0; i < order.length; i++) out.push(map[order[i]]);
@@ -1936,20 +2024,31 @@
     var target = persistTarget(dbState, !!db, hydrated);
     if(target !== 'idb'){
       if(target !== 'fallback') return null;
-      try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){}
+      // v18: the fallback path merges too. It used to overwrite study.v1 with
+      // whatever this page held, in exactly the window (a slow or blocked open)
+      // where two tabs are most likely to disagree — and study.v1 is also the
+      // key the migration reads, so a fallback write rewrote the migration
+      // source as well.
+      var prev = null;
+      try{
+        var raw = localStorage.getItem(KEY);
+        if(raw !== null) prev = normalizeState(JSON.parse(raw));
+      }catch(e){ prev = null; }
+      var out = prev ? mergeStates(st, prev, activeClearedAt) : st;
+      try{ localStorage.setItem(KEY, JSON.stringify(out)); }catch(e){}
       return null;
     }
     // D-06: merge with what is stored right now before writing, so a stale copy
     // from another tab cannot drop a record that landed after it was read.
     if(replaceNextWrite){
       replaceNextWrite = false;
-      return dbPut('state', st, 'main');
+      return dbPut('state', st, STATE_KEY);
     }
-    return dbGet('state', 'main').then(function(cur){
+    return dbGet('state', STATE_KEY).then(function(cur){
       var stored = cur ? normalizeState(cur) : null;
       var out = stored ? mergeStates(st, stored, activeClearedAt) : st;
-      return dbPut('state', out, 'main');
-    }).catch(function(){ return dbPut('state', st, 'main'); });
+      return dbPut('state', out, STATE_KEY);
+    }).catch(function(){ return dbPut('state', st, STATE_KEY); });
   }
   // The debounce is reset on every tap, so a burst of edits is one write. The
   // broadcast goes out only once that write has landed, which is what keeps a
@@ -1976,11 +2075,15 @@
   }
   function flushPersist(){
     if(pendingTimer){ clearTimeout(pendingTimer); pendingTimer = null; }
-    if(!pendingState) return;
-    if(!hydrated){ deferredPersist = true; return; }
+    if(!pendingState) return null;
+    if(!hydrated){ deferredPersist = true; return null; }
     var s = pendingState; pendingState = null;
     var p = persistNow(s);
-    if(p && p.then) p.then(storeEmit, storeEmit); else storeEmit();
+    // v18: the promise is handed back so a caller (a check, or a test in the
+    // console) can wait for the write it asked for instead of sleeping.
+    if(p && p.then) return p.then(storeEmit, storeEmit);
+    storeEmit();
+    return null;
   }
   if(window.addEventListener){
     window.addEventListener('pagehide', flushPersist);
@@ -2135,7 +2238,8 @@
         // v12: a weekly target per subject. A university week is not seven
         // identical days, so the fair target for a subject is per week.
         weeklyGoal: numOrNull(s.weeklyGoal, 1, 10080),
-        archived: s.archived === true
+        archived: s.archived === true,
+        upd: numStamp(s.upd, 0)
       });
     }
     function knownSid(sid){ return sid && seenIds[sid] ? sid : null; }
@@ -2185,7 +2289,7 @@
           report.dropped.duplicate++;
         }
         seenRec[rid] = 1;
-        var rec = { id: rid, sid: sid, s: st, e: en };
+        var rec = { id: rid, sid: sid, s: st, e: en, upd: numStamp(t.upd, en) };
         if(typeof t.note === 'string' && t.note.trim()) rec.note = t.note.trim().slice(0, 40);
         out.push(rec);
       }
@@ -2221,7 +2325,8 @@
       }
     }
 
-    var st = { v: SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, active: active };
+    var st = { v: SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, active: active,
+      clearedAt: numStamp(raw.clearedAt, 0) };
     if(srcVer < SCHEMA) st = migrateState(st, srcVer);
     return { state: st, report: report };
   }
@@ -2245,6 +2350,22 @@
           out.v = 2;
           v = 2;
           break;
+        case 2:
+          // v18: schema 3 adds the per-record last-write stamp. A v2 record has
+          // none, so its end time stands in for it; a subject gets 0, which
+          // loses to any later edit and ties with another unstamped copy.
+          for(var mi = 0; mi < out.subjects.length; mi++){
+            if(!out.subjects[mi].upd) out.subjects[mi].upd = 0;
+          }
+          var lists = [out.sessions, out.breaks];
+          for(var mq = 0; mq < lists.length; mq++){
+            for(var mj = 0; mj < lists[mq].length; mj++){
+              if(!lists[mq][mj].upd) lists[mq][mj].upd = lists[mq][mj].e || 0;
+            }
+          }
+          out.v = 3;
+          v = 3;
+          break;
         default:
           v = SCHEMA;
           break;
@@ -2254,7 +2375,25 @@
     return out;
   }
 
-  function emptyState(){ return { v: SCHEMA, subjects: [], sessions: [], breaks: [], active: null }; }
+  function emptyState(){ return { v: SCHEMA, subjects: [], sessions: [], breaks: [], active: null, clearedAt: 0 }; }
+
+  // v18: the merge needs a per-record version, not a heuristic. `upd` is the
+  // last-write time of that record, monotonic inside one page (two edits in the
+  // same millisecond still order) and comparable across tabs because it is a
+  // wall clock. Anything without one is a record written by v17 or earlier: its
+  // end time is the only ordering that shape recorded, so it stands in.
+  var __updSeq = 0;
+  function updNow(){
+    var t = Date.now();
+    if(t <= __updSeq) t = __updSeq + 1;
+    __updSeq = t;
+    return t;
+  }
+  function numStamp(v, fb){
+    var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0;
+    return x > 0 ? x : (fb || 0);
+  }
+  function recStamp(r){ return r ? numStamp(r.upd, r.e || 0) : 0; }
 
   /* ==========================================================================
      LAYER 2 — StateStore
@@ -2294,9 +2433,11 @@
         // already has must not delete it, and a local copy that is a superset
         // must not be thrown away for being different.
         var merged = mergeStates(mine, norm, activeClearedAt);
-        // v16.1: another tab cleared the timer, and our copy is older than the
-        // write window, so the database is right: drop it here too.
-        if(merged.active && !norm.active && (Date.now() - (merged.active.s || 0)) > 3000) merged.active = null;
+        // v16.1 dropped the timer here whenever the stored copy had none and
+        // ours was older than three seconds. v18 removed that: the clear now
+        // travels inside the state as `clearedAt`, so mergeStates answers it
+        // for every page, and the old rule could drop a timer this tab had
+        // just started before its own write landed.
         if(stateSig(merged) === stateSig(mine)) return;   // already in step
         var wasOpen = typeof sheetOpen === 'function' && sheetOpen();
         store = merged; mem = merged;
@@ -2331,6 +2472,11 @@
   function noteActive(s){
     if(s && s.active && s.active.s){ lastActiveS = s.active.s; }
     else if(lastActiveS){ activeClearedAt = Date.now(); lastActiveS = 0; }
+    // v18: the clear is written into the state that is about to be persisted,
+    // so every page — including one that has not heard the broadcast yet —
+    // merges to the same answer.
+    if(s && activeClearedAt && !(s.clearedAt > 0)) s.clearedAt = activeClearedAt;
+    else if(s && activeClearedAt && s.clearedAt < activeClearedAt) s.clearedAt = activeClearedAt;
   }
   function save(s){
     if(!s) return;
@@ -2370,7 +2516,15 @@
     for(var h = 0; h < 24; h++) r.byHour.push(0);
     return r;
   }
-  function addInterval(r, it, from, to){
+  function addInterval(r, it, from, to, now){
+    // v18 (I4): time is only counted once it has happened. A record that ends
+    // in the future — typed by hand before v18, imported from a backup, or
+    // written by an older build — contributes only the part that has already
+    // passed, so a typo can never inflate a day, a streak or a trend. `now` is
+    // the clock of the caller, so a total asked for a past instant is the total
+    // that instant had.
+    var cap = now || Date.now();
+    if(it.e > cap) it = { id: it.id, sid: it.sid, s: it.s, e: cap, note: it.note, running: !!it.running };
     if(it.e <= from || it.s >= to) return r;
     var a = Math.max(it.s, from), b = Math.min(it.e, to);
     if(b <= a) return r;
@@ -2418,9 +2572,9 @@
     }
     return r;
   }
-  function accumulate(list, from, to){
+  function accumulate(list, from, to, now){
     var r = newAcc();
-    for(var i = 0; i < list.length; i++) addInterval(r, list[i], from, to);
+    for(var i = 0; i < list.length; i++) addInterval(r, list[i], from, to, now);
     return r;
   }
 
@@ -2447,11 +2601,28 @@
   // The completed-record half of the memo, with no live interval folded in. The
   // one-second ticker reads this and adds a single number, so a running session
   // no longer copies five containers every second (P-04).
-  function accBase(kind, st, from, to){
+  // v18: a list that holds a record ending after `now` changes its own total as
+  // the clock moves, so it is summed fresh instead of being memoised at the
+  // moment it was first read. The latest end is scanned once per revision.
+  var maxEndCache = { rev: -1, study: 0, brk: 0 };
+  function maxEndOf(list){
+    var m = 0;
+    for(var i = 0; i < list.length; i++){ var e = (list[i] && list[i].e) || 0; if(e > m) m = e; }
+    return m;
+  }
+  function listHasFuture(kind, st, now){
+    if(maxEndCache.rev !== rev){
+      maxEndCache = { rev: rev, study: maxEndOf((st && st.sessions) || []), brk: maxEndOf((st && st.breaks) || []) };
+    }
+    var m = kind === 'study' ? maxEndCache.study : maxEndCache.brk;
+    return m > (now || Date.now());
+  }
+  function accBase(kind, st, from, to, now){
+    if(listHasFuture(kind, st, now)) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now);
     var key = rev + '|' + kind + '|' + from + '|' + to;
     var base = accCache[key];
     if(!base){
-      base = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to);
+      base = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now);
       if(accCacheN > 200) accCacheClear();
       accCache[key] = base; accCacheN++;
     }
@@ -2459,7 +2630,7 @@
   }
   function accFor(kind, st, from, to, now){
     now = now || Date.now();
-    var base = accBase(kind, st, from, to);
+    var base = accBase(kind, st, from, to, now);
     var act = st.active;
     if(!act || act.s >= now) return base;
     if(kind === 'study' && act.type !== 'study') return base;
@@ -2476,15 +2647,16 @@
     if(!act || !st || act.s >= now) return out;
     var liveMs = now - act.s;
     out.liveMs = liveMs;
-    var t0 = midnight(now), ws = startOfWeek(now);
+    var HW = homeWindows(st, now);
+    var t0 = HW.day.from, ws = HW.week.from;
     var isStudy = act.type === 'study';
     var dayShare = isStudy ? Math.max(0, now - Math.max(act.s, t0)) : 0;
     var weekShare = isStudy ? Math.max(0, now - Math.max(act.s, ws)) : 0;
     var brkShare = isStudy ? 0 : Math.max(0, now - Math.max(act.s, t0));
     out.startedToday = act.s >= t0;
-    var dBase = accBase('study', st, t0, t0 + DAY);
-    var bBase = accBase('break', st, t0, t0 + DAY);
-    var wBase = accBase('study', st, ws, ws + 7 * DAY);
+    var dBase = accBase('study', st, HW.day.from, HW.day.to);
+    var bBase = accBase('break', st, HW.day.from, HW.day.to);
+    var wBase = accBase('study', st, HW.week.from, HW.week.to);
     out.studyDay = dBase.ms + dayShare;
     out.brkDay = bBase.ms + brkShare;
     out.studyWeek = wBase.ms + weekShare;
@@ -2495,6 +2667,18 @@
     return out;
   }
   function accStudy(st, from, to, now){ return accFor('study', st, from, to, now); }
+
+  // v18 (I3): the one place the home screen's windows come from. `rangeOf`
+  // already knew that a day is a calendar day; the home screen did not, and
+  // built "today" as midnight + 86,400,000 ms — which ends at 23:00 on the
+  // 25-hour day and at 01:00 the next morning on the 23-hour one. Every home
+  // figure now comes from here, so the hero, the ticker, the goals card and
+  // the statistics screen cannot disagree about the same minutes.
+  function homeWindows(st, now){
+    st = st || store || emptyState();
+    now = now || Date.now();
+    return { day: rangeOf('day', st, now), week: rangeOf('week', st, now) };
+  }
   function accBreak(st, from, to, now){ return accFor('break', st, from, to, now); }
 
   // The whole-history index, rebuilt only when the revision moves: the day map
@@ -2503,8 +2687,8 @@
     if(allCache && allCache.rev === rev) return allCache;
     allCache = {
       rev: rev,
-      study: accumulate(st.sessions, 0, Infinity),
-      breaks: accumulate(st.breaks, 0, Infinity)
+      study: accumulate(st.sessions, 0, Infinity, Date.now()),
+      breaks: accumulate(st.breaks, 0, Infinity, Date.now())
     };
     return allCache;
   }
@@ -2752,7 +2936,7 @@
     }
   }
   function showToast(text, undoable){
-    toastText.textContent = L(text);
+    setAr(toastText, text);
     if(undoBtn) undoBtn.setAttribute('aria-label', L('تراجع'));
     undoBtn.style.display = undoable ? '' : 'none';
     toastEl.classList.add('on');
@@ -2815,14 +2999,14 @@
     state.active = null;
     if(dur <= 0) return null;
     if(a.type === 'study'){
-      var rec = { id: uid(), sid: a.sid, s: a.s, e: now };
+      var rec = { id: uid(), sid: a.sid, s: a.s, e: now, upd: updNow() };
       if(a.note && String(a.note).trim()) rec.note = String(a.note).trim().slice(0, 40);
       state.sessions.push(rec);
       state.sessions.sort(function(x, y){ return x.s - y.s; });
       bumpDirty();
       return rec;
     }
-    var b = { id: uid(), sid: a.sid, s: a.s, e: now };
+    var b = { id: uid(), sid: a.sid, s: a.s, e: now, upd: updNow() };
     state.breaks.push(b);
     state.breaks.sort(function(x, y){ return x.s - y.s; });
     bumpDirty();
@@ -3012,7 +3196,7 @@
     b.classList.toggle('muted', m);
     b.setAttribute('aria-pressed', m ? 'false' : 'true');
     var l = document.getElementById('sndLabel');
-    if(l) l.textContent = L(m ? 'صوت التنبيه: مكتوم' : 'صوت التنبيه: شغّال');
+    if(l) setAr(l, m ? 'صوت التنبيه: مكتوم' : 'صوت التنبيه: شغّال');
   }
   function chime(){
     if(isMuted()) return;
@@ -3056,7 +3240,17 @@
     return { num: String(mm), cur: 'د' };
   }
 
-  function setHTML(id, v){ var el = document.getElementById(id); if(el) el.innerHTML = v; }
+  // v18 (V18-31): heroSub was rebuilt from a template every second even when
+  // the string had not changed, invalidating layout for that subtree 3,600
+  // times a session. The last value is kept on the node, so an unchanged write
+  // is no write at all.
+  function setHTML(id, v){
+    var el = document.getElementById(id);
+    if(!el) return;
+    if(el.__v === v) return;
+    el.__v = v;
+    el.innerHTML = v;
+  }
   function setTxt(id, v){
     var e = document.getElementById(id);
     if(e && e.textContent !== v) e.textContent = v;
@@ -3191,11 +3385,12 @@
     state = load();
     if(!state) state = emptyState();
     var now = Date.now();
-    var t0 = midnight(now);
-    var todayStudy = accStudy(state, t0, t0 + DAY, now);
-    var todayBrk = accBreak(state, t0, t0 + DAY, now);
-    var weekStart = startOfWeek(now);
-    var weekStudy = accStudy(state, weekStart, weekStart + 7 * DAY, now);
+    var HW = homeWindows(state, now);
+    var t0 = HW.day.from;
+    var todayStudy = accStudy(state, HW.day.from, HW.day.to, now);
+    var todayBrk = accBreak(state, HW.day.from, HW.day.to, now);
+    var weekStart = HW.week.from;
+    var weekStudy = accStudy(state, HW.week.from, HW.week.to, now);
     var hp = heroParts(todayStudy.ms);
     var act = state.active;
     var actMs = act ? (now - act.s) : 0;
@@ -3211,7 +3406,7 @@
     var goalPct = dg ? Math.min(100, Math.round((todayStudy.ms / (dg * 60000)) * 100)) : null;
     var pill = '';
     if(stk.current > 0) pill += '<span class="fl">' + ICO.flame + dayCount(stk.current) + '</span>';
-    if(goalPct !== null) pill += (pill ? '<span class="sep">·</span>' : '') + '<span id="hPct" class="hPct" dir="ltr">' + pct(goalPct) + '</span>';
+    if(goalPct !== null) pill += (pill ? '<span class="sep">·</span>' : '') + '<span id="hPct" class="hPct" dir="ltr">' + pctHtml(goalPct) + '</span>';
 
     var html = '<div class="wrap' + (act ? ' running' : '') + '">' +
       '<header><span class="brand">مذاكرتي</span>' +
@@ -3224,7 +3419,7 @@
 
     if(backupDue()){
       html += '<div class="banner" id="bannerBk">' +
-        '<span>عندك ' + sesCount(dirtyCount()) + ' متسجلة من آخر نسخة احتياطية. البيانات محفوظة على الجهاز بس.</span>' +
+        '<span>عندك ' + chgCount(dirtyCount()) + ' من آخر نسخة احتياطية. البيانات محفوظة على الجهاز بس.</span>' +
         '<div class="acts"><button type="button" id="btnBkNow">اعمل نسخة دلوقتي</button>' +
         '<button type="button" class="ghost" id="btnBkLater">بعدين</button></div></div>';
     }
@@ -3275,7 +3470,7 @@
         // here as one compact row instead of a second full-size dial.
         '<div class="liveSum">' +
           '<div class="ls"><span class="k">مذاكرة النهاردة</span><span class="v">' + fmtDur(todayStudy.ms) + '</span></div>' +
-          '<div class="ls"><span class="k">هدف اليوم</span><span class="v">' + (goalPct !== null ? pct(goalPct) : 'من غير هدف') + '</span></div>' +
+          '<div class="ls"><span class="k">هدف اليوم</span><span class="v">' + (goalPct !== null ? pctHtml(goalPct) : 'من غير هدف') + '</span></div>' +
           '<div class="ls"><span class="k">السلسلة</span><span class="v">' + dayCount(stk.current) + '</span></div>' +
         '</div>' +
         (isBrk ? '' :
@@ -3325,7 +3520,7 @@
         '<div class="in">' +
           '<span class="lbl">مذاكرة النهاردة</span>' +
           '<div class="amt"><span class="num" id="heroNum">' + hp.num + '</span><span class="cur" id="heroCur">' + hp.cur + '</span></div>' +
-          '<div class="sub" id="heroSub">راحة ' + fmtDur(todayBrk.ms) + ' · راحة من إجمالي الوقت ' + pct(brkPct) + '</div>' +
+          '<div class="sub" id="heroSub">راحة ' + fmtDur(todayBrk.ms) + ' · راحة من إجمالي الوقت ' + pctHtml(brkPct) + '</div>' +
         '</div>' +
       '</div>' +
       quickResumePill(state, act) +
@@ -3390,7 +3585,7 @@
           html += '<div class="goal' + (wgp >= 100 ? ' full' : '') + '">' +
             '<div class="gl"><span class="dot" style="background:var(--accent)"></span><span class="nm">إجمالي المذاكرة</span>' +
             '<span class="vl" id="weekGoalVl">' + fmtDur(weekStudy.ms) + ' / ' + fmtDur(wgk * 60000) + '</span>' +
-            '<span class="pc" id="weekGoalPc">' + pct(wgp) + '</span></div>' +
+            '<span class="pc" id="weekGoalPc">' + pctHtml(wgp) + '</span></div>' +
             '<div class="track' + (wgp >= 100 ? ' full' : '') + '"><i id="weekGoalBar" style="width:' + wgp + '%"></i></div>' +
           '</div>';
         }
@@ -3400,7 +3595,7 @@
           html += '<div class="goal' + (wpct >= 100 ? ' full' : '') + '" data-goal-sid="' + esc(wsub.id) + '" role="button" tabindex="0">' +
             '<div class="gl"><span class="dot" style="background:' + wsub.color + '"></span><span class="nm">' + esc(wsub.name) + '</span>' +
             '<span class="vl" id="wgvl_' + esc(wsub.id) + '">' + fmtDur(wdone) + ' / ' + fmtDur(wsub.weeklyGoal * 60000) + '</span>' +
-            '<span class="pc" id="wgpc_' + esc(wsub.id) + '">' + pct(wpct) + '</span></div>' +
+            '<span class="pc" id="wgpc_' + esc(wsub.id) + '">' + pctHtml(wpct) + '</span></div>' +
             '<div class="track' + (wpct >= 100 ? ' full' : '') + '"><i id="wgbar_' + esc(wsub.id) + '" style="width:' + wpct + '%;background:' + (wpct >= 100 ? 'var(--green)' : wsub.color) + '"></i></div>' +
           '</div>';
         }
@@ -3413,7 +3608,7 @@
         html += '<div class="goal' + (dpct >= 100 ? ' full' : '') + '">' +
           '<div class="gl"><span class="dot" style="background:var(--accent)"></span><span class="nm">إجمالي المذاكرة</span>' +
           '<span class="vl" id="dayGoalVl">' + fmtDur(todayStudy.ms) + ' / ' + fmtDur(dg * 60000) + '</span>' +
-          '<span class="pc" id="dayGoalPc">' + pct(dpct) + '</span></div>' +
+          '<span class="pc" id="dayGoalPc">' + pctHtml(dpct) + '</span></div>' +
           '<div class="track' + (dpct >= 100 ? ' full' : '') + '"><i id="dayGoalBar" style="width:' + dpct + '%"></i></div>' +
         '</div>';
       }
@@ -3425,11 +3620,17 @@
         var gp = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
         // Each goal track carries its own subject colour, so a glance down the
         // card tells you which subject each bar belongs to.
+        // v18 (V18-12): `pct` here was the helper *function*, not the number.
+        // The template concatenated its source into the style attribute
+        // ("width:function pctHtml(n){...}%"), the declaration was dropped and the
+        // bar fell back to width:auto — a full-width bar under a badge reading
+        // 0%. The two `pct >= 100` comparisons were function-vs-number, always
+        // false, so the full state was unreachable. `gp` is the number.
         html += '<div class="goal' + (gp >= 100 ? ' full' : '') + '" data-goal-sid="' + esc(sub.id) + '" role="button" tabindex="0">' +
           '<div class="gl"><span class="dot" style="background:' + sub.color + '"></span><span class="nm">' + raw(esc(sub.name)) + '</span>' +
           '<span class="vl" id="gvl_' + esc(sub.id) + '">' + fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000) + '</span>' +
-          '<span class="pc" id="gpc_' + esc(sub.id) + '">' + pct(gp) + '</span></div>' +
-          '<div class="track' + (pct >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + pct + '%;background:' + (pct >= 100 ? 'var(--green)' : sub.color) + '"></i></div>' +
+          '<span class="pc" id="gpc_' + esc(sub.id) + '">' + pctHtml(gp) + '</span></div>' +
+          '<div class="track' + (gp >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + gp + '%;background:' + (gp >= 100 ? 'var(--green)' : sub.color) + '"></i></div>' +
         '</div>';
       }
       html += '</div>';
@@ -3509,24 +3710,6 @@
       el.addEventListener('blur', flushNote);
       el.addEventListener('change', flushNote);
     }
-    var lchips = document.getElementById('liveChips');
-    if(lchips){
-      var lcBtns = lchips.querySelectorAll('[data-chip]');
-      for(var lc = 0; lc < lcBtns.length; lc++){
-        lcBtns[lc].addEventListener('click', function(e){
-          var t = e.currentTarget.getAttribute('data-chip');
-          var nEl = document.getElementById('liveNote');
-          if(!nEl) return;
-          nEl.value = String(nEl.value || '').trim() === t ? '' : t;
-          clearTimeout(noteTimer);
-          if(state && state.active){ state.active.note = nEl.value.slice(0, 40); save(state); }
-          var clr = document.getElementById('btnClearNote');
-          if(clr) clr.classList.toggle('on', !!nEl.value.trim());
-          paintLiveChips();
-          haptic(8);
-        });
-      }
-    }
     var goalRows = app.querySelectorAll('[data-goal-sid]');
     for(var gr = 0; gr < goalRows.length; gr++){
       goalRows[gr].addEventListener('click', function(e){ openSubjectSheet(e.currentTarget.getAttribute('data-goal-sid')); });
@@ -3560,7 +3743,7 @@
         // v16 (A-09): the strip promised a way into the day and answered with a
         // three-second toast. It opens the sessions screen filtered to that day.
         sesFilter = null; sesOverlap = false; sesDay = k;
-        openSessions();
+        openSessions(true);
       });
     }
     syncTitle();
@@ -3615,6 +3798,12 @@
     return !document.hidden && (screen === 'home' || screen === 'stats' || screen === 'sessions');
   }
   function startTick(){
+    // v18 (V18-30): this ran at the end of every repaint, so every tap cleared
+    // the interval and started a new one — the running clock could stand still
+    // for up to a second right when the user was looking at it. It is
+    // idempotent now: a ticker that is already running and can still paint is
+    // left alone, and keeps its phase.
+    if(tickTimer && state && state.active && tickCanPaint()) return;
     clearInterval(tickTimer);
     tickTimer = null;
     if(!state || !state.active) return;
@@ -3647,7 +3836,7 @@
       setTxt('heroNum', hp.num);
       setTxt('heroCur', L(hp.cur));
       var tot = lt.studyDay + lt.brkDay;
-      setHTML('heroSub', 'راحة ' + fmtDur(lt.brkDay) + ' · راحة من إجمالي الوقت ' + pct(tot > 0 ? Math.round((lt.brkDay / tot) * 100) : 0));
+      setHTML('heroSub', 'راحة ' + fmtDur(lt.brkDay) + ' · راحة من إجمالي الوقت ' + pctHtml(tot > 0 ? Math.round((lt.brkDay / tot) * 100) : 0));
 
       // The idle dial and the header pill follow the running timer too.
       var arc = document.getElementById('heroArc');
@@ -3655,7 +3844,7 @@
         var dg0 = dayGoal();
         var p0 = dg0 ? Math.min(1, lt.studyDay / (dg0 * 60000)) : 1;
         arc.setAttribute('stroke-dashoffset', ((2 * Math.PI * 98) * (1 - p0)).toFixed(2));
-        if(dg0) setHTML('hPct', pct(Math.min(100, Math.round((lt.studyDay / (dg0 * 60000)) * 100))));
+        if(dg0) setHTML('hPct', pctHtml(Math.min(100, Math.round((lt.studyDay / (dg0 * 60000)) * 100))));
       }
 
       if(act.type === 'study'){
@@ -3665,15 +3854,10 @@
           var gp = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
           setTxt('gvl_' + act.sid, fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000));
           setTxt('gpc_' + act.sid, pctTxt(gp));
-          var gb = document.getElementById('gbar_' + act.sid);
-          if(gb){
-            gb.style.width = gp + '%';
-            gb.style.background = gp >= 100 ? 'var(--green)' : subjectColor(state, act.sid);
-            if(gb.parentElement) gb.parentElement.classList.toggle('full', gp >= 100);
-            if(gb.parentElement && gb.parentElement.parentElement){
-              gb.parentElement.parentElement.classList.toggle('full', gp >= 100);
-            }
-          }
+          // v18 (V18-13): the ticker used to repaint this one bar by hand,
+          // which is why it looked right while a session ran and snapped back
+          // to a full bar the moment it stopped. The render is the only writer
+          // of a bar's width now; the label and the badge above still tick.
         }
         setTxt('subjTm_' + act.sid, 'شغالة دلوقتي · ' + fmtDur(done));
       }
@@ -3970,8 +4154,8 @@
             '<i class="f" style="width:' + focusPct + '%"></i><i class="b" style="width:' + restPct + '%"></i>' +
           '</div>' +
           '<div class="fvbKey">' +
-            '<span class="k1"><i></i>مذاكرة <b>' + pct(focusPct) + '</b></span>' +
-            '<span class="k2"><i></i>راحة من إجمالي الوقت <b>' + pct(restPct) + '</b></span>' +
+            '<span class="k1"><i></i>مذاكرة <b>' + pctHtml(focusPct) + '</b></span>' +
+            '<span class="k2"><i></i>راحة من إجمالي الوقت <b>' + pctHtml(restPct) + '</b></span>' +
           '</div>' +
         '</div>' +
         (state.active ? '<span class="liveBadge"><i></i>شغالة دلوقتي · <span id="liveBadgeClock">' + fmtClock(now - state.active.s) + '</span></span>' : '') +
@@ -4025,7 +4209,7 @@
           '<span class="dot" style="background:' + col + '"></span>' +
           '<div class="insBody">' +
             '<div class="insTop"><span class="nm">' + (keys[i] === '__none' ? 'مادة قديمة' : raw(esc(subjectName(state, keys[i])))) + '</span>' +
-            '<span class="pctBadge">' + pct(pc) + '</span></div>' +
+            '<span class="pctBadge">' + pctHtml(pc) + '</span></div>' +
             '<div class="miniBar"><i style="width:' + pc + '%;background:' + col + '"></i></div>' +
           '</div>' +
           '<span class="amt">' + fmtDur(v) + '</span>' +
@@ -4051,7 +4235,7 @@
         arows += '<div class="insRow">' +
           '<span class="dot" style="background:' + ar.color + '"></span>' +
           '<div class="insBody">' +
-            '<div class="insTop"><span class="nm">' + esc(ar.name) + '</span><span class="pctBadge">' + pct(ar.pct) + '</span></div>' +
+            '<div class="insTop"><span class="nm">' + esc(ar.name) + '</span><span class="pctBadge">' + pctHtml(ar.pct) + '</span></div>' +
             '<div class="miniBar"><i style="width:' + ar.pct + '%;background:' + ar.color + '"></i></div>' +
           '</div>' +
           '<span class="amt">' + fmtDur(ar.ms) + '</span>' +
@@ -4080,7 +4264,7 @@
           tEl.setAttribute('y', '88'); tEl.textContent = pctTxt(pc);
         }else{
           mEl.setAttribute('y', '64'); mEl.setAttribute('font-size', '15'); mEl.setAttribute('fill', '#ffffff'); mEl.textContent = fmtDur(total);
-          sEl.setAttribute('y', '82'); sEl.setAttribute('font-size', '8.5'); sEl.setAttribute('fill', '#9A9282'); sEl.textContent = L('إجمالي المذاكرة');
+          sEl.setAttribute('y', '82'); sEl.setAttribute('font-size', '8.5'); sEl.setAttribute('fill', '#9A9282'); setAr(sEl, 'إجمالي المذاكرة');
           tEl.setAttribute('y', '94'); tEl.textContent = '';
         }
         mEl.style.opacity = '1'; sEl.style.opacity = '1'; tEl.style.opacity = '1';
@@ -4118,7 +4302,7 @@
     for(var b = 0; b < vals.length; b++){
       var h = Math.round((vals[b].ms / maxV) * 100);
       var cls = vals[b].ms <= 0 ? 'zero' : (vals[b].ms === maxV ? 'hi' : '');
-      barsHtml += '<div class="col" role="button" tabindex="0" data-bar="' + b + '" style="--bi:' + b + '" aria-label="' +
+      barsHtml += '<div class="col" role="button" tabindex="0" data-mark="1" data-bar="' + b + '" style="--bi:' + b + '" aria-label="' +
           esc(fmtDayShort(parseDay(vals[b].key)) + ' — ' + fmtDur(vals[b].ms)) + '">' +
         '<i class="' + cls + '" style="height:' + (vals[b].ms > 0 ? Math.max(4, h) : 3) + '%"></i></div>';
     }
@@ -4199,7 +4383,7 @@
           '<div class="meta"><div class="nm">' + (sid === '__none' ? 'مادة قديمة' : raw(esc(subjectName(state, sid)))) + '</div>' +
           '<div class="sub">' + sesCount(cnt) + ' · متوسط ' + fmtDur(cnt ? ms / cnt : 0) + (bms > 0 ? ' · راحة ' + fmtDur(bms) : '') + '</div>' +
           '<div class="miniBar"><i style="width:' + share + '%;background:' + col2 + '"></i></div></div>' +
-          '<div class="dur">' + fmtDur(ms) + '<div style="font-size:11px;color:#8B8778;font-weight:500;margin-top:3px">' + pct(share) + '</div></div>' +
+          '<div class="dur">' + fmtDur(ms) + '<div style="font-size:11px;color:#8B8778;font-weight:500;margin-top:3px">' + pctHtml(share) + '</div></div>' +
         '</div>';
       }
       html += '<div class="card"><div class="cardTitle">تفاصيل المواد في الفترة</div>' + rows + '</div>';
@@ -4262,7 +4446,7 @@
       haptic(8);
       renderStats();
     });
-    document.getElementById('stBack').addEventListener('click', render);
+    document.getElementById('stBack').addEventListener('click', backToHome);
     document.getElementById('stBack2').addEventListener('click', render);
     document.getElementById('stCopy').addEventListener('click', function(){ copySummary(state, cmp, stk, statsKind); });
     var tb = app.querySelectorAll('[data-kind]');
@@ -4299,13 +4483,13 @@
         var rd = document.getElementById('barRead');
         if(!rd) return;
         if(off){
-          rd.textContent = L('دوس على أي عمود تشوف مدة اليوم بالظبط.');
+          setAr(rd, 'دوس على أي عمود تشوف مدة اليوم بالظبط.');
           rd.classList.remove('on');
           return;
         }
         var v = vals[i2];
         if(v){
-          rd.textContent = L(fmtDayLong(parseDay(v.key)) + ' — ' + (v.ms > 0 ? 'ذاكرت ' + fmtDur(v.ms) : 'مفيش مذاكرة مسجلة'));
+          setAr(rd, fmtDayLong(parseDay(v.key)) + ' — ' + (v.ms > 0 ? 'ذاكرت ' + fmtDur(v.ms) : 'مفيش مذاكرة مسجلة'));
           rd.classList.add('on');
         }
       });
@@ -4321,7 +4505,7 @@
         for(var z2 = 0; z2 < cells.length; z2++) cells[z2].classList.toggle('sel', z2 === h2);
         var val2 = hourRange.byHour[h2] || 0, rd2 = document.getElementById('heatRead');
         if(rd2){
-          rd2.textContent = L('الساعة ' + hourLabel(h2) + ' — ' + (val2 > 0 ? 'إجمالي ' + fmtDur(val2) : 'مفيش مذاكرة مسجلة'));
+          setAr(rd2, 'الساعة ' + hourLabel(h2) + ' — ' + (val2 > 0 ? 'إجمالي ' + fmtDur(val2) : 'مفيش مذاكرة مسجلة'));
           rd2.classList.add('on');
         }
       });
@@ -4333,7 +4517,15 @@
   var sesDay = null;      // v16 (A-09): a single calendar day, opened from the week strip
   var sesOverlap = false; // v16 (B-12): only the records that share minutes
   var sesWindow = 30;     // days shown by default; the button appends 30 more
-  function openSessions(){ screen = 'sessions'; pushSheetHistory('screen:sessions'); renderSessions(); }
+  // v18 (V18-21): the day and overlap filters are state of the app, not of the
+  // screen, so «الجلسات» in the footer could open a list filtered to a day the
+  // user picked an hour ago — and read as "my history is gone". The footer
+  // entry point clears them; the week strip and the overlap button say what
+  // they want instead of inheriting it.
+  function openSessions(keepFilter){
+    if(!keepFilter){ sesDay = null; sesOverlap = false; }
+    screen = 'sessions'; pushSheetHistory('screen:sessions'); renderSessions();
+  }
 
   function renderSessions(){
     state = load();
@@ -4434,7 +4626,9 @@
       // Everything the search box needs is carried on the row, so filtering is
       // a class toggle instead of a re-render that restarts the entrance.
       var qraw = normAr(nm + ' ' + fmtTime(it.s) + ' ' + fmtTime(it.e) + ' ' + (it.note || '') + ' ' + fmtDayLong(parseDay(grpKey)));
-      return '<div class="sesRow' + (isB ? ' brk' : '') + '" data-open="' + esc(it.id) + '" data-kind="' + it.kind + '"' +
+      // v18 (I7): a row that opens a sheet is a control, so it is announced and
+      // reachable as one. It was a bare div with a click handler.
+      return '<div class="sesRow' + (isB ? ' brk' : '') + '" role="button" tabindex="0" data-open="' + esc(it.id) + '" data-kind="' + it.kind + '"' +
         ' data-head="' + grpKey + '" data-ms="' + (it.e - it.s) + '" data-study="' + (isB ? '0' : '1') + '" data-q="' + esc(qraw) + '">' +
         '<span class="dot" style="background:' + col + '"></span>' +
         '<div class="meta"><div class="nm">' + esc(nm) + '</div><div class="sub">' + sub + '</div></div>' +
@@ -4453,6 +4647,11 @@
         if(rr[w].getAttribute('data-bound')) continue;
         rr[w].setAttribute('data-bound', '1');
         rr[w].addEventListener('click', function(e){
+          openIntervalSheet(e.currentTarget.getAttribute('data-open'), e.currentTarget.getAttribute('data-kind'));
+        });
+        rr[w].addEventListener('keydown', function(e){
+          if(e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+          e.preventDefault();
           openIntervalSheet(e.currentTarget.getAttribute('data-open'), e.currentTarget.getAttribute('data-kind'));
         });
       }
@@ -4499,7 +4698,7 @@
     staggerIn(app);
     paintedSig = screenSig();
 
-    document.getElementById('sesBack').addEventListener('click', render);
+    document.getElementById('sesBack').addEventListener('click', backToHome);
     document.getElementById('addSes').addEventListener('click', function(){ openIntervalSheet(null, 'study'); });
     document.getElementById('addBrk').addEventListener('click', function(){ openIntervalSheet(null, 'break'); });
     var fltBtns = app.querySelectorAll('[data-flt]');
@@ -4640,7 +4839,7 @@
     }
     subjField.classList.remove('hidden');
     var lbl = subjField.querySelector('label');
-    if(lbl) lbl.textContent = L(sesMode === 'break' ? 'الاستراحة تابعة لمادة؟' : 'المادة');
+    if(lbl) setAr(lbl, sesMode === 'break' ? 'الاستراحة تابعة لمادة؟' : 'المادة');
     // A past break is never quietly attached to whatever is running now: it
     // starts as a general break, and the tie can be set or cleared here.
     if(sesMode === 'break') sesPickSid = rec ? (rec.sid || '') : '';
@@ -4672,7 +4871,7 @@
     noteEl.parentElement.classList.toggle('hidden', sesMode === 'break');
     paintSesChips();
     document.getElementById('sesDel').classList.toggle('hidden', !rec);
-    document.getElementById('sesDel').textContent = L(sesMode === 'break' ? 'مسح الاستراحة' : 'مسح الجلسة');
+    setAr(document.getElementById('sesDel'), sesMode === 'break' ? 'مسح الاستراحة' : 'مسح الجلسة');
     paintSesPreview();
     openSheet(sheetSes);
   }
@@ -4695,8 +4894,8 @@
     var en = base + (+tm[1]) * HOUR + (+tm[2]) * 60000;
     var crossed = false;
     if(en <= st){ en += DAY; crossed = true; }
-    if(en - st < 60000){ el.textContent = L('المدة المحسوبة: أقل من دقيقة'); return; }
-    el.textContent = L('المدة المحسوبة: ' + fmtDur(en - st) + (crossed ? ' (تعدّي منتصف الليل)' : ''));
+    if(en - st < 60000){ setAr(el, 'المدة المحسوبة: أقل من دقيقة'); return; }
+    setAr(el, 'المدة المحسوبة: ' + fmtDur(en - st) + (crossed ? ' (تعدّي منتصف الليل)' : ''));
   }
 
   function readInterval(){
@@ -4716,6 +4915,8 @@
     if(e - s > MAX_SES) return { err: 'الجلسة أطول من ' + (MAX_SES / HOUR) + ' ساعة — راجع الأوقات.' };
     if(e - s < 60000) return { err: 'الجلسة أقصر من دقيقة.' };
     if(s > Date.now()) return { err: 'الجلسة دي في المستقبل.' };
+    // v18 (I4): a session that has not finished cannot be logged as finished.
+    if(e > Date.now() + 60000) return { err: 'وقت النهاية لسه مجاش — سجّلها بعد ما تخلص.' };
     return { s: s, e: e, crossed: crossed };
   }
 
@@ -4756,7 +4957,7 @@
     var got = readInterval();
     if(got.err){ sesErr.textContent = got.err; return; }
     var sid = sesPickSid || null;
-    if(sesMode === 'study' && !sid){ sesErr.textContent = L('اختار المادة.'); return; }
+    if(sesMode === 'study' && !sid){ setAr(sesErr, 'اختار المادة.'); return; }
     var note = String(document.getElementById('sesNote').value || '').trim().slice(0, 40);
     var arr = sesMode === 'break' ? state.breaks : state.sessions;
 
@@ -4778,9 +4979,10 @@
     if(sesEditId){
       var found = null;
       for(var j = 0; j < arr.length; j++){ if(arr[j].id === sesEditId){ found = arr[j]; break; } }
-      if(!found){ sesErr.textContent = L('السجل ده مش موجود.'); return; }
+      if(!found){ setAr(sesErr, 'السجل ده مش موجود.'); return; }
       found.s = got.s; found.e = got.e; found.sid = sid;
       if(note) found.note = note; else delete found.note;
+      found.upd = updNow();
       arr.sort(function(a, b){ return a.s - b.s; });
       bumpDirty();
       save(state);
@@ -4789,7 +4991,7 @@
       renderSessions();
       return;
     }
-    var rec = { id: uid(), sid: sid, s: got.s, e: got.e };
+    var rec = { id: uid(), sid: sid, s: got.s, e: got.e, upd: updNow() };
     if(note && sesMode === 'study') rec.note = note;
     arr.push(rec);
     arr.sort(function(a, b){ return a.s - b.s; });
@@ -4852,14 +5054,14 @@
     var dv = document.getElementById('endDate').value, tv = document.getElementById('endTime').value;
     var dk = validDayKey(dv);
     var tm = /^(\d{1,2}):(\d{2})/.exec(tv || '');
-    if(!dk || !tm){ endErr.textContent = L('كمّل التاريخ والوقت.'); return; }
+    if(!dk || !tm){ setAr(endErr, 'كمّل التاريخ والوقت.'); return; }
     var e = parseDay(dk) + (+tm[1]) * HOUR + (+tm[2]) * 60000;
     var now = Date.now();
-    if(e <= state.active.s){ endErr.textContent = L('وقت النهاية لازم يكون بعد بداية الجلسة (' + fmtTime(state.active.s) + ').'); return; }
-    if(e > now + 60000){ endErr.textContent = L('وقت النهاية في المستقبل.'); return; }
+    if(e <= state.active.s){ setAr(endErr, 'وقت النهاية لازم يكون بعد بداية الجلسة (' + fmtTime(state.active.s) + ').'); return; }
+    if(e > now + 60000){ setAr(endErr, 'وقت النهاية في المستقبل.'); return; }
     var label = state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة';
     var dur = e - state.active.s;
-    if(dur > MAX_SES){ endErr.textContent = L('المدة أطول من ' + (MAX_SES / HOUR) + ' ساعة — راجع الوقت.'); return; }
+    if(dur > MAX_SES){ setAr(endErr, 'المدة أطول من ' + (MAX_SES / HOUR) + ' ساعة — راجع الوقت.'); return; }
     closeActive(e);
     save(state);
     warnShownFor = null;
@@ -4910,7 +5112,7 @@
     if(!state || !state.active) return;
     var isBrk = state.active.type === 'break';
     var tt = document.getElementById('tgtTitle');
-    if(tt) tt.textContent = L(isBrk ? 'هدف الاستراحة' : 'هدف الجلسة');
+    if(tt) setAr(tt, isBrk ? 'هدف الاستراحة' : 'هدف الجلسة');
     buildTargetPicks(isBrk);
     tgtPick = state.active.target || 0;
     document.getElementById('tgtCustom').value = state.active.target ? String(state.active.target) : '';
@@ -5022,7 +5224,7 @@
     if(opt.no) opt.no = T(opt.no);
     if(opt.alt) opt.alt = T(opt.alt);
     if(opt.list) opt.list = opt.list.map(function(r){ return { k: T(r.k), v: r.v }; });
-    document.getElementById('cfTitle').textContent = L(opt.title || 'تأكيد');
+    setAr(document.getElementById('cfTitle'), opt.title || 'تأكيد');
     document.getElementById('cfBody').innerHTML = confirmHtml(opt.body || '');
     var listEl = document.getElementById('cfList');
     listEl.textContent = '';
@@ -5037,10 +5239,10 @@
       listEl.appendChild(li);
     }
     var yes = document.getElementById('cfYes'), no = document.getElementById('cfNo'), alt = document.getElementById('cfAlt');
-    yes.textContent = L(opt.yes || 'تأكيد');
+    setAr(yes, opt.yes || 'تأكيد');
     yes.classList.toggle('danger', opt.danger !== false);
     yes.classList.toggle('pri', opt.danger === false);
-    no.textContent = L(opt.no || 'إلغاء');
+    setAr(no, opt.no || 'إلغاء');
     if(opt.alt){ alt.textContent = opt.alt; alt.classList.remove('hidden'); }
     else { alt.classList.add('hidden'); }
     cfOnYes = opt.onYes || null; cfOnNo = opt.onNo || null; cfOnAlt = opt.onAlt || null;
@@ -5085,11 +5287,26 @@
     document.documentElement.classList.remove('lock');
     try{ window.scrollTo(0, scrollLockY); }catch(e){}
   }
+  var histDepth = 0;             // entries this page pushed and has not popped
   function pushSheetHistory(id){
     try{
       if(!window.history || !history.pushState) return;
+      // v18 (V18-22): one entry per destination. Pushing the same one again
+      // (a re-render of a screen the user is already on) is what used to leave
+      // a trail of entries that the back button had to chew through.
+      var cur = history.state;
+      if(cur && cur.mzk === id) return;
+      histDepth++;
       history.pushState({ mzk: id }, '');
     }catch(e){}
+  }
+  // The in-app back arrow consumes the entry it came from instead of painting
+  // over it, so Home -> Sessions -> back leaves no depth behind.
+  function backToHome(){
+    try{
+      if(histDepth > 0){ histDepth--; history.back(); return; }
+    }catch(e){}
+    render();
   }
   function topIsOurs(){
     try{ var st = history.state; return !!(st && st.mzk); }catch(e){ return false; }
@@ -5112,13 +5329,20 @@
     var open = document.querySelector('.sheet.on');
     if(!open){ closeSheet(); return; }
     if(!sheetDirty || !sheetHasInput(open)){ closeSheet(); return; }
-    sheetDirty = false;
+    // v18 (I9): the flag was cleared before the question was asked, so one
+    // "رجوع" left the sheet marked clean and the next stray tap threw the
+    // typing away without asking again. Worse, the question itself opens
+    // #shConfirm through openSheet(), which closes the form it is asking
+    // about, so "stay" had nothing to stay in. It is cleared only on the way
+    // out, and «رجوع» puts the form back exactly as it was.
+    var form = open;
     askConfirm({
       title: 'تسيبه من غير ما تحفظ؟',
       body: 'اللي كتبته في الشيت ده هيتشال.',
       yes: 'سيبه',
       no: 'رجوع',
-      onYes: function(){ closeSheet(); }
+      onYes: function(){ sheetDirty = false; closeSheet(); },
+      onNo: function(){ if(form){ openSheet(form); sheetDirty = true; } }
     });
   }
   function openSheet(el){
@@ -5132,6 +5356,14 @@
     el.classList.add('on');
     lockScroll();
     sheetDirty = false;
+    // v18 (I7): every sheet says aria-modal="true", and the page behind it was
+    // neither inert nor hidden, so assistive technology could walk straight out
+    // of the dialog. Focus moves to the sheet container (not to its input, which
+    // would raise the keyboard) so the reading order starts inside.
+    var appEl = document.getElementById('app');
+    if(appEl){ appEl.inert = true; appEl.setAttribute('aria-hidden', 'true'); }
+    if(!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    try{ el.focus({ preventScroll: true }); }catch(e){}
     translateNow(el);
     pushSheetHistory(el.id || 'sheet');
     // Remember where focus came from so closing puts the user back on the card
@@ -5142,18 +5374,24 @@
     scrim.classList.remove('on');
     var all = document.querySelectorAll('.sheet');
     var wasOpen = false;
+    var appEl0 = document.getElementById('app');
+    if(appEl0){ appEl0.inert = false; appEl0.removeAttribute('aria-hidden'); }
     for(var i = 0; i < all.length; i++){
       if(all[i].classList.contains('on')) wasOpen = true;
       all[i].classList.remove('on');
       all[i].setAttribute('aria-hidden', 'true');
       all[i].inert = true;
     }
-    sheetDirty = false;
+    // v18 (I9): the dirty flag belongs to the form, not to the closing of a
+    // sheet. requestClose() opens #shConfirm, and answering «رجوع» closed that
+    // sheet through this function — which cleaned the form the question was
+    // protecting. openSheet() resets it when a sheet opens instead.
     if(wasOpen){
       unlockScroll();
-      if(!fromPop && topIsOurs()){
+      if(!fromPop && topIsOurs() && histDepth > 0){
         popSelf = true;
-        try{ history.back(); }catch(e){ popSelf = false; }
+        histDepth--;
+        try{ history.back(); }catch(e){ popSelf = false; histDepth++; }
       }
     }
     var back = sheetFocusBack;
@@ -5170,6 +5408,7 @@
   // common complaint about a web app installed on a home screen.
   window.addEventListener('popstate', function(e){
     if(popSelf){ popSelf = false; return; }
+    if(histDepth > 0) histDepth--;
     var open = document.querySelector('.sheet.on');
     if(open){ closeSheet(true); return; }
     if(screen !== 'home'){ render(); return; }
@@ -5248,7 +5487,7 @@
   function buildSwatches(){
     var box = document.getElementById('swatches');
     box.innerHTML = COLORS.map(function(c){
-      return '<button class="sw' + (c === subjColor ? ' on' : '') + '" type="button" data-col="' + c + '" style="background:' + c + '" aria-label="لون ' + c + '"></button>';
+      return '<button class="sw' + (c === subjColor ? ' on' : '') + '" type="button" data-col="' + c + '" style="background:' + c + '" aria-label="لون ' + colorName(c) + '"></button>';
     }).join('');
     var btns = box.querySelectorAll('[data-col]');
     for(var i = 0; i < btns.length; i++){
@@ -5266,7 +5505,7 @@
     subjEditId = id || null;
     subjErr.textContent = '';
     var sub = id ? subjectById(state, id) : null;
-    document.getElementById('subjTitle').textContent = L(sub ? 'تعديل المادة' : 'مادة جديدة');
+    setAr(document.getElementById('subjTitle'), sub ? 'تعديل المادة' : 'مادة جديدة');
     document.getElementById('subjName').value = sub ? sub.name : '';
     document.getElementById('subjGoal').value = sub && sub.goal ? String(sub.goal) : '';
     document.getElementById('subjWeeklyGoal').value = sub && sub.weeklyGoal ? String(sub.weeklyGoal) : '';
@@ -5276,7 +5515,7 @@
     if(sub){
       var used = state.sessions.filter(function(x){ return x.sid === sub.id; }).length;
       del.classList.remove('hidden');
-      del.textContent = L(used > 0 ? 'أرشفة المادة (' + used + ' جلسة هتفضل محفوظة)' : 'مسح المادة');
+      setAr(del, used > 0 ? 'أرشفة المادة (' + used + ' جلسة هتفضل محفوظة)' : 'مسح المادة');
     }else{
       del.classList.add('hidden');
     }
@@ -5288,37 +5527,38 @@
     state = load();
     if(!state) return;
     var name = String(document.getElementById('subjName').value || '').trim().slice(0, 24);
-    if(!name){ subjErr.textContent = L('اكتب اسم المادة.'); return; }
+    if(!name){ setAr(subjErr, 'اكتب اسم المادة.'); return; }
     var goalRaw = String(document.getElementById('subjGoal').value || '').trim();
     var goal = null;
     if(goalRaw){
       var g = parseInt(goalRaw, 10);
-      if(!isFinite(g) || g <= 0 || g > 1440){ subjErr.textContent = L('الهدف اليومي من 1 لـ 1440 دقيقة.'); return; }
+      if(!isFinite(g) || g <= 0 || g > 1440){ setAr(subjErr, 'الهدف اليومي من 1 لـ 1440 دقيقة.'); return; }
       goal = g;
     }
     var wGoalRaw = String(document.getElementById('subjWeeklyGoal').value || '').trim();
     var wGoal = null;
     if(wGoalRaw){
       var wgv = parseInt(wGoalRaw, 10);
-      if(!isFinite(wgv) || wgv <= 0 || wgv > 10080){ subjErr.textContent = L('الهدف الأسبوعي من 1 لـ 10080 دقيقة.'); return; }
+      if(!isFinite(wgv) || wgv <= 0 || wgv > 10080){ setAr(subjErr, 'الهدف الأسبوعي من 1 لـ 10080 دقيقة.'); return; }
       wGoal = wgv;
     }
     var clash = state.subjects.filter(function(s){
       return s.id !== subjEditId && !s.archived && s.name.trim().toLowerCase() === name.toLowerCase();
     });
-    if(clash.length){ subjErr.textContent = L('فيه مادة بنفس الاسم.'); return; }
+    if(clash.length){ setAr(subjErr, 'فيه مادة بنفس الاسم.'); return; }
 
     if(subjEditId){
       var sub = subjectById(state, subjEditId);
-      if(!sub){ subjErr.textContent = L('المادة مش موجودة.'); return; }
+      if(!sub){ setAr(subjErr, 'المادة مش موجودة.'); return; }
       sub.name = name; sub.color = subjColor; sub.goal = goal; sub.weeklyGoal = wGoal;
+      sub.upd = updNow();
       save(state);
       closeSheet();
       showToast('اتحفظت المادة');
       refreshScreen();
       return;
     }
-    state.subjects.push({ id: uid(), name: name, color: subjColor, goal: goal, weeklyGoal: wGoal, archived: false });
+    state.subjects.push({ id: uid(), name: name, color: subjColor, goal: goal, weeklyGoal: wGoal, archived: false, upd: updNow() });
     save(state);
     closeSheet();
     showToast('اتضافت ' + name);
@@ -5339,18 +5579,24 @@
         showToast('وقّف الجلسة الشغالة على المادة دي الأول');
         return;
       }
-      var used = st.sessions.filter(function(x){ return x.sid === sub.id; }).length;
+      // v18 (V18-25): the decision counted sessions only, so a subject with
+      // breaks and no sessions was deleted outright and the normaliser then
+      // re-pointed its break minutes to «مادة قديمة» — the minutes changed
+      // owner, and the sentence the user approved was about sessions.
+      var usedS = st.sessions.filter(function(x){ return x.sid === sub.id; }).length;
+      var usedB = st.breaks.filter(function(x){ return x.sid === sub.id; }).length;
+      var used = usedS + usedB;
       if(used > 0){
         askConfirm({
           title: 'أرشفة المادة',
-          body: 'فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات.',
-          vals: { c: L(sesCount(used)), n: sub.name },
+          body: 'فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب السجلات في الإحصائيات.',
+          vals: { c: L(sesCount(usedS) + (usedB ? ' و' + brkCount(usedB) : '')), n: sub.name },
           yes: 'أرشفة',
           onYes: function(){
             var cur = load();
             var t = subjectById(cur, subId);
             if(!t) return;
-            t.archived = true;
+            t.archived = true; t.upd = updNow();
             bumpDirty();
             save(cur);
             closeSheet();
@@ -5362,7 +5608,7 @@
       }
       askConfirm({
         title: 'مسح المادة',
-        body: 'تمسح «{{n}}»؟ مفيش جلسات متسجلة عليها.',
+        body: 'تمسح «{{n}}»؟ مفيش جلسات ولا استراحات متسجلة عليها.',
         vals: { n: sub.name },
         yes: 'امسح',
         onYes: function(){
@@ -5392,7 +5638,7 @@
       try{ e.preventDefault(); }catch(err){}
       installEvt = e;
       var row = document.getElementById('dInstall');
-      if(row){ row.classList.remove('hidden'); var h = document.getElementById('dInstallHint'); if(h) h.textContent = L('دوس «ثبّت» واختار «تثبيت».'); }
+      if(row){ row.classList.remove('hidden'); var h = document.getElementById('dInstallHint'); if(h) setAr(h, 'دوس «ثبّت» واختار «تثبيت».'); }
     });
     window.addEventListener('appinstalled', function(){
       installEvt = null;
@@ -5485,10 +5731,10 @@
       var p = document.getElementById('dPersist');
       if(!p) return;
       var t = dataCardText(info);
-      p.textContent = L(t.persist);
+      setAr(p, t.persist);
       var sp = document.getElementById('dSpace');
-      if(sp) sp.textContent = L(t.space);
-    }).catch(function(){ if(pers) pers.textContent = L('مش متاح في المتصفح ده'); });
+      if(sp) setAr(sp, t.space);
+    }).catch(function(){ if(pers) setAr(pers, 'مش متاح في المتصفح ده'); });
     listSnapshots().then(function(list){
       var box = document.getElementById('dSnaps');
       if(!box) return;
@@ -5533,7 +5779,7 @@
     var ovb = document.getElementById('dOverlap');
     if(ovb) ovb.addEventListener('click', function(){
       sesFilter = null; sesDay = null; sesOverlap = true;
-      openSessions();
+      openSessions(true);
     });
     var ib = document.getElementById('dInstallBtn');
     if(ib) ib.addEventListener('click', function(){
@@ -5568,7 +5814,7 @@
     }else{
       for(var i = 0; i < live.length; i++){
         var s = live[i], t = totalsFor(s.id);
-        html += '<div class="sesRow" data-sub="' + esc(s.id) + '">' +
+        html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(s.id) + '">' +
           '<span class="dot" style="background:' + s.color + '"></span>' +
           '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
             (t.n ? sesCount(t.n) + ' · ' + fmtDur(t.ms) : 'لسه مفيش جلسات') +
@@ -5581,7 +5827,7 @@
       html += '<div class="dayHead">مواد مؤرشفة</div>';
       for(var a = 0; a < arch.length; a++){
         var ar = arch[a], at = totalsFor(ar.id);
-        html += '<div class="sesRow" data-sub="' + esc(ar.id) + '" style="opacity:.7">' +
+        html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(ar.id) + '" style="opacity:.7">' +
           '<span class="dot" style="background:' + ar.color + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
           '<div class="dur" style="font-size:12px;color:var(--accent)">رجّع ‹</div>' +
@@ -5594,22 +5840,30 @@
     app.innerHTML = L(html);
     staggerIn(app);
     paintedSig = screenSig();
-    document.getElementById('subjBack').addEventListener('click', render);
+    document.getElementById('subjBack').addEventListener('click', backToHome);
     document.getElementById('addSubj').addEventListener('click', function(){ openSubjectSheet(null); });
     bindDataCard();
     var rows = app.querySelectorAll('[data-sub]');
     for(var r = 0; r < rows.length; r++){
-      rows[r].addEventListener('click', function(e){
-        var id = e.currentTarget.getAttribute('data-sub');
-        var sub = subjectById(load(), id);
-        if(sub && sub.archived){
-          state = load();
-          var target = subjectById(state, id);
-          if(target){ target.archived = false; save(state); showToast('رجعت ' + target.name); renderSubjects(); }
-          return;
+      (function(row){
+        function go(){
+          var id = row.getAttribute('data-sub');
+          var sub = subjectById(load(), id);
+          if(sub && sub.archived){
+            state = load();
+            var target = subjectById(state, id);
+            if(target){ target.archived = false; target.upd = updNow(); save(state); showToast('رجعت ' + target.name); renderSubjects(); }
+            return;
+          }
+          openSubjectSheet(id);
         }
-        openSubjectSheet(id);
-      });
+        row.addEventListener('click', go);
+        row.addEventListener('keydown', function(e){
+          if(e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+          e.preventDefault();
+          go();
+        });
+      })(rows[r]);
     }
   }
 
@@ -5729,6 +5983,18 @@
 
   // Signed with a SHA-256 checksum over the data (not over the file), so a
   // truncated or edited backup is caught on import instead of quietly landing.
+  // v18 (V18-26): the one place that records a backup, called only after the
+  // user confirms the file landed.
+  function recordExport(){
+    try{
+      localStorage.setItem('study.lastExport', String(Date.now()));
+      localStorage.setItem('study.dirtyCount', '0');
+      localStorage.removeItem('study.bannerDismiss');
+    }catch(e){}
+    prefCache.lastExport = null;
+    showToast('تمام — سجّلت النسخة');
+    if(screen === 'home') render();
+  }
   function doExport(){
     state = load();
     if(!state) return Promise.resolve();
@@ -5756,13 +6022,20 @@
       document.body.appendChild(a);
       a.click();
       setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
-      try{
-        localStorage.setItem('study.lastExport', String(Date.now()));
-        localStorage.setItem('study.dirtyCount', '0');
-        localStorage.removeItem('study.bannerDismiss');
-      }catch(e){}
+      // v18 (V18-26): a.click() on a blob URL is fire-and-forget. In an
+      // installed PWA on iOS it can open a preview instead of saving, and the
+      // user can dismiss it — and the app then stopped nudging for a backup and
+      // printed a date for a file that does not exist. The nudge is cleared
+      // only when the user says the file landed.
       showToast('اتعمل ملف النسخة الاحتياطية');
-      if(screen === 'home') render();
+      askConfirm({
+        title: 'النسخة اتحفظت؟',
+        body: 'لو الملف نزل على جهازك، دوس «اتحفظ» وأنا أسجّل إن عندك نسخة. لو اتقفل أو مكانش فيه مكان للحفظ، دوس «لسه» وأنا هفضل أذكّرك.',
+        yes: 'اتحفظ',
+        no: 'لسه',
+        onYes: function(){ recordExport(); },
+        onNo: function(){ showToast('لسه من غير نسخة — هفضل أذكّرك'); }
+      });
     }).catch(function(){});
   }
 
@@ -5852,8 +6125,7 @@
           rows.push({ k: 'عدد الجلسات في الملف مش مطابق', v: data.counts.sessions + ' → ' + real.sessions });
         }
       }
-      var head = 'هيتستورد ' + sesCount(s.sessions.length) + ' و' + s.breaks.length + ' استراحة' +
-        (removed ? '، وهيتشال ' + removed + ' سجل' : '، ومفيش حاجة هتتشال') + '.';
+      var head = importHead(s, removed);
       askConfirm({
         title: 'استيراد نسخة احتياطية',
         body: head + '\nالبيانات الحالية هتتستبدل بالنسخة دي.',
@@ -5890,7 +6162,7 @@
       : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(r.to - 1)));
     lines.push('📊 مذاكرتي — ' + r.label + ' · ' + rng);
     lines.push('⏱️ مذاكرة: ' + fmtDur(cur.study.ms) + ' في ' + sesCount(cur.study.startedCount));
-    lines.push('☕ راحة: ' + fmtDur(cur.brk.ms) + ' · ' + pct(cur.breakPct) + ' من إجمالي الوقت');
+    lines.push('☕ راحة: ' + fmtDur(cur.brk.ms) + ' · ' + pctHtml(cur.breakPct) + ' من إجمالي الوقت');
     if(prev){
       var diff = cur.study.ms - prev.study.ms;
       lines.push(diff > 0 ? '📈 أكتر من الفترة اللي فاتت بـ ' + fmtDur(diff)
@@ -6029,6 +6301,7 @@
     if(lastAction.kind === 'restore'){
       state = load();
       if(state){
+        lastAction.rec.upd = updNow();
         if(lastAction.mode === 'break') state.breaks.push(lastAction.rec);
         else state.sessions.push(lastAction.rec);
         if(lastAction.mode === 'break') state.breaks.sort(function(a, b){ return a.s - b.s; });
@@ -6132,9 +6405,24 @@
   // subject cards are on screen before IndexedDB has answered. Hydration lands
   // in the same tick or the next, and re-renders once with the full history.
   var booted = false;
+  // v18 (V18-24): the launch intent was read only after hydration answered, so
+  // a ?go=stats cold open painted the whole home screen first and then switched
+  // — up to 2.5s of the wrong screen on a slow open. It is read here, before
+  // the first paint, and it chooses the first screen.
+  var bootIntent = null;
+  try{ bootIntent = goIntent(location.search); }catch(e){ bootIntent = null; }
   function boot(){
     if(booted) return;
     booted = true;
+    if(bootIntent === 'stats'){
+      goDone = true;
+      try{
+        if(window.history && history.replaceState) history.replaceState(null, '', location.pathname + location.hash);
+      }catch(e){}
+      statsKind = 'week';
+      openStats();
+      return;
+    }
     render();
   }
   if(window.requestAnimationFrame) requestAnimationFrame(boot); else boot();
@@ -6172,6 +6460,929 @@
      the migration, the memo, the clash math, the signature.
      ========================================================================== */
   function dEq(a, b){ return JSON.stringify(a) === JSON.stringify(b); }
+  /* ==========================================================================
+     v18 · the checks this audit asks for, one per defect.
+     Every one of them fails on the v17 file and passes here, and every `detail`
+     carries the number that was measured — a stored name, a minute count, an
+     instant — never a bare true/false. They run last, after the write counter
+     has been read, because the storage checks deliberately write: to a scratch
+     record key, never to the student's own record.
+     ========================================================================== */
+  function runV18Checks(add){
+    var chain = Promise.resolve();
+    function step(fn){
+      chain = chain.then(fn).catch(function(e){
+        add('v18-check-crashed', false, 'threw: ' + String((e && e.message) || e));
+      });
+      return chain;
+    }
+    // A storage check runs on STATE_KEY = 'diag-v18' and puts the mirror, the
+    // legacy key, the live state and the page back exactly as it found them.
+    function lsSnapshot(){
+      var o = {};
+      try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i); o[k] = localStorage.getItem(k); } }catch(e){}
+      return o;
+    }
+    function lsRestore(o){
+      try{
+        var keys = [];
+        for(var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+        for(var j = 0; j < keys.length; j++){ if(!(keys[j] in o)) localStorage.removeItem(keys[j]); }
+        for(var k in o){ localStorage.setItem(k, o[k]); }
+      }catch(e){}
+    }
+    function scratch(fn){
+      var key0 = STATE_KEY, ls0 = lsSnapshot();
+      var store0 = store, mem0 = mem, hyd0 = hydrated, clr0 = activeClearedAt, last0 = lastActiveS;
+      STATE_KEY = 'diag-v18';
+      hydrated = true;
+      function back(){
+        STATE_KEY = key0; store = store0; mem = mem0; hydrated = hyd0;
+        activeClearedAt = clr0; lastActiveS = last0; rev++; accCacheClear();
+        lsRestore(ls0);
+        try{ if(typeof refreshScreen === 'function') refreshScreen(); }catch(e){}
+        return dbDelete('state', 'diag-v18').catch(function(){ return false; });
+      }
+      return Promise.resolve().then(fn).then(
+        function(v){ return back().then(function(){ return v; }); },
+        function(e){ return back().then(function(){ throw e; }); });
+    }
+    function seed(st){
+      store = st; mem = st; rev++; accCacheClear();
+      return dbPut('state', st, STATE_KEY);
+    }
+    function baseState(){
+      var st = emptyState();
+      st.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: 60, weeklyGoal: null, archived: false, upd: updNow() }];
+      return st;
+    }
+    function yday(h){ return addDays(midnight(Date.now()), -1) + h * HOUR; }
+    function setSes(s, e, note){
+      document.getElementById('sesDate').value = dateVal(s);
+      document.getElementById('sesFrom').value = timeVal(s);
+      document.getElementById('sesTo').value = timeVal(e);
+      document.getElementById('sesNote').value = note || '';
+    }
+    function minsOf(r){ return Math.round((((r && r.e) || 0) - ((r && r.s) || 0)) / 60000); }
+    // Render the home screen with the clock pinned to `at`, read what it
+    // actually painted, then put the clock and the screen back. Reading the
+    // painted text is the point: a check that only asked the same function the
+    // screen asks would agree with itself while the screen was wrong.
+    function renderAt(st, at){
+      var store0 = store, mem0 = mem, rev0 = rev, screen0 = screen, sig0 = paintedSig;
+      var dom = { hero: '', week: '' };
+      store = st; mem = st; rev++; accCacheClear();
+      var real = Date.now;
+      Date.now = function(){ return at; };
+      try{
+        screen = 'home';
+        paintedSig = '';
+        render();
+        var n = document.getElementById('heroNum'), c = document.getElementById('heroCur'), w = document.getElementById('weekMs');
+        dom.hero = (n && c) ? (n.textContent + c.textContent) : '';
+        dom.week = w ? w.textContent : '';
+      }finally{
+        Date.now = real;
+        store = store0; mem = mem0; rev = rev0 + 1; screen = screen0; accCacheClear();
+        paintedSig = sig0;
+        try{ render(); }catch(e){}
+      }
+      return dom;
+    }
+    function fxWith(list){
+      var fx = emptyState();
+      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      fx.sessions = list;
+      return fx;
+    }
+
+    /* ---- Pillar 0 · storage truth (V18-01 … V18-05) ---- */
+
+    // V18-01: a rename, a colour change and both goals reach the database.
+    step(function(){
+      return scratch(function(){
+        return seed(baseState()).then(function(){
+          openSubjectSheet('s1');
+          document.getElementById('subjName').value = 'رياضيات متقدمة';
+          document.getElementById('subjGoal').value = '120';
+          document.getElementById('subjWeeklyGoal').value = '600';
+          subjColor = '#5FD0A8';
+          saveSubject();
+          var p = flushPersist();
+          return p || null;
+        }).then(function(){ return dbGet('state', STATE_KEY); }).then(function(saved){
+          var got = saved ? normalizeState(saved) : null;
+          var s = (got && got.subjects[0]) || {};
+          add('subject-edit-survives',
+            s.name === 'رياضيات متقدمة' && s.goal === 120 && s.weeklyGoal === 600 &&
+            String(s.color).toLowerCase() === '#5fd0a8',
+            'stored after the edit: "' + s.name + '" goal=' + s.goal + ' weekly=' + s.weeklyGoal +
+            ' colour=' + s.color + ' — v17 stored "رياضيات" goal=60');
+        });
+      });
+    });
+
+    // V18-02: shortening an over-recorded session sticks.
+    step(function(){
+      var s0 = yday(10), e0 = yday(12);
+      var st = baseState();
+      st.sessions = [{ id: 'r1', sid: 's1', s: s0, e: e0, note: 'مراجعة', upd: updNow() }];
+      return scratch(function(){
+        return seed(st).then(function(){
+          openIntervalSheet('r1');
+          setSes(s0, yday(11));
+          saveInterval();
+          var p = flushPersist(); return p || null;
+        }).then(function(){ return dbGet('state', STATE_KEY); }).then(function(saved){
+          var got = normalizeState(saved) || { sessions: [] };
+          var m = minsOf(got.sessions[0]);
+          add('session-edit-shortens', m === 60,
+            'stored session after shortening 120 -> 60: ' + m + ' min — v17 stored 120 min');
+        });
+      });
+    });
+
+    // V18-02, the mirror: lengthening must keep working, so a future "fix"
+    // cannot simply invert the rule.
+    step(function(){
+      var s0 = yday(10), e0 = yday(12);
+      var st = baseState();
+      st.sessions = [{ id: 'r1', sid: 's1', s: s0, e: e0, upd: updNow() }];
+      return scratch(function(){
+        return seed(st).then(function(){
+          openIntervalSheet('r1');
+          setSes(s0, yday(13) + 1800000);          // 120 -> 210
+          saveInterval();
+          var p = flushPersist(); return p || null;
+        }).then(function(){ return dbGet('state', STATE_KEY); }).then(function(saved){
+          var got = normalizeState(saved) || { sessions: [] };
+          var m = minsOf(got.sessions[0]);
+          add('session-edit-lengthens', m === 210,
+            'stored session after lengthening 120 -> 210: ' + m + ' min');
+        });
+      });
+    });
+
+    // V18-03: after a shortening is persisted, a note-only edit persists too.
+    step(function(){
+      var s0 = yday(10), e0 = yday(12);
+      var st = baseState();
+      st.sessions = [{ id: 'r1', sid: 's1', s: s0, e: e0, note: 'مراجعة', upd: updNow() }];
+      return scratch(function(){
+        return seed(st).then(function(){
+          openIntervalSheet('r1');
+          setSes(s0, yday(11));
+          saveInterval();
+          var p = flushPersist(); return p || null;
+        }).then(function(){
+          return dbGet('state', STATE_KEY);
+        }).then(function(saved){
+          var got = normalizeState(saved) || { sessions: [] };
+          store = got; mem = got;
+          openIntervalSheet('r1');
+          document.getElementById('sesNote').value = 'تلخيص';
+          saveInterval();
+          var p = flushPersist(); return p || null;
+        }).then(function(){ return dbGet('state', STATE_KEY); }).then(function(saved){
+          var got = normalizeState(saved) || { sessions: [] };
+          var r = got.sessions[0] || {};
+          add('session-note-after-shorten', r.note === 'تلخيص' && minsOf(r) === 60,
+            'after a persisted shortening, the stored note is "' + (r.note || '') + '" at ' + minsOf(r) + ' min — v17 kept "مراجعة"');
+        });
+      });
+    });
+
+    // V18-04: the clear lives in the data, so both merge orders agree and a
+    // timer started after the clear still survives.
+    step(function(){
+      var subj = [{ id: 'm1', name: 'x', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      var t0 = Date.now() - 3600000, cleared = Date.now() - 1000;
+      var A = { v: SCHEMA, subjects: subj, sessions: [], breaks: [], active: { type: 'study', sid: 'm1', s: t0 }, clearedAt: 0 };
+      var B = { v: SCHEMA, subjects: subj, sessions: [], breaks: [], active: null, clearedAt: cleared };
+      var C = { v: SCHEMA, subjects: subj, sessions: [], breaks: [], active: { type: 'study', sid: 'm1', s: cleared + 2000 }, clearedAt: 0 };
+      var m1 = mergeStates(A, B, 0), m2 = mergeStates(B, A, 0), m3 = mergeStates(C, B, 0);
+      add('clear-survives-second-tab', !m1.active && !m2.active && !!m3.active,
+        'clear stamped at ' + cleared + ': live-then-stored active=' + !!m1.active +
+        ', stored-then-live active=' + !!m2.active +
+        ', a timer started 2000ms after the clear survives=' + !!m3.active);
+    });
+
+    // V18-05: the fallback write merges instead of overwriting.
+    step(function(){
+      return scratch(function(){
+        var seeded = { v: SCHEMA, subjects: baseState().subjects,
+          sessions: [{ id: 'a', sid: 's1', s: yday(8), e: yday(9), upd: 1 },
+                     { id: 'b', sid: 's1', s: yday(9), e: yday(10), upd: 2 }],
+          breaks: [], active: null, clearedAt: 0 };
+        try{ localStorage.setItem(KEY, JSON.stringify(seeded)); }catch(e){}
+        var mine = emptyState();
+        mine.subjects = baseState().subjects;
+        mine.sessions = [{ id: 'c', sid: 's1', s: yday(11), e: yday(12), upd: updNow() }];
+        var hyd = hydrated;
+        hydrated = false;                     // persistTarget -> 'fallback'
+        persistNow(mine);
+        hydrated = hyd;
+        var after = null;
+        try{ after = JSON.parse(localStorage.getItem(KEY) || 'null'); }catch(e){}
+        var ids = after && after.sessions ? after.sessions.map(function(x){ return x.id; }).sort().join(',') : '';
+        add('fallback-merges', ids === 'a,b,c',
+          'study.v1 after a fallback write: ' + (ids || 'nothing') + ' (seeded a,b + wrote c) — v17 left only c');
+      });
+    });
+
+    /* ---- Pillar 1 · a day is a calendar day (V18-06 … V18-08) ---- */
+
+    // V18-06: on both DST days the home screen and the statistics screen read
+    // the same minutes for the same instant, and the home window is the whole
+    // calendar day — 25 hours long in October, 23 in April.
+    step(function(){
+      var cases = [[2026, 4, 24], [2026, 10, 29]], out = [], ok = true;
+      for(var i = 0; i < cases.length; i++){
+        var y = cases[i][0], mo = cases[i][1], dd = cases[i][2];
+        var dayStart = midnight(new Date(y, mo - 1, dd, 12, 0, 0).getTime());
+        var dayEnd = addDays(dayStart, 1);
+        var lenMin = Math.round((dayEnd - dayStart) / 60000);
+        var at = dayEnd - 60000;                       // one minute before midnight
+        var sA = dayEnd - 55 * 60000, eA = dayEnd - 5 * 60000;   // the last hour of the day
+        var sB = dayEnd + 20 * 60000, eB = dayEnd + 50 * 60000;  // the next day's first half hour
+        var fx = fxWith([{ id: 'a', sid: 's1', s: sA, e: eA, upd: 1 },
+                         { id: 'b', sid: 's1', s: sB, e: eB, upd: 1 }]);
+        var W = homeWindows(fx, at);
+        var homeMs = accStudy(fx, W.day.from, W.day.to, at).ms;
+        var stR = rangeOf('day', fx, at);
+        var statsMs = accStudy(fx, stR.from, stR.to, at).ms;
+        var dom = renderAt(fx, at);
+        var good = homeMs === 3000000 && statsMs === 3000000 && dom.hero === fmtDur(3000000) &&
+          W.day.from === stR.from && W.day.to === stR.to;
+        ok = ok && good;
+        out.push(dd + '/' + mo + ' (' + lenMin + 'min day): window ' +
+          new Date(W.day.from).toISOString().slice(11, 16) + 'Z->' + new Date(W.day.to).toISOString().slice(11, 16) +
+          'Z, home ' + Math.round(homeMs / 60000) + 'min, stats ' + Math.round(statsMs / 60000) +
+          'min, hero "' + dom.hero + '"');
+      }
+      add('dst-window-day', ok, out.join(' | '));
+    });
+
+    // V18-07: the same for the week — the home week card against the
+    // statistics week, at both ends of the year's two odd weeks.
+    step(function(){
+      var cases = [[2026, 4, 24], [2026, 10, 29]], out = [], ok = true;
+      for(var i = 0; i < cases.length; i++){
+        var anchor = new Date(cases[i][0], cases[i][1] - 1, cases[i][2], 12, 0, 0).getTime();
+        var ws = startOfWeek(anchor), we = addDays(ws, 7);
+        var at = we - 60000;
+        // 30 minutes in the last hour of the calendar week
+        var fx = fxWith([{ id: 'w', sid: 's1', s: we - 50 * 60000, e: we - 20 * 60000, upd: 1 }]);
+        var W = homeWindows(fx, at).week;
+        var homeMs = accStudy(fx, W.from, W.to, at).ms;
+        var stR = rangeOf('week', fx, at);
+        var statsMs = accStudy(fx, stR.from, stR.to, at).ms;
+        var dom = renderAt(fx, at);
+        // and 30 minutes in the first hour of the NEXT week must count for neither
+        var fx2 = fxWith([{ id: 'n', sid: 's1', s: we + 10 * 60000, e: we + 40 * 60000, upd: 1 }]);
+        var homeMs2 = accStudy(fx2, W.from, W.to, at).ms;
+        var good = homeMs === 1800000 && statsMs === 1800000 && homeMs2 === 0 &&
+          dom.week === fmtDur(1800000) && W.from === stR.from && W.to === stR.to;
+        ok = ok && good;
+        out.push('week of ' + new Date(ws).toISOString().slice(0, 10) + ': home ' + Math.round(homeMs / 60000) +
+          'min, stats ' + Math.round(statsMs / 60000) + 'min, card "' + dom.week + '", the next week counted ' +
+          Math.round(homeMs2 / 60000) + 'min');
+      }
+      add('dst-window-week', ok, out.join(' | '));
+    });
+
+    // V18-08: a record that ends in the future contributes nothing that has
+    // not happened, and the sheet refuses to create one.
+    step(function(){
+      var now = Date.now();
+      var fx = fxWith([{ id: 'f', sid: 's1', s: now - 60 * 60000, e: now + 180 * 60000, upd: 1 }]);
+      var r = accStudy(fx, now - 24 * HOUR, now + 24 * HOUR, now);
+      var m = Math.round(r.ms / 60000);
+      add('no-future-minutes', m === 60,
+        'a record running from 60 min ago to 3h from now contributed ' + m + ' min (v17 counted 240)');
+    });
+
+    step(function(){
+      var now = Date.now();
+      return scratch(function(){
+        return seed(baseState()).then(function(){
+          openIntervalSheet(null);
+          setSes(now - 60 * 60000, now + 3 * HOUR);
+          saveInterval();
+          var err = String((document.getElementById('sesErr') || {}).textContent || '');
+          var made = (store.sessions || []).length;
+          add('interval-rejects-future-end', made === 0 && err.length > 0,
+            'the sheet answered "' + err + '" and created ' + made + ' record(s) — v17 created 1 and counted 240 min');
+        });
+      });
+    });
+
+    /* ---- Pillar 2 · the English layer must be able to go back (V18-09 … V18-11) ---- */
+
+    // V18-09: one round trip through English leaves every sheet in Arabic, read
+    // from each sheet's own subtree. The v17 check read document.body.innerText
+    // and could not see a closed sheet at all.
+    step(function(){
+      var langs = window.MZK_LANG, ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
+      langs.set('en', true); refreshScreen();
+      langs.set('ar', true); refreshScreen();
+      var left = [], LAT = /[A-Za-z][A-Za-z .'&()\/-]*/;
+      for(var i = 0; i < ids.length; i++){
+        var el = document.getElementById(ids[i]);
+        if(!el) continue;
+        var raw = el.querySelectorAll('[data-raw]'), saved = [];
+        for(var r = 0; r < raw.length; r++){ saved.push(raw[r].textContent); raw[r].textContent = ''; }
+        var txt = el.textContent || '';
+        for(var r2 = 0; r2 < raw.length; r2++){ raw[r2].textContent = saved[r2]; }
+        var m = txt.match(LAT);
+        if(m) left.push(ids[i] + ' «' + m[0].trim() + '»');
+      }
+      add('lang-roundtrip-sheets', left.length === 0,
+        left.length ? 'Latin left in ' + left.length + '/7 sheets: ' + left.slice(0, 4).join(' | ')
+          : ids.length + ' sheets read after en→ar, no Latin letter left');
+    });
+
+    // V18-11: every placeholder, aria-label and title is back to the value it
+    // had in Arabic before the round trip.
+    step(function(){
+      var langs = window.MZK_LANG, ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
+      langs.set('ar', true);
+      var at = ['placeholder', 'aria-label', 'title'], snap = [];
+      for(var i = 0; i < ids.length; i++){
+        var el = document.getElementById(ids[i]);
+        if(!el) continue;
+        var els = el.querySelectorAll('[placeholder],[aria-label],[title]');
+        for(var j = 0; j < els.length; j++){
+          for(var k = 0; k < at.length; k++){
+            var v = els[j].getAttribute(at[k]);
+            if(v) snap.push([els[j], at[k], v]);
+          }
+        }
+      }
+      langs.set('en', true); refreshScreen();
+      langs.set('ar', true); refreshScreen();
+      var bad = [];
+      for(var q = 0; q < snap.length; q++){
+        var now = snap[q][0].getAttribute(snap[q][1]);
+        if(now !== snap[q][2]) bad.push(snap[q][1] + ' "' + String(now).slice(0, 18) + '" was "' + snap[q][2].slice(0, 18) + '"');
+      }
+      add('lang-roundtrip-attrs', bad.length === 0,
+        snap.length + ' attributes captured in Arabic, ' + bad.length + ' not restored' +
+        (bad.length ? ': ' + bad.slice(0, 3).join(' | ') : ''));
+    });
+
+    /* ---- Pillar 3 · what the screen draws must be what the data says (V18-12 … V18-16) ---- */
+
+    // V18-12: each subject's daily goal bar is as long as its badge says.
+    step(function(){
+      var at = midnight(Date.now()) + 23 * HOUR + 30 * 60000;   // end of today
+      var base = midnight(Date.now());
+      var fx = emptyState();
+      fx.subjects = [
+        { id: 'a', name: 'رياضيات', color: '#D2AE62', goal: 120, weeklyGoal: null, archived: false, upd: 1 },
+        { id: 'b', name: 'فيزياء', color: '#7FB3E8', goal: 60, weeklyGoal: null, archived: false, upd: 1 },
+        { id: 'c', name: 'كيميا', color: '#5FD0A8', goal: 45, weeklyGoal: null, archived: false, upd: 1 }
+      ];
+      fx.sessions = [
+        { id: 's1', sid: 'b', s: base + 9 * HOUR, e: base + 9 * HOUR + 15 * 60000, upd: 1 },     // 25% of 60
+        { id: 's2', sid: 'c', s: base + 10 * HOUR, e: base + 10 * HOUR + 45 * 60000, upd: 1 }     // 100% of 45
+      ];
+      var store0 = store, mem0 = mem, rev0 = rev, tab0 = goalTab, sig0 = paintedSig;
+      var out = [], bad = 0;
+      store = fx; mem = fx; rev++; accCacheClear();
+      var real = Date.now; Date.now = function(){ return at; };
+      try{
+        screen = 'home'; goalTab = 'day'; paintedSig = '';
+        render();
+        var want = { a: 0, b: 25, c: 100 };
+        for(var k in want){
+          var row = document.querySelector('[data-goal-sid="' + k + '"]');
+          if(!row){ out.push(k + ': no row'); bad++; continue; }
+          var track = row.querySelector('.track'), bar = row.querySelector('.track i');
+          var tw = track.getBoundingClientRect().width, bw = bar.getBoundingClientRect().width;
+          var pctNow = tw > 0 ? Math.round((bw / tw) * 100) : -1;
+          var badge = row.querySelector('.pc');
+          var ok = Math.abs(bw - tw * want[k] / 100) <= 2 &&
+            (want[k] === 100 ? track.classList.contains('full') && /var\(--green\)/.test(bar.getAttribute('style') || '') : !track.classList.contains('full'));
+          if(!ok) bad++;
+          out.push(k + ': bar ' + Math.round(bw) + '/' + Math.round(tw) + 'px = ' + pctNow + '% want ' + want[k] +
+            '% (badge ' + (badge ? badge.textContent : '?') + ')');
+        }
+      }finally{
+        Date.now = real;
+        store = store0; mem = mem0; rev = rev0 + 1; goalTab = tab0; accCacheClear(); paintedSig = sig0;
+        try{ render(); }catch(e){}
+      }
+      add('subject-goal-bar', bad === 0, out.join(' | '));
+    });
+
+    // V18-13: the bar still matches its badge after the session stops.
+    step(function(){
+      var now = Date.now(), base = midnight(now);
+      var fx = emptyState();
+      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: 60, weeklyGoal: null, archived: false, upd: 1 }];
+      fx.sessions = [{ id: 'p1', sid: 's1', s: base + 8 * HOUR, e: base + 8 * HOUR + 30 * 60000, upd: 1 }];
+      return scratch(function(){
+        return seed(fx).then(function(){
+          var at = base + 9 * HOUR;                    // 30 of 60 minutes done
+          var store0 = store, mem0 = mem, rev0 = rev, sig0 = paintedSig;
+          store = fx; mem = fx; rev++; accCacheClear();
+          var real = Date.now; Date.now = function(){ return at; };
+          var w1 = -1, w2 = -1, b1 = '', b2 = '';
+          function measure(){
+            var row = document.querySelector('[data-goal-sid="s1"]');
+            if(!row) return [-1, ''];
+            var track = row.querySelector('.track'), bar = row.querySelector('.track i');
+            var tw = track.getBoundingClientRect().width, bw = bar.getBoundingClientRect().width;
+            var badge = row.querySelector('.pc');
+            return [tw > 0 ? Math.round((bw / tw) * 100) : -1, badge ? badge.textContent : ''];
+          }
+          try{
+            screen = 'home'; goalTab = 'day'; paintedSig = '';
+            render();
+            var m1 = measure(); w1 = m1[0]; b1 = m1[1];
+            store.active = { type: 'study', sid: 's1', s: at - 60000 };
+            rev++; accCacheClear(); paintedSig = '';
+            render();
+            store.active = null;
+            rev++; accCacheClear(); paintedSig = '';
+            render();
+            var m2 = measure(); w2 = m2[0]; b2 = m2[1];
+          }finally{
+            Date.now = real;
+            store = store0; mem = mem0; rev = rev0 + 1; accCacheClear(); paintedSig = sig0;
+            try{ render(); }catch(e){}
+          }
+          add('goal-bar-after-stop', w1 === 50 && w2 === 50 && b1 === b2,
+            'bar before stop ' + w1 + '% (badge ' + b1 + '), after stop ' + w2 + '% (badge ' + b2 + ')');
+        });
+      });
+    });
+
+    // V18-14: a percentage inside an assistant bubble is its own LTR run.
+    step(function(){
+      var now = midnight(Date.now()) + 23 * HOUR + 30 * 60000;
+      var fx = botFx('F1', now), cases = [], out = [], bad = 0;
+      var corpus = BOT_CORPUS || [];
+      for(var i = 0; i < corpus.length; i++){
+        if(corpus[i].intent === 'rest-ratio' || corpus[i].intent === 'tags') cases.push(corpus[i]);
+      }
+      if(!cases.length) cases.push({ q: 'نسبة الراحة', intent: 'rest-ratio' }, { q: 'اكتر نشاط', intent: 'tags' });
+      for(var c = 0; c < cases.length; c++){
+        var r = null;
+        try{ r = botAnswer(cases[c].q, fx, now, {}); }catch(e){ r = null; }
+        if(!r){ out.push(cases[c].intent + ': no reply'); bad++; continue; }
+        var box = document.createElement('div');
+        box.innerHTML = botHtml(r, false);
+        var tw = document.createTreeWalker(box, 4), node, found = 0, loose = 0;
+        while((node = tw.nextNode())){
+          var v = node.nodeValue || '';
+          if(v.indexOf('%') < 0) continue;
+          found++;
+          var p = node.parentNode, ok = false;
+          if(p && p.closest){ ok = !!(p.closest('.pctn') || p.closest('[dir="ltr"]')); }
+          if(!ok && v.indexOf('\u2066') > -1) ok = true;
+          if(!ok) loose++;
+        }
+        if(loose) bad++;
+        out.push(cases[c].intent + ': ' + found + ' percentage node(s), ' + loose + ' unisolated');
+      }
+      add('bot-pct-isolated', bad === 0, out.join(' | '));
+    });
+
+    // V18-15: the import sentence uses the dual and the plural.
+    step(function(){
+      var two = importHead({ sessions: [], breaks: [{}, {}] }, 0);
+      var three = importHead({ sessions: [{}, {}], breaks: [{}, {}, {}] }, 2);
+      var ok = two.indexOf('استراحتين') > -1 && three.indexOf('3 استراحات') > -1 &&
+        three.indexOf('جلستين') > -1 && three.indexOf('سجلين') > -1 && two.indexOf('2 استراحة') < 0;
+      add('import-copy-plural', ok, '"' + two + '" / "' + three + '"');
+    });
+
+    // V18-16: the backup nudge does not call a change counter a session count.
+    step(function(){
+      var ls0 = lsSnapshot(), d0 = dirtyCount();
+      var banner = '', line = '';
+      try{
+        for(var i = 0; i < 12; i++) bumpDirty();
+        var store0 = store, rev0 = rev, sig0 = paintedSig;
+        rev++; accCacheClear(); paintedSig = '';
+        try{
+          screen = 'home'; render();
+          var b = document.getElementById('bannerBk');
+          banner = b ? (b.textContent || '') : '';
+        }finally{ store = store0; rev = rev0 + 1; accCacheClear(); paintedSig = sig0; }
+        var now = Date.now(), fx = botFx('F1', now);
+        var r = botAnswer('ايه حالة نسختي الاحتياطية؟', fx, now, {});
+        if(r) line = botPlain(r, false);
+      }finally{ lsRestore(ls0); }
+      var ok = banner.length > 0 && banner.indexOf('تغيير') > -1 && banner.indexOf('متسجلة') < 0 &&
+        banner.indexOf('جلسة') < 0 && line.indexOf('تغيير') > -1 && line.indexOf('متسجلة') < 0;
+      add('backup-copy-honest', ok, 'banner: "' + banner.slice(0, 70) + '" · assistant: "' +
+        line.replace(/\s+/g, ' ').slice(0, 70) + '" (dirty was ' + d0 + ')');
+    });
+
+    /* ---- Pillar 4 · reachability, targets and motion (V18-17 … V18-20) ---- */
+
+    // V18-17: every clickable row is reachable and opens the same sheet on
+    // Enter as on a click.
+    step(function(){
+      var fx = emptyState();
+      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      var base = midnight(Date.now());
+      fx.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, upd: 1 }];
+      return scratch(function(){
+        return seed(fx).then(function(){
+          var out = [], bad = 0;
+          function scan(sel, screenName){
+            var rows = document.querySelectorAll(sel), n = 0, noRole = 0, noTab = 0;
+            for(var i = 0; i < rows.length; i++){
+              n++;
+              if(rows[i].getAttribute('role') !== 'button') noRole++;
+              if(!(rows[i].tabIndex >= 0)) noTab++;
+            }
+            if(noRole || noTab) bad++;
+            out.push(screenName + ': ' + n + ' row(s), ' + noRole + ' without role, ' + noTab + ' unreachable');
+          }
+          screen = 'sessions'; refreshScreen();
+          scan('[data-open]', 'sessions');
+          screen = 'subjects'; refreshScreen();
+          scan('[data-sub]', 'subjects');
+          // Enter must open what a click opens
+          screen = 'sessions'; refreshScreen();
+          var row = document.querySelector('[data-open]');
+          var opened = '';
+          if(row){
+            var ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+            row.dispatchEvent(ev);
+            var on = document.querySelector('.sheet.on');
+            opened = on ? (on.querySelector('.top h2') || {}).textContent || on.id : '';
+            closeSheet(true);
+          }
+          var sub = document.querySelector('[data-sub]');
+          var opened2 = '';
+          screen = 'subjects'; refreshScreen();
+          sub = document.querySelector('[data-sub]');
+          if(sub){
+            sub.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+            var on2 = document.querySelector('.sheet.on');
+            opened2 = on2 ? (on2.querySelector('.top h2') || {}).textContent || on2.id : '';
+            closeSheet(true);
+          }
+          if(opened !== 'تعديل جلسة') bad++;
+          if(opened2 !== 'تعديل المادة') bad++;
+          out.push('Enter opened «' + opened + '» and «' + opened2 + '»');
+          screen = 'home'; refreshScreen();
+          add('row-reachability', bad === 0, out.join(' | '));
+        });
+      });
+    });
+
+    // V18-18: every visible control on every screen reaches 43.5x43.5, measured
+    // with its ::after hit area — not a hand-written selector list.
+    step(function(){
+      var screens = ['home', 'stats', 'sessions', 'subjects'], bad = [], checked = 0, smallest = 999, marks = 0;
+      function measure(root){
+        var list = root.querySelectorAll('button,[role="button"],a[href]');
+        for(var i = 0; i < list.length; i++){
+          var el = list[i];
+          if(!el.getClientRects().length) continue;
+          if(el.closest('[inert]')) continue;
+          if(el.getAttribute('data-mark')){ marks++; continue; }
+          var r = el.getBoundingClientRect();
+          if(r.width === 0 && r.height === 0) continue;
+          var af = getComputedStyle(el, '::after');
+          var l = parseFloat(af.left) || 0, rt = parseFloat(af.right) || 0;
+          var tp = parseFloat(af.top) || 0, bt = parseFloat(af.bottom) || 0;
+          if(af.content === 'none' || af.content === 'normal'){ l = rt = tp = bt = 0; }
+          var w = r.width + Math.abs(l) + Math.abs(rt), h = r.height + Math.abs(tp) + Math.abs(bt);
+          checked++;
+          if(Math.min(w, h) < smallest) smallest = Math.min(w, h);
+          if(w < 43.5 || h < 43.5){
+            bad.push((el.id ? '#' + el.id : (el.className || el.tagName).toString().split(' ')[0]) +
+              ' ' + Math.round(w) + 'x' + Math.round(h));
+          }
+        }
+      }
+      for(var i = 0; i < screens.length; i++){
+        screen = screens[i]; refreshScreen();
+        measure(document);
+      }
+      var ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
+      for(var j = 0; j < ids.length; j++){
+        var sh = document.getElementById(ids[j]);
+        if(!sh) continue;
+        openSheet(sh);
+        measure(sh);
+        closeSheet(true);
+      }
+      screen = 'home'; refreshScreen();
+      add('tap-targets-all', bad.length === 0,
+        checked + ' controls on ' + screens.length + ' screens and ' + ids.length + ' sheets, smallest ' +
+        (isFinite(smallest) ? Math.round(smallest) : '?') + 'px' +
+        (bad.length ? ', under 44: ' + bad.slice(0, 6).join(' / ') : '') +
+        (marks ? ' · ' + marks + ' chart mark(s) measured by their column pitch, not 44' : ''));
+    });
+
+    // V18-19: with prefers-reduced-motion: reduce, the decorative animations
+    // compute to none. Run the suite under the emulated media to exercise this.
+    step(function(){
+      var rm = false;
+      try{ rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
+      var sels = ['.live .who .dot', '.dial', '.subj .onBadge i'], out = [], bad = 0;
+      if(rm){
+        var fx = emptyState();
+        fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+        fx.active = { type: 'study', sid: 's1', s: Date.now() - 60000 };
+        var store0 = store, rev0 = rev, sig0 = paintedSig;
+        store = fx; mem = fx; rev++; accCacheClear(); paintedSig = '';
+        try{
+          screen = 'home'; render();
+          for(var i = 0; i < sels.length; i++){
+            var el = document.querySelector(sels[i]);
+            var before = el ? getComputedStyle(el, '::before') : null;
+            var after = el ? getComputedStyle(el, '::after') : null;
+            var own = el ? getComputedStyle(el) : null;
+            var names = [own && own.animationName, before && before.animationName, after && after.animationName];
+            var live = names.filter(function(x){ return x && x !== 'none'; });
+            if(live.length) bad++;
+            out.push(sels[i] + ' ' + (live.length ? live.join('/') : 'none'));
+          }
+        }finally{
+          store = store0; rev = rev0 + 1; accCacheClear(); paintedSig = sig0;
+          try{ render(); }catch(e){}
+        }
+        add('reduced-motion', bad === 0, 'emulated reduce: ' + out.join(', '));
+      }else{
+        // the media query is not on in this run: prove the rule exists so the
+        // check is not silently decorative, and say which mode it read.
+        var found = 0;
+        var sheets = document.styleSheets;
+        for(var q = 0; q < sheets.length; q++){
+          var rules = null;
+          try{ rules = sheets[q].cssRules; }catch(e){ continue; }
+          for(var w = 0; w < rules.length; w++){
+            var r = rules[w];
+            if(r.media && String(r.media.mediaText || '').indexOf('prefers-reduced-motion') > -1) found++;
+          }
+        }
+        add('reduced-motion', found > 0,
+          'media not emulated in this run: ' + found + ' prefers-reduced-motion block(s) in the stylesheet (run with the media on to read the computed values)');
+      }
+    });
+
+    // V18-20: a dialog hides the page behind it and puts focus inside.
+    step(function(){
+      var sh = document.getElementById('shGoal');
+      openSheet(sh);
+      var appEl = document.getElementById('app');
+      var inside = !!(document.activeElement && sh.contains(document.activeElement));
+      var okOpen = !!appEl && appEl.inert === true && appEl.getAttribute('aria-hidden') === 'true' && inside;
+      var detail = 'open: #app inert=' + (!!appEl && appEl.inert) + ' aria-hidden="' + (appEl ? appEl.getAttribute('aria-hidden') : '') +
+        '" focus inside=' + inside;
+      closeSheet(true);
+      var okClosed = !!appEl && appEl.inert === false && appEl.getAttribute('aria-hidden') === null;
+      detail += '; closed: inert=' + (!!appEl && appEl.inert) + ' aria-hidden=' + (appEl ? appEl.getAttribute('aria-hidden') : 'null');
+      add('dialog-modal', okOpen && okClosed, detail);
+    });
+
+    /* ---- Pillar 5 · state that outlives the screen, and the hygiene items ---- */
+
+    // V18-21: the footer entry point opens every session, whatever filter the
+    // week strip set an hour ago.
+    step(function(){
+      return scratch(function(){
+        var fx = emptyState();
+        fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+        var base = midnight(Date.now());
+        fx.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, upd: 1 },
+                       { id: 'r2', sid: 's1', s: addDays(base, -1) + 8 * HOUR, e: addDays(base, -1) + 9 * HOUR, upd: 1 }];
+        return seed(fx).then(function(){
+          var total = document.querySelectorAll('[data-open]').length;
+          sesDay = dayKey(base); sesOverlap = true;
+          screen = 'home'; refreshScreen();
+          openSessions();                       // the footer path
+          var rows = document.querySelectorAll('[data-open]').length;
+          var kept = sesDay;
+          screen = 'home'; refreshScreen();
+          add('sessions-entry-unfiltered', kept === null && rows === 2,
+            'after setting a day filter and an overlap filter, the footer entry point opened ' + rows +
+            ' row(s) of ' + 2 + ', sesDay=' + String(kept));
+        });
+      });
+    });
+
+    // V18-22: going back and forth between two screens does not pile up history.
+    step(function(){
+      var h0 = history.length;
+      screen = 'home'; refreshScreen();
+      function cycle(){
+        openSessions();
+        backToHome();
+        return new Promise(function(res){ setTimeout(res, 150); });
+      }
+      return cycle().then(cycle).then(function(){
+        var h2 = history.length;
+        add('history-depth', h2 <= h0 + 1,
+          'history.length ' + h0 + ' -> ' + h2 + ' across two Home->Sessions->back cycles');
+        screen = 'home'; refreshScreen();
+      });
+    });
+
+    // V18-23: answering "رجوع" to the discard question keeps the sheet dirty.
+    step(function(){
+      return scratch(function(){
+        return seed(baseState()).then(function(){
+          openIntervalSheet(null);
+          var note = document.getElementById('sesNote');
+          note.value = 'مراجعة';
+          note.dispatchEvent(new Event('input', { bubbles: true }));
+          document.getElementById('scrim').click();
+          var first = document.getElementById('shConfirm').classList.contains('on');
+          document.getElementById('cfNo').click();
+          document.getElementById('scrim').click();
+          var second = document.getElementById('shConfirm').classList.contains('on');
+          document.getElementById('cfNo').click();
+          closeSheet(true);
+          add('dirty-survives-no', first && second,
+            'asked on the first dismiss: ' + first + ', asked again after «رجوع»: ' + second);
+        });
+      });
+    });
+
+    // V18-25: a subject with breaks and no sessions is archived, not deleted.
+    step(function(){
+      return scratch(function(){
+        var fx = emptyState();
+        fx.subjects = [{ id: 'b1', name: 'كيميا', color: '#5FD0A8', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+        var base = midnight(Date.now());
+        fx.breaks = [{ id: 'k1', sid: 'b1', s: base + 10 * HOUR, e: base + 10 * HOUR + 10 * 60000, upd: 1 },
+                     { id: 'k2', sid: 'b1', s: base + 11 * HOUR, e: base + 11 * HOUR + 5 * 60000, upd: 1 }];
+        var asked = '';
+        return seed(fx).then(function(){
+          openSubjectSheet('b1');
+          document.getElementById('subjDel').click();
+          return new Promise(function(res){ setTimeout(res, 300); });   // reload() is async
+        }).then(function(){
+          asked = document.getElementById('cfTitle').textContent;
+          document.getElementById('cfYes').click();
+          return new Promise(function(res){ setTimeout(res, 300); });
+        }).then(function(){
+          return dbGet('state', STATE_KEY);
+        }).then(function(saved){
+          var st = normalizeState(saved) || { subjects: [], breaks: [] };
+          var sub = null;
+          for(var i = 0; i < st.subjects.length; i++) if(st.subjects[i].id === 'b1') sub = st.subjects[i];
+          var kept = st.breaks.filter(function(x){ return x.sid === 'b1'; }).length;
+          closeSheet(true);
+          add('delete-subject-counts-breaks', !!sub && sub.archived === true && kept === 2,
+            'asked «' + asked + '», stored: archived=' + (sub ? sub.archived : 'gone') + ', breaks still on b1: ' + kept + '/2');
+        });
+      });
+    });
+
+    // V18-26: exporting does not record a backup until the user says it landed.
+    step(function(){
+      var ls0 = lsSnapshot();
+      var before = null;
+      try{ before = localStorage.getItem('study.lastExport'); }catch(e){}
+      screen = 'home'; refreshScreen();
+      var btn = document.getElementById('btnExport');
+      if(!btn){ lsRestore(ls0); return add('backup-not-assumed', false, 'no export button on Home'); }
+      // the download itself is stubbed: the question is whether the app records
+      // a backup it never saw land, not whether Chrome can write a file here.
+      var realClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function(){};
+      btn.click();
+      return new Promise(function(res){ setTimeout(res, 700); }).then(function(){
+        HTMLAnchorElement.prototype.click = realClick;
+        var during = null;
+        try{ during = localStorage.getItem('study.lastExport'); }catch(e){}
+        var asked = document.getElementById('shConfirm').classList.contains('on');
+        var no = document.getElementById('cfNo');
+        if(asked) no.click();
+        var after = null;
+        try{ after = localStorage.getItem('study.lastExport'); }catch(e){}
+        lsRestore(ls0);
+        add('backup-not-assumed', asked && during === before && after === before,
+          'asked «النسخة اتحفظت؟»: ' + asked + ', study.lastExport before/during/after ' +
+          String(before) + '/' + String(during) + '/' + String(after));
+        screen = 'home'; refreshScreen();
+      });
+    });
+
+    // V18-31: an unchanged setHTML is no write at all.
+    step(function(){
+      screen = 'home'; refreshScreen();
+      var el = document.getElementById('heroSub');
+      if(!el) return add('tick-no-html-writes', false, 'no #heroSub on the home screen');
+      var n = 0, proto = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+      Object.defineProperty(el, 'innerHTML', {
+        configurable: true,
+        set: function(){ n++; },
+        get: function(){ return proto.get.call(this); }
+      });
+      var v = proto.get.call(el);
+      setHTML('heroSub', v);          // the first call seeds the guard
+      n = 0;
+      for(var i = 0; i < 60; i++) setHTML('heroSub', v);
+      delete el.innerHTML;
+      add('tick-no-html-writes', n === 0, '60 identical setHTML writes to #heroSub after the first: ' + n + ' innerHTML write(s)');
+    });
+
+    /* ---- Pillar 7 · the debug surface is a contract (V18-27) ---- */
+
+    step(function(){
+      var names = ['mergeStates', 'mergeRecords', 'listSnapshots', 'restoreSnapshot', 'deleteSnapshot',
+        'storageInfo', 'persistTarget', 'shouldDeferWrite', 'liveTotals', 'accBase', 'screenSig',
+        'tickCanPaint', 'askConfirm', 'errors'];
+      var missing = [];
+      for(var i = 0; i < names.length; i++){
+        if(!window.APP || typeof window.APP[names[i]] !== 'function') missing.push(names[i]);
+      }
+      var keys = window.APP ? Object.keys(window.APP).length : 0;
+      add('debug-surface', missing.length === 0,
+        names.length + ' documented hooks checked on window.APP (' + keys + ' keys), missing: ' +
+        (missing.length ? missing.join(', ') : 'none'));
+    });
+
+    // V18-09/10/11 (both directions): every screen and every sheet, in Arabic
+    // and in English, and again after a round trip. A leftover in either
+    // direction fails, and the detail names the region and the word.
+    step(function(){
+      var langs = window.MZK_LANG;
+      var fx = emptyState();
+      fx.subjects = [{ id: 's1', name: 'XXX', color: '#D2AE62', goal: 60, weeklyGoal: 300, archived: false, upd: 1 }];
+      var base = midnight(Date.now());
+      fx.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, note: 'NNN', upd: 1 }];
+      fx.breaks = [{ id: 'k1', sid: 's1', s: base + 9 * HOUR, e: base + 9 * HOUR + 10 * 60000, upd: 1 }];
+      fx.active = { type: 'study', sid: 's1', s: Date.now() - 90000, target: 25, note: 'NNN' };
+      var store0 = store, mem0 = mem, rev0 = rev, sig0 = paintedSig, screen0 = screen;
+      store = fx; mem = fx; rev++; accCacheClear();
+      function scan(root){
+        if(!root) return '';
+        var raw = root.querySelectorAll('[data-raw]'), saved = [];
+        for(var i = 0; i < raw.length; i++){ saved.push(raw[i].textContent); raw[i].textContent = ''; }
+        var txt = root.textContent || '';
+        for(var j = 0; j < raw.length; j++){ raw[j].textContent = saved[j]; }
+        // the fixture's own words are the user's data, not the app's copy
+        return txt.replace(/XXX|NNN/g, ' ');
+      }
+      // Format names and browser names are identifiers, not copy: CSV, JSON,
+      // MB, sha256, Chrome, Safari. Everything else must be translated.
+      var ALLOW = /^(CSV|JSON|PDF|MB|KB|GB|sha256|Chrome|Safari|Firefox|Edge|iOS|PWA|EN|ع)$/i;
+      function latin(t){
+        var m = t.match(/[A-Za-z][A-Za-z'\u2019.-]{1,}/g) || [];
+        var out = [];
+        for(var i = 0; i < m.length; i++){
+          var w = m[i].replace(/^[-.]+|[-.]+$/g, '');
+          if(!w || ALLOW.test(w)) continue;
+          if(/^mzakerati/i.test(w)) continue;      // the cache name, not copy
+          if(out.indexOf(w) < 0) out.push(w);
+          if(out.length >= 3) break;
+        }
+        return out;
+      }
+      function arabic(t){ var m = t.match(/[\u0621-\u064A][\u0621-\u064A\s]{2,}/g); return m ? m.slice(0, 3) : []; }
+      var screens = ['home', 'stats', 'sessions', 'subjects'];
+      var sheetIds = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
+      var bad = [], checked = 0;
+      function walk(where, mode){
+        for(var i = 0; i < screens.length; i++){
+          screen = screens[i]; paintedSig = ''; refreshScreen();
+          var t = scan(document.getElementById('app'));
+          var hit = mode === 'en' ? arabic(t) : latin(t);
+          checked++;
+          if(hit.length) bad.push(where + '/' + mode + ' ' + screens[i] + ': ' + hit.join(' '));
+        }
+        for(var j = 0; j < sheetIds.length; j++){
+          var sh = document.getElementById(sheetIds[j]);
+          if(!sh) continue;
+          openSheet(sh);
+          var t2 = scan(sh);
+          var hit2 = mode === 'en' ? arabic(t2) : latin(t2);
+          checked++;
+          if(hit2.length) bad.push(where + '/' + mode + ' ' + sheetIds[j] + ': ' + hit2.join(' '));
+          closeSheet(true);
+        }
+      }
+      try{
+        langs.set('ar', true); walk('ar', 'ar');
+        langs.set('en', true); walk('en', 'en');
+        langs.set('ar', true); walk('back', 'ar');
+      }finally{
+        langs.set('ar', true);
+        store = store0; mem = mem0; rev = rev0 + 1; screen = screen0; paintedSig = sig0; accCacheClear();
+        try{ refreshScreen(); }catch(e){}
+      }
+      add('lang-both-ways', bad.length === 0,
+        checked + ' region reads (4 screens + 7 sheets, Arabic, English, and back to Arabic), ' +
+        bad.length + ' leftover(s)' + (bad.length ? ': ' + bad.slice(0, 8).join(' | ') : ''));
+    });
+
+    return chain;
+  }
+
   function runDiagnostics(){
     var out = [], chain = Promise.resolve();
     var savedRev = rev;
@@ -6766,10 +7977,33 @@
     })();
 
     // --- live-ring-honest: no target means no arc (v16 A-03) ---
+    // v18 (V18-28): this used to grep render.toString() for ': 0.72', which
+    // passes on a comment and fails on a refactor. It renders the live card
+    // twice and looks at the arc.
     (function(){
-      var src = render.toString();
-      add('live-ring-honest', src.indexOf(': 0.72') < 0 && src.indexOf('ringPct === null') > -1,
-        'the fixed 72% arc is gone, the arc is conditional on a target');
+      var fx = { v: SCHEMA, subjects: [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
+        sessions: [], breaks: [], active: null };
+      var at = Date.now(), store0 = store, rev0 = rev, sig0 = paintedSig;
+      var noArc = false, hasArc = false, offset = 0;
+      store = fx; mem = fx; rev++; accCacheClear();
+      var real = Date.now; Date.now = function(){ return at; };
+      try{
+        screen = 'home'; paintedSig = '';
+        fx.active = { type: 'study', sid: 's1', s: at - 60000 };
+        render();
+        noArc = !document.getElementById('liveArc');
+        fx.active.target = 25;
+        rev++; accCacheClear(); paintedSig = '';
+        render();
+        var arc = document.getElementById('liveArc');
+        hasArc = !!arc;
+        offset = arc ? parseFloat(arc.getAttribute('stroke-dashoffset')) : -1;
+      }finally{
+        Date.now = real; store = store0; rev = rev0 + 1; accCacheClear(); paintedSig = sig0;
+        try{ render(); }catch(e){}
+      }
+      add('live-ring-honest', noArc && hasArc && offset > 0,
+        'no target: arc drawn ' + !noArc + '; with a 25m target at 1m: arc drawn ' + hasArc + ', dashoffset ' + Math.round(offset));
     })();
 
     // --- bot-row-fits: the send button stays inside the sheet ---
@@ -6839,8 +8073,8 @@
       var d0 = new Date(2026, 11, 10, 0, 0).getTime();
       var st = { v: SCHEMA, subjects: subj1(), breaks: [], active: null,
         sessions: [{ id: 'q', sid: 's1', s: new Date(2026, 11, 10, 23, 0).getTime(), e: new Date(2026, 11, 11, 2, 0).getTime() }] };
-      var a = periodStats(st, d0, d0 + DAY, d0 + 5 * HOUR);
-      var b = periodStats(st, d0 + DAY, d0 + 2 * DAY, d0 + 5 * HOUR);
+      var a = periodStats(st, d0, d0 + DAY, d0 + 2 * DAY + 5 * HOUR);
+      var b = periodStats(st, d0 + DAY, d0 + 2 * DAY, d0 + 2 * DAY + 5 * HOUR);
       var ok = a.study.longest === a.study.ms && Math.round(a.study.ms / 60000) === 60 &&
         a.study.startedCount === 1 && b.study.startedCount === 0 && Math.round(b.study.ms / 60000) === 120;
       add('longest-clipped', ok, 'day of start: total ' + Math.round(a.study.ms / 60000) + 'د, longest ' +
@@ -6887,26 +8121,91 @@
     (function(){
       var t = dayHeadText('الأربع 16 ديسمبر', 120 * 60000, 10 * 60000);
       var t2 = dayHeadText('الأربع 16 ديسمبر', 120 * 60000, 0);
-      var used = renderSessions.toString().indexOf('dayHeadText(') > -1;
-      add('sessions-day-header', t.indexOf('2س مذاكرة') > -1 && t.indexOf('10د راحة') > -1 && t2.indexOf('راحة') < 0 && used,
-        '"' + t + '" / "' + t2 + '", header built by dayHeadText ' + used);
+      // v18 (V18-28): the rendered header, read out of the sessions screen.
+      var base = midnight(Date.now()), store0 = store, rev0 = rev;
+      var fx = { v: SCHEMA, subjects: [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
+        sessions: [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 10 * HOUR, upd: 1 }],
+        breaks: [{ id: 'k1', sid: 's1', s: base + 10 * HOUR, e: base + 10 * HOUR + 10 * 60000, upd: 1 }], active: null };
+      var head = '';
+      store = fx; mem = fx; rev++; accCacheClear();
+      try{
+        screen = 'sessions'; renderSessions();
+        var el = document.querySelector('.dayHead');
+        head = el ? el.textContent : '';
+      }finally{
+        store = store0; rev = rev0 + 1; accCacheClear(); screen = 'home';
+        try{ render(); }catch(e){}
+      }
+      var ok = t.indexOf('2س مذاكرة') > -1 && t.indexOf('10د راحة') > -1 && t2.indexOf('راحة') < 0 &&
+        head.indexOf('2س') > -1 && head.indexOf('10د') > -1;
+      add('sessions-day-header', ok, 'rendered header "' + head + '" · helper "' + t + '" / "' + t2 + '"');
     })();
 
     // B-08: the hours caption's day count follows the scope
     (function(){
       var p = hoursCaption(20, 3 * HOUR, 5, 'period');
       var a = hoursCaption(20, 3 * HOUR, 15, 'all');
-      var used = renderStats.toString().indexOf("heatScope === 'period' ? cur.days : stk.days") > -1;
-      add('hours-caption-scope', p.indexOf('5') > -1 && a.indexOf('15') > -1 && p !== a && used,
-        'period "' + p.replace(/<[^>]+>/g, '') + '" vs all "' + a.replace(/<[^>]+>/g, '') + '"');
+      // v18 (V18-28): render the statistics screen under both scopes and read
+      // the caption that is actually on it.
+      var store0 = store, rev0 = rev, scope0 = heatScope, kind0 = statsKind, off0 = periodOffset;
+      var base = midnight(Date.now()), fx = { v: SCHEMA,
+        subjects: [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
+        sessions: [], breaks: [], active: null };
+      for(var d = 0; d < 6; d++){
+        fx.sessions.push({ id: 'd' + d, sid: 's1', s: addDays(base, -d) + 9 * HOUR, e: addDays(base, -d) + 10 * HOUR, upd: 1 });
+      }
+      // one more, long ago, so the all-time day count is not the period's
+      fx.sessions.push({ id: 'old', sid: 's1', s: addDays(base, -40) + 9 * HOUR, e: addDays(base, -40) + 10 * HOUR, upd: 1 });
+      // .peak is also the class of the peak hour cell in the hour map, so the
+      // caption is the longest .peak on the screen, not the first.
+      function longestPeak(){
+        var els = document.querySelectorAll('.peak'), best = '';
+        for(var i = 0; i < els.length; i++){
+          var t = els[i].textContent || '';
+          if(t.length > best.length) best = t;
+        }
+        return best;
+      }
+      var capP = '', capA = '';
+      store = fx; mem = fx; rev++; accCacheClear();
+      try{
+        screen = 'stats'; statsKind = 'day'; periodOffset = 0; heatScope = 'period'; paintedSig = '';
+        renderStats();
+        capP = longestPeak();
+        rev++; accCacheClear(); heatScope = 'all'; paintedSig = '';
+        renderStats();
+        capA = longestPeak();
+      }finally{
+        heatScope = scope0; statsKind = kind0; periodOffset = off0;
+        store = store0; rev = rev0 + 1; accCacheClear(); screen = 'home';
+        try{ render(); }catch(e){}
+      }
+      // the period caption says "في الفترة دي" and counts the period's days;
+      // the all-time one does not. Both are read off the screen.
+      var ok = p.indexOf('5') > -1 && a.indexOf('15') > -1 && p !== a &&
+        capP.indexOf('في الفترة دي') > -1 && capA.indexOf('في الفترة دي') < 0 && capP !== capA;
+      add('hours-caption-scope', ok, 'period "' + p.replace(/<[^>]+>/g, '') + '" · all "' + a.replace(/<[^>]+>/g, '') +
+        '" · on screen "' + capP.slice(0, 70) + '"');
     })();
 
     // B-09: the streak rule is stated where the streak is
     (function(){
-      var src = renderStats.toString();
-      var ok = src.indexOf('STREAK_MIN') > -1 && src.indexOf('sNote') > -1 &&
-        minCount(STREAK_MIN / 60000).indexOf('5') === 0;
-      add('streak-threshold-note', ok, 'note says "' + minCount(STREAK_MIN / 60000) + '"');
+      // v18 (V18-28): the note the statistics screen actually prints.
+      var store0 = store, rev0 = rev, note = '';
+      var fx = { v: SCHEMA, subjects: [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
+        sessions: [{ id: 'r1', sid: 's1', s: midnight(Date.now()) + 9 * HOUR, e: midnight(Date.now()) + 10 * HOUR, upd: 1 }],
+        breaks: [], active: null };
+      store = fx; mem = fx; rev++; accCacheClear();
+      try{
+        screen = 'stats'; renderStats();
+        var el = document.querySelector('.sNote');
+        note = el ? el.textContent : '';
+      }finally{
+        store = store0; rev = rev0 + 1; accCacheClear(); screen = 'home';
+        try{ render(); }catch(e){}
+      }
+      add('streak-threshold-note', note.indexOf(minCount(STREAK_MIN / 60000)) > -1 && note.indexOf('السلسلة') > -1,
+        'rendered note "' + note.slice(0, 80) + '"');
     })();
 
     // B-10: the copied summary names the period it covers
@@ -6950,7 +8249,7 @@
     // The check walks text nodes (style="width:8%" is a rule, not a reading) and
     // accepts a hit only inside .pctn, inside dir="ltr", or wrapped in U+2066.
     (function(){
-      var h = pct(8), bad = [];
+      var h = pctHtml(8), bad = [];
       var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), n;
       while((n = w.nextNode())){
         var p = n.parentNode, val = String(n.nodeValue || '');
@@ -6961,7 +8260,7 @@
         if(m) bad.push(m[0] + ' in .' + (p.className || p.nodeName));
       }
       add('pct-helper', h.indexOf('dir="ltr"') > -1 && bad.length === 0,
-        'pct(8) = ' + h + ', percentages outside a left-to-right run: ' + (bad.length ? bad.slice(0, 3).join(' | ') : 'none'));
+        'pctHtml(8) = ' + h + ', percentages outside a left-to-right run: ' + (bad.length ? bad.slice(0, 3).join(' | ') : 'none'));
     })();
 
 
@@ -7164,19 +8463,41 @@
 
     // D-03b: switching back to Arabic leaves no English behind, and the
     // document goes back to rtl without a reload.
+    //
+    // v18 (V18-10): the v17 check read document.body.innerText, and every
+    // sheet is visibility:hidden when closed — so it never read a single sheet,
+    // and it looked for ten sample words the sheets do not contain. It reported
+    // 79/79 while seven sheets were half English. This one reads each sheet's
+    // own subtree and asks for any Latin letter at all.
     (function(){
       var langs = window.MZK_LANG;
-      var sample = ['Today', 'Yesterday', 'Sessions', 'Stats', 'Subjects', 'Study', 'Goal', 'Break', 'Average', 'Streak'];
+      var ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm', 'toast', 'upd'];
       langs.set('en', true); refreshScreen();
       langs.set('ar', true); refreshScreen();
-      var txt = document.body.innerText || '';
-      var left = [];
-      for(var i = 0; i < sample.length; i++){
-        if(new RegExp('\\b' + sample[i] + '\\b').test(txt)) left.push(sample[i]);
+      var left = [], LAT = /[A-Za-z][A-Za-z .'&()\/-]*/;
+      function latin(str){ var m = String(str).match(LAT); return m ? m[0].trim() : ''; }
+      for(var i = 0; i < ids.length; i++){
+        var el = document.getElementById(ids[i]);
+        if(!el) continue;
+        // the user's own words (data-raw) are not the app's to translate
+        var raw = el.querySelectorAll('[data-raw]'), saved = [];
+        for(var r = 0; r < raw.length; r++){ saved.push(raw[r].textContent); raw[r].textContent = ''; }
+        var txt = el.textContent || '';
+        for(var r2 = 0; r2 < raw.length; r2++){ raw[r2].textContent = saved[r2]; }
+        var hit = latin(txt);
+        if(hit) left.push(ids[i] + ' «' + hit + '»');
+        var at = ['placeholder', 'aria-label', 'title'], els = el.querySelectorAll('[placeholder],[aria-label],[title]');
+        for(var a = 0; a < els.length; a++){
+          for(var b = 0; b < at.length; b++){
+            var av = els[a].getAttribute(at[b]);
+            if(av && latin(av)) left.push(ids[i] + ' [' + at[b] + '] ' + latin(av));
+          }
+        }
       }
       var dirOk = document.documentElement.dir === 'rtl' && document.documentElement.lang === 'ar';
       add('en-to-ar-clean', left.length === 0 && dirOk,
-        left.length ? 'English left after switching back: ' + left.join(', ') : 'no English residue, dir rtl, no reload');
+        left.length ? 'Latin left inside ' + left.length + ' place(s): ' + left.slice(0, 4).join(' | ')
+          : ids.length + ' static regions read, no Latin letter, dir rtl, no reload');
     })();
 
     // D-01: the translator never rewrites what the user typed.
@@ -7327,7 +8648,11 @@
     /* ---- v16: the assistant corpus (C-11) and its fallbacks ---- */
     (function(){
       var t0 = performance.now();
-      var now = Date.now(), pass = 0, total = 0, fails = [];
+      // v18: this fixture models a whole day (sessions up to 20:20), and time
+      // that has not happened is no longer counted, so the corpus is read at
+      // 23:30 that day. A check whose answer depended on the hour the suite
+      // happened to run at was not a check.
+      var now = midnight(Date.now()) + 23 * HOUR + 30 * 60000, pass = 0, total = 0, fails = [];
       var fixtures = { F1: botFx('F1', now), F2: botFx('F2', now), F3: botFx('F3', now), F4: botFx('F4', now) };
       function runOne(c){
         fresh();
@@ -7451,6 +8776,11 @@
         'cleared stays cleared: ' + !afterClear.active +
         ', a newer session survives: ' + (!!newer.active && newer.active.s === fresh.s));
     })();
+
+    // --- v18: the checks this brief asks for. They run last, after the write
+    // counter above has been read, because several of them deliberately write
+    // to a scratch record to prove that a write survives.
+    chain = chain.then(function(){ return runV18Checks(add); });
 
     // --- diagnostics-pure: a full run writes nothing ---
     // (counted by the wrapper installed at the top of this function)
@@ -8052,7 +9382,11 @@
       var tot = scope.ms + brk.ms;
       var share = tot > 0 ? Math.round((brk.ms / tot) * 100) : 0;
       var perH = scope.ms > 0 ? Math.round(brk.ms / (scope.ms / HOUR)) : 0;
-      r.head = { label: S('راحة من إجمالي الوقت', 'Rest of total time'), value: S(share + '%', share + '%'), unit: null };
+      // v18 (V18-14): every other percentage in the app goes through pct() or
+      // pctTxt(); these two hand-built the string and left the sign to the bidi
+      // algorithm. The reply is rendered as escaped text, so pctTxt() — the
+      // U+2066/2069 isolation — is the one that applies here.
+      r.head = { label: S('راحة من إجمالي الوقت', 'Rest of total time'), value: S(pctTxt(share), pctTxt(share)), unit: null };
       r.lines.push({ k: S('راحة لكل ساعة مذاكرة', 'Rest per study hour'), v: S(dur2(perH, false), dur2(perH, true)) });
       r.lines.push({ k: S('وقت الراحة', 'Rest time'), v: S(dur2(brk.ms, false), dur2(brk.ms, true)) });
       r.slots = { period: per.kind, subject: sub ? sub.id : null };
@@ -8064,7 +9398,7 @@
       var le = kn.lastExport;
       r.head = { label: S('آخر نسخة احتياطية', 'Last backup'),
         value: S(le ? fmtDayShort(le) : 'لسه', le ? enDate(le) : 'not yet'), unit: le ? S(fmtTime(le), '') : null };
-      r.lines.push({ k: S('متسجل من آخر نسخة', 'Logged since then'), v: S(sesCount(dirtyCount()), dirtyCount() + ' sessions') });
+      r.lines.push({ k: S('تغييرات من آخر نسخة', 'Changes since then'), v: S(chgCount(dirtyCount()), dirtyCount() + ' changes') });
       r.lines.push({ k: S('سجلات متداخلة', 'Overlapping records'), v: S(sesCount(kn.overlaps.recs) + (kn.overlaps.recs ? ' · ' + fmtDur(kn.overlaps.ms) : ''), kn.overlaps.recs + ' · ' + enDur(kn.overlaps.ms)) });
       r.chips.push({ t: S('اعمل نسخة', 'Back up now'), op: 'export' });
       r.slots = { period: 'all', subject: null };
@@ -8090,7 +9424,8 @@
         var actEn = { 'بدون تصنيف': 'Untagged', 'أنشطة أخرى': 'Other activities', 'مراجعة': 'Review', 'حل مسائل': 'Problem solving', 'محاضرة': 'Lecture', 'تلخيص': 'Summary', 'تطبيق عملي': 'Hands-on practice' };
         r.head = { label: S('أكتر نشاط', 'Top activity'), value: S(rows[0].name, actEn[rows[0].name] || rows[0].name), unit: S(pctTxt(rows[0].pct), pctTxt(rows[0].pct)) };
         for(var ai = 0; ai < Math.min(4, rows.length); ai++){
-          r.lines.push({ k: S(rows[ai].name, actEn[rows[ai].name] || rows[ai].name), v: S(fmtDur(rows[ai].ms) + ' · ' + rows[ai].pct + '%', enDur(rows[ai].ms) + ' · ' + rows[ai].pct + '%') });
+          r.lines.push({ k: S(rows[ai].name, actEn[rows[ai].name] || rows[ai].name),
+            v: S(fmtDur(rows[ai].ms) + ' · ', enDur(rows[ai].ms) + ' · ') + pctTxt(rows[ai].pct) });
         }
       }
       r.slots = { period: 'week', subject: null };
@@ -8399,21 +9734,44 @@
         inp = document.getElementById('botIn'), sh = document.getElementById('shBot'), greeted = false;
     var ctx = { period: null, subject: null, intent: null, turns: 0 };
     function en(){ try{ return !!(window.MZK_LANG && window.MZK_LANG.active()); }catch(e){ return false; } }
-    function sayText(t, who){
+    // v18 (I5): the transcript is a static region too. It used to be written
+    // in whichever language was active at the time and then left there, so
+    // switching back to Arabic left an English conversation inside an Arabic
+    // sheet. Every bubble is now recorded and replayed on a language change.
+    var botLog = [], botChipsLast = [];
+    function sayTextRaw(t, who){
       var d = document.createElement('div');
       d.className = 'bm ' + (who || 'bot');
       d.textContent = t;
       msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
       return d;
     }
-    function sayHtml(html){
+    function sayHtmlRaw(html){
       var d = document.createElement('div');
       d.className = 'bm bot rich';
       d.innerHTML = html;
       msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
       return d;
     }
+    function sayText(t, who){ sayTextRaw(t, who); botLog.push({ kind: 'text', v: t, who: who }); }
+    function sayLang(ar, en_, who){
+      sayTextRaw(en() ? en_ : ar, who);
+      botLog.push({ kind: 'lang', ar: ar, en: en_, who: who });
+    }
+    function sayHtml(html, reply){ sayHtmlRaw(html); botLog.push({ kind: 'reply', r: reply }); }
+    function replayBot(){
+      if(!msgs) return;
+      msgs.textContent = '';
+      for(var i = 0; i < botLog.length; i++){
+        var e = botLog[i];
+        if(e.kind === 'text') sayTextRaw(e.v, e.who);
+        else if(e.kind === 'lang') sayTextRaw(en() ? e.en : e.ar, e.who);
+        else if(e.kind === 'reply' && e.r) sayHtmlRaw(botHtml(e.r, en()));
+      }
+      setChips(botChipsLast);
+    }
     function setChips(list){
+      botChipsLast = list || [];
       chips.textContent = '';
       for(var i = 0; i < list.length; i++){
         (function(c){
@@ -8433,7 +9791,7 @@
       if(c.op === 'ask'){ ask(c.q); return; }
       if(c.op === 'start'){
         if(c.sid) startSubject(c.sid);
-        sayText((en() ? 'Started ' : 'بدأت ') + (c.sid ? subjectName(load(), c.sid) : ''));
+        sayLang('بدأت ' + (c.sid ? subjectName(load(), c.sid) : ''), 'Started ' + (c.sid ? subjectName(load(), c.sid) : ''));
         setChips([{ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: c.sid },
                   { t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
         return;
@@ -8441,7 +9799,7 @@
       if(c.op === 'target'){
         if(c.sid && !load().active) startSubject(c.sid);
         setTarget(c.mins);
-        sayText((en() ? 'Target: ' : 'الهدف: ') + c.mins + (en() ? 'm' : ' د'));
+        sayLang('الهدف: ' + c.mins + ' د', 'Target: ' + c.mins + 'm');
         return;
       }
       if(c.op === 'stop'){ stopAll(); return; }
@@ -8459,8 +9817,8 @@
       inp.value = '';
       var st = load(), now = Date.now(), r = null;
       try{ r = botAnswer(q, st, now, ctx); }catch(e){ r = null; }
-      if(!r){ sayText(en() ? 'Something went wrong, try another phrasing.' : 'حصلت مشكلة صغيرة، جرّب صيغة تانية.'); return; }
-      sayHtml(botHtml(r, en()));
+      if(!r){ sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.'); return; }
+      sayHtml(botHtml(r, en()), r);
       // C-05: three turns of context, cleared when the sheet closes.
       ctx.intent = r.intent;
       ctx.turns = (ctx.turns || 0) + 1;
@@ -8477,14 +9835,15 @@
       openSheet(sh);
       if(!greeted){
         greeted = true;
-        var e = en();
-        sayText(e ? 'Hi. Ask about your study time, or for a plan.' : 'اهلا! اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي "ابدأ [اسم المادة]".');
+        sayLang('اهلا! اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي "ابدأ [اسم المادة]".',
+                'Hi. Ask about your study time, or for a plan.');
         setChips([{ t: S('ذاكرت قد إيه النهاردة؟', 'How much did I study today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' },
                   { t: S('اقترح خطة', 'Suggest a plan'), op: 'ask', q: 'اقترح خطة' },
                   { t: S('ازاي أحفظ أسرع؟', 'How do I remember faster?'), op: 'ask', q: 'ازاي احفظ اسرع؟' }]);
       }
       ctx.period = null; ctx.subject = null; ctx.intent = null; ctx.turns = 0;
     });
+    document.addEventListener('mzk-lang', function(){ try{ replayBot(); }catch(e){} });
     document.getElementById('botSend').addEventListener('click', function(){ ask(inp.value); });
     inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); ask(inp.value); } });
     // exposed for the diagnostics corpus, and only there
@@ -8515,6 +9874,7 @@
       discardActive: discardActive, askDiscard: askDiscard, captureLiveNote: captureLiveNote,
       accumulate: accumulate, periodStats: periodStats, streaks: streaks, rangeOf: rangeOf,
       dayTotals: dayTotals, studyList: studyList, breakList: breakList,
+      homeWindows: homeWindows, homeTotals: function(now){ return homeWindows(load(), now); },
       fmtDur: fmtDur, fmtClock: fmtClock, fmtTime: fmtTime, dayKey: dayKey, parseDay: parseDay,
       midnight: midnight, startOfWeek: startOfWeek, addDays: addDays,
       openIntervalSheet: openIntervalSheet, saveInterval: saveInterval, readInterval: readInterval,
@@ -8536,7 +9896,7 @@
       quickBreak: quickBreak, quickResumePill: quickResumePill, lastStudiedSid: lastStudiedSid,
       setHeatScope: function(v){ heatScope = v === 'period' ? 'period' : 'all'; },
       getHeatScope: function(){ return heatScope; },
-      normAr: normAr, bezelTicks: bezelTicks, noteChipsHtml: noteChipsHtml, staggerIn: staggerIn,
+      normAr: normAr, bezelTicks: bezelTicks, staggerIn: staggerIn,
       isMuted: isMuted, setMuted: setMuted, paintSesPreview: paintSesPreview,
       setScreen: function(v){ screen = v; }, getScreen: function(){ return screen; },
       getState: function(){ return load(); }, setState: function(v){ save(v); },
@@ -8549,9 +9909,20 @@
       flush: flushPersist,
       snapshot: snapshot,
       storage: { get: dbGet, put: dbPut, all: dbAll },
+      // ---- v18: the hooks the README documents. Thirteen of them were listed
+      // there and were undefined on the live build, which is exactly why the
+      // merge defects survived 79 checks: nobody could call the merge. A
+      // documented hook that does not exist is worse than an undocumented one,
+      // because it makes an audit believe it has looked. ----
+      mergeStates: mergeStates, mergeRecords: mergeRecords, updNow: updNow,
+      listSnapshots: listSnapshots, restoreSnapshot: restoreSnapshot, deleteSnapshot: deleteSnapshot,
+      storageInfo: storageInfo, persistTarget: persistTarget, shouldDeferWrite: shouldDeferWrite,
+      liveTotals: liveTotals, accBase: accBase, screenSig: screenSig, tickCanPaint: tickCanPaint,
+      askConfirm: askConfirm, errors: function(){ return errRing.slice(); },
       accStudy: accStudy, accBreak: accBreak, accAll: accAll, addInterval: addInterval,
       // ---- v16 hooks ----
-      pct: pct, minCount: minCount, subjCount: subjCount, brkCount: brkCount,
+      pctHtml: pctHtml, minCount: minCount, subjCount: subjCount, brkCount: brkCount,
+      recCount: recCount, chgCount: chgCount, importHead: importHead,
       calendarDays: calendarDays, periodCompare: periodCompare, findOverlaps: findOverlaps,
       restPerHourMs: restPerHourMs, dayHeadText: dayHeadText, hoursCaption: hoursCaption,
       summaryText: summaryText, periodStatsRaw: periodStats,
@@ -8649,6 +10020,29 @@
   var LANG = 'ar';
   try{ LANG = localStorage.getItem(KEY) === 'en' ? 'en' : 'ar'; }catch(e){}
   var D={"وبعد كده دوس على المادة عشان تبدأ تسجيل وقتها": "and then tap a subject to start tracking its time", "وبعدين كمّل على": "and then continue with", "آخر": "Last", "أبريل": "April", "أحد": "Sun", "أحياء": "Biology", "أربع": "Wed", "أرشفة المادة": "Archive subject", "أسبوعي": "Weekly", "أضف ملاحظة للجلسة الحالية": "Add a note to the current session", "أطول": "Longest", "أطول جلسة": "Longest session", "أعلى يوم في الفترة": "Best day in the period", "أغسطس": "August", "أفضل يوم": "Best day", "أقل": "Less", "أقل من الفترة اللي فاتت بـ": "Less than the previous period by", "أقل من دقيقة": "Under a minute", "أكتر ساعة بتذاكر فيها": "Your most productive hour", "أكتر من الفترة اللي فاتت بـ": "More than the previous period by", "أكتوبر": "October", "أكثر": "More", "أمس": "Yesterday", "أنجزت": "You completed", "أنشطة أخرى": "Other activities", "أو": "or", "أول فترة": "First period", "أيام": "days", "أيام فيها مذاكرة": "Days with study", "أيام متواصلة": "Streak days", "إجمالي": "Total", "إجمالي المذاكرة": "Total study time", "إحصاء": "Stats", "إحصائياتي التفصيلية": "My detailed stats", "إغلاق": "Close", "إلغاء": "Cancel", "إلغاء الاستراحة": "Cancel break", "إلغاء الجلسة": "Cancel session", "إلى": "to", "إيقاف وحفظ": "Stop & save", "ابحث في الملاحظات أو المواد": "Search notes or subjects", "ابدأ": "Start", "ابدأ بأسهل حاجة": "Start with the easiest thing", "ابدأ جلسة صغيرة": "Start a short session?", "ابعت": "Send", "اتأرشفت": "Archived", "اتحفظت المادة": "Subject saved", "اتسجلت": "Logged", "اتصدّر ملف": "File exported", "اتضافت": "Added", "اتعدّل": "Updated", "اتعمل ملف النسخة الاحتياطية": "Backup file created", "اتقفلت": "Closed", "اتلغت الاستراحة": "Break canceled", "اتلغت الجلسة": "Session canceled", "اتمسح": "Deleted", "اتمسحت": "Deleted", "اتنسخ الملخص": "Summary copied", "اتنين": "Mon", "احفظ النهاية": "Save end time", "اختار المادة": "Choose subject", "اختار مدة الهدف، والتطبيق ينبهك لما توصلها": "Pick a target length, and the app will notify you when you reach it", "اختياري": "Optional", "ارتاح شوية": "Take a breather", "ارجع لـ": "Back to", "ارجع للمذاكرة دلوقتي": "Back to studying now", "اسأل عن مذاكرتك": "Ask about your studying", "اسألني عن وقت مذاكرتك او قولي": "Ask me about your study time or say", "اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي": "Ask me about your study time, ask for a plan, or say", "استراحة": "Break", "استراحة عامة": "General break", "استراحة فاتت": "Past break", "استكمال": "Resume", "استيراد": "Import", "اسم المادة": "Subject name", "اسم ولون": "Name & color", "اضغط على مادة في الرئيسية عشان تبدأ، أو سجّل جلسة فاتت من الزرار اللي فوق": "Tap a subject on Home to start, or log a past session with the button above", "اعمل نسخة دلوقتي": "Back up now", "افتح التطبيق من": "Open the app from", "افتح جلسة": "Open a session", "اقترح خطة": "Suggest a plan", "اكتب اسم المادة": "Enter a subject name", "الأحد": "Sunday", "الأربع": "Wednesday", "الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات": "Archiving removes it from Home and keeps its sessions in the stats", "الأرقام": "Numbers", "الأسبوع": "The week", "الأسبوع اللي فات": "Last week", "الأسبوع ده": "This week", "الأهداف اتحددت": "Goals set", "الإحصائيات": "Stats", "الاتنين": "Monday", "الاسبوع ده": "This week", "الاستراحة": "The break", "الاستراحة الشغالة دلوقتي": "Break running now", "الاستراحة تابعة لمادة": "Is the break tied to a subject?", "الاستيراد هيمسح البيانات الحالية ويحط مكانها بيانات النسخة الاحتياطية": "Importing will erase current data and replace it with the backup's data", "البيانات محفوظة على الجهاز بس": "Data is stored on this device only", "التاريخ": "Date", "التاريخ مش صحيح": "Invalid date", "التلات": "Tuesday", "الجلسات": "Sessions", "الجلسة أطول من": "The session is longer than", "الجلسة أقصر من دقيقة": "The session is under a minute", "الجلسة الشغالة دلوقتي": "Session running now", "الجلسة بدأت": "The session started", "الجلسة دي أطول من": "This session is longer than", "الجلسة دي شغالة من": "This session has been running since", "الجلسة دي في المستقبل": "This session is in the future", "الجمعة": "Friday", "الخميس": "Thursday", "الرئيسية": "Home", "الساعة": "at", "السبت": "Saturday", "السجل ده مش موجود": "This record doesn't exist", "الشهر": "Month", "الشهر اللي فات": "Last month", "الشهر ده": "This month", "الفترة": "Period", "الفترة التالية": "Next period", "الفترة السابقة": "Previous period", "الفترة دي بتتداخل مع": "This period overlaps with", "الكل": "All", "اللون": "Color", "اللي بدأت": "that started", "اللي بعدها": "the next one", "المادة": "Subject", "المادة المختارة": "Selected subject", "المادة دي بتتسجل دلوقتي أصلاً": "This subject is already being tracked", "المادة مش موجودة": "Subject not found", "المتصفح ده مش بيحفظ البيانات": "This browser isn't saving data", "المتوسط": "Average", "المتوسط اليومي": "Daily average", "المدة أطول من": "The duration is longer than", "المدة المحسوبة": "Calculated duration", "المدة المقروءة": "Readable duration", "المدة بالدقائق": "Duration (minutes)", "المذاكرة زي اللوب": "Studying is like a loop", "المستوى": "Level", "الملف متغيّر أو ناقص": "The file was altered or is incomplete", "الملف مش صالح": "Invalid file", "المواد": "Subjects", "النسخة الاحتياطية والتصدير": "Backup & export", "النسخة دي فيها مؤقت مفتوح بدأ": "This backup has an open timer that started", "النهاردة": "Today", "النهارده": "Today", "النوع": "Type", "الهدف الأسبوعي من": "Weekly goal from", "الهدف اليومي من": "Daily goal from", "الهدف من": "Goal from", "الوقت بيكمل عادي بعد الهدف لو كمّلت": "Time keeps running normally after the goal if you continue", "الوقت مش مفهوم": "Invalid time", "امبارح": "Yesterday", "انا مساعد مذاكرتي، بجاوب بس عن بيانات التطبيق": "I'm the Mzakerati assistant, I only answer about the app's data", "انت اقرب للامتحان من امبارح": "You're closer to the exam than yesterday", "اهلا": "Hi", "او": "or", "باقي": "left", "بالدقايق": "in minutes", "بحث في الجلسات": "Search sessions", "بدأت": "started", "بدأت استراحة": "Break started", "بدأت الساعة": "started at", "بداية السلسلة": "Streak start", "بداية جديدة": "A fresh start", "بدون تصنيف": "Uncategorized", "بدون جلسات": "No sessions", "بعدين": "then", "بـ": "by", "بياناتك كلها على جهازك بس": "Your data is only on your device", "تحدد وقت نهايته": "set its end time", "تحديث جديد متاح": "New update available", "تحديد هدف": "Set a goal", "تراجع": "Undo", "تصدير": "Export", "تصدير نسخة": "Export a copy", "تطبيق عملي": "Hands-on practice", "تعديل": "Edit", "تعديل استراحة": "Edit break", "تعديل المادة": "Edit subject", "تعديل جلسة": "Edit session", "تعدّي منتصف الليل": "Crosses midnight", "تفاصيل المواد في الفترة": "Subject details for the period", "تقدر تاخد استراحة أو تكمل": "You can take a break or continue", "تقدر تحدد هدف يومي كلي من الزرار اللي فوق، أو تدوس": "You can set a total daily goal from the button above, or tap", "تقدر تحدده من كارت الاهداف": "You can set it from the goals card", "تقدر كمان تحط هدف يومي اختياري": "You can also add an optional daily goal", "تلات": "Tue", "تلخيص": "Summary", "تلغي الاستراحة دي؟ الوقت مش هيتسجل": "Cancel this break? The time won't be logged", "تلغي الجلسة دي؟ الوقت مش هيتسجل": "Cancel this session? The time won't be logged", "تم تجاهل الجلسة لأنها أقل من": "The session was ignored because it's under", "تمسح الاستراحة دي": "Delete this break?", "تمسح الجلسة دي": "Delete this session?", "تمسح المادة دي": "Delete this subject?", "توزيع المذاكرة على المواد": "Study split across subjects", "توزيع وقت الأنشطة": "Activity time breakdown", "ثانية": "second", "جاهز نرجع": "Ready to get back?", "جرّب": "Try", "جرّب جلستين": "Try two sessions", "جلسات": "sessions", "جلسات النهاردة": "Today's sessions", "جلساتها لسه في الإحصائيات": "its sessions stay in the stats", "جلسة": "session", "جلسة فاتت": "Past session", "جلسة متسجلة على المادة دي": "session logged for this subject", "جلسة مذاكرة": "Study session", "جلسة هتفضل محفوظة": "session will stay saved", "جلسة واحدة وبعدها استراحة تستاهلها": "One session, then a break you've earned", "جلستين": "2 sessions", "جمعة": "Fri", "جنب المواد": "next to the subjects", "جنب المواد وتحدد هدف لكل مادة": "next to the subjects and set a goal for each one", "حالي": "current", "حدّث": "Update", "حدّد الوقت اللي وقفت فيه فعلاً": "Set the time you actually stopped", "حدّد هدف أسبوعي كلي": "Set a total weekly goal", "حدّد هدف الأسبوع الكلي من الزرار اللي فوق، أو هدف أسبوعي لكل مادة من": "Set the total weekly goal from the button above, or a weekly goal per subject from", "حدّد هدف يومي كلي": "Set a total daily goal", "حدّد وقت النهاية": "Set the end time", "حدّد وقت النهاية الأول": "Set the end time first", "حصلت مشكلة صغيرة، جرّب صيغة تانية": "A small problem came up, try another phrasing", "حفظ": "Save", "حل مسائل": "Problem solving", "حمّسني": "Motivate me", "خريطة الساعات": "Hours map", "خطة": "plan", "خلص الهدف": "Goal done", "خلص هدف المذاكرة": "Study goal reached", "خلصت الاستراحة": "Break finished", "خلصت الاستراحة، رجعنا لـ": "Break finished, back to", "خلصت مدة الاستراحة": "Break time is up", "خميس": "Thu", "خُد استراحة دلوقتي": "Take a break now", "دقيقة": "minute", "دقيقة بس وشوف": "minute and see", "دقيقة بينهم راحة": "minute sessions with a break of", "دقيقة راحة": "minute break", "دقيقة في": "minutes in", "دقيقة، وانت ذاكرت": "minutes, and you studied", "دوس": "tap", "دوس على أي ساعة تشوف إجمالي وقتها": "Tap any hour to see its total time", "دوس على أي سجل عشان تعدّله أو تمسحه": "Tap any record to edit or delete it", "دوس على أي عمود تشوف مدة اليوم بالظبط": "Tap any bar to see that day's exact duration", "ديسمبر": "December", "ذاكر": "Study", "ذاكرت": "Studied", "ذاكرت قد ايه الاسبوع ده": "How much did I study this week?", "ذاكرت قد ايه النهارده": "How much did I study today?", "راجع الأوقات": "Check the times", "راجع الوقت": "Check the time", "راحة": "rest", "رجعت": "Resumed", "رجعت البيانات": "Data restored", "رجعت تاني": "Back again", "رجعت للمذاكرة": "Back to studying", "رجوع للرئيسية": "Back to Home", "رجّع": "Restore", "رياضيات": "Math", "زي الفترة": "Same as the period", "زي الفترة اللي فاتت": "Same as the previous period", "زيادة": "more", "ساعات": "hours", "ساعات في الأسبوع": "hours per week", "ساعة": "hour", "سبت": "Sat", "سبتمبر": "September", "سجّل استراحة فاتت": "Log a past break", "سجّل جلسة فاتت": "Log a past session", "سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل": "Log study time for each subject and your breaks, and see your detailed stats", "سلسلة الأيام": "Day streak", "سيبه فاضي من غير هدف": "Leave it empty with no goal", "شغالة": "running", "شغالة دلوقتي": "running now", "شغّال": "Running", "شلت الأهداف": "Goals removed", "شلت هدف الاستراحة": "Break goal removed", "شلت هدف الجلسة": "Session goal removed", "صباح": "morning", "صوت التنبيه": "Alert sound", "ضيف أول مادة": "Add your first subject", "ضيف المواد اللي بتذاكرها مرة واحدة": "Add the subjects you study, all at once", "ضيف المواد اللي بتذاكرها، لكل مادة اسم ولون": "Add the subjects you study, each with a name and color", "ضيف مادة الأول": "Add a subject first", "ضيف مادة الاول وانا اظبطلك خطة": "Add a subject first and I'll build you a plan", "ضيف مادة من الرئيسية": "Add a subject from Home", "ظهر": "noon", "عداد": "Timer", "عدد الجلسات": "Session count", "عدّت": "passed", "عدّت نص الليل": "passed midnight", "عدّل الأوقات، أو دوس حفظ تاني لو ده صح": "Adjust the times, or tap save again if this is right", "عدّل وقت النهاية": "Edit the end time", "عدّل وقت النهاية لو وقفت قبل كده": "Edit the end time if you stopped earlier", "عشان الجلسات تفضل محفوظة": "so sessions stay saved", "على": "on", "على مدى": "over", "عن اللي فات": "about the past", "عندك": "You have", "فبراير": "February", "فجر": "dawn", "في": "in", "فيزياء": "Physics", "فيه": "has", "فيه تداخل مع": "overlaps with", "فيه مادة بنفس الاسم": "A subject with the same name exists", "قد ايه": "how much", "قراءة سريعة": "Quick read", "قفلت": "You closed", "كل الوقت": "All time", "كل دقيقة بتسجلها بتفرق": "Every minute you log counts", "كل دورة بتقرّبك من الخروج بالنتيجة": "Every round brings you closer to the result", "كمّل التاريخ والوقت": "Fill in the date and time", "كمّل التاريخ والوقتين": "Fill in the date and both times", "كمّل لو حابب": "Continue if you'd like", "كيميا": "Chemistry", "لسه شغالة": "Still running", "لسه شغالة، سيبها زي ما هي": "Still running, leave it as is", "لسه ما ذاكرتش": "You haven't studied yet", "لسه ما ضفتش مواد": "You haven't added subjects yet", "لسه مبدأتش": "Not started yet", "لسه مفيش بيانات اقدر اقرأها": "No data to read yet", "لسه مفيش بيانات كفاية ترسم خريطة الساعات": "Not enough data to draw the hours map yet", "لسه مفيش جلسات": "No sessions yet", "لسه مفيش مواد": "No subjects yet", "لـ": "to", "لو قفلت من غير ما توقف، الوقت هيتحسب لحد دلوقتي": "If you close without stopping, time counts up to now", "لون": "color", "ليل": "night", "ما حددتش هدف يومي لسه": "You haven't set a daily goal yet", "ما ذاكرتهاش": "You haven't studied it", "مادة": "subject", "مادة جديدة": "New subject", "مادة قديمة": "Old subject", "مارس": "March", "مايو": "May", "متأكد": "Are you sure?", "متسجلة من آخر نسخة احتياطية": "logged since the last backup", "متوسط": "average", "متوسط الجلسة": "Average session", "متوسط يومي": "Daily average", "مثلاً": "e.g.", "محاضرة": "Lecture", "مدة مخصصة بالدقايق": "Custom length in minutes", "مذاكرة": "Study", "مذاكرة الأسبوع": "This week's study", "مذاكرة النهاردة": "Today's study", "مذاكرتي": "Mzakerati", "مراجعة": "Review", "مراجعة الفصل": "Chapter review", "مساعد مذاكرتي": "Mzakerati assistant", "مسح الاستراحة": "Delete break", "مسح الجلسة": "Delete session", "مسح المادة": "Delete subject", "مسح الملاحظة": "Delete note", "مسح الهدف": "Delete goal", "مسح مادة عندها جلسات بيأرشفها بدل ما يمسح الجلسات، عشان الإحصائيات تفضل صح": "Deleting a subject with sessions archives it instead, so the stats stay correct", "مش قادر أنسخ هنا، جرّب من المتصفح": "Can't copy here, try from the browser", "مش لازم تذاكر كتير، لازم تبدأ": "You don't need to study a lot, you need to start", "مش هيتستورد": "won't be imported", "مصروفي": "My allowance", "مفيش أهداف أسبوعية لسه": "No weekly goals yet", "مفيش بيانات": "No data", "مفيش جلسات": "No sessions", "مفيش جلسات لسه": "No sessions yet", "مفيش جلسات متسجلة للمادة دي": "No sessions logged for this subject", "مفيش جلسة شغالة دلوقتي": "No session is running right now", "مفيش مذاكرة": "No study", "مفيش مذاكرة متسجلة في الفترة دي": "No study logged in this period", "مفيش مذاكرة مسجلة": "No study logged", "مكتوم": "Muted", "ملاحظة": "Note", "ملف": "File", "من": "from", "من أول جلسة سجلتها": "since your first logged session", "من غير هدف": "No goal", "منذ": "since", "مواد": "subjects", "مواد مؤرشفة": "Archived subjects", "موادك": "Your subjects", "موافق": "OK", "نتيجة البحث": "Search result", "نسبة الراحة": "Break ratio", "نسبة المذاكرة": "Study ratio", "نسخ ملخص الأرقام": "Copy numbers summary", "نسخة احتياطية": "Backup", "نصيب كل مادة": "Share by subject", "نفس الفترة اللي فاتت": "same as the previous period", "نكمل": "Continue?", "نوفمبر": "November", "هدف": "Goal", "هدف أسبوعي بالدقايق": "Weekly goal in minutes", "هدف الأسبوع": "Week goal", "هدف الأسبوع الكلي": "Total week goal", "هدف الأسبوع الكلي بالدقايق": "Total week goal in minutes", "هدف الأسبوع من": "Week goal from", "هدف الاستراحة": "Break goal", "هدف الجلسة": "Session goal", "هدف النهاردة": "Today's goal", "هدف اليوم": "Day goal", "هدف اليوم الكلي": "Total day goal", "هدف مذاكرة كلي لليوم، جانب أهداف المواد": "A total study goal for the day, next to subject goals", "هدف يومي بالدقايق": "Daily goal in minutes", "هي الاقل عندك": "is your lowest", "والاستيراد موجودين في الاعدادات": "and import are in Settings", "والراحة": "and rest", "وانا اشغّلها": "and I'll start it", "وبدأت": "and started", "وشغالة من": "and running since", "وصلت هدف الـ": "You reached the goal of", "وقت": "Time", "وقت الراحة": "Break time", "وقت المذاكرة والمواد والاهداف": "study time, subjects and goals", "وقت النهاية": "End time", "وقت النهاية في المستقبل": "End time is in the future", "وقت النهاية لازم يكون بعد بداية الجلسة": "End time must be after the session start", "وقفت الساعة": "stopped at", "وقّف الجلسة الشغالة على المادة دي الأول": "Stop the session running on this subject first", "وقّف المؤقت الأول، أو دوس حفظ تاني لو ده صح": "Stop the timer first, or tap save again if this is right", "يتشال من النسخة": "will be removed from the backup", "يلا نرجع نكمل مذاكرة": "Let's get back to studying", "يناير": "January", "يوليو": "July", "يوم": "day", "ميجا": "MB", "كيلو": "KB", "أرشفة": "Archive", "امسح": "Delete", "سيبه": "Discard", "رجوع": "Back", "استورد": "Import", "حدّد النهاية": "Set the end", "شيله من النسخة": "Remove it from the backup", "سيبها شغالة": "Leave it running", "الغي الجلسة": "Cancel session", "الغي الاستراحة": "Cancel break",  "تمسح «{{n}}»؟ مفيش جلسات متسجلة عليها.": "Delete «{{n}}»? No sessions are logged on it.", "فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات.": "{{c}} are logged on «{{n}}». Archiving removes it from Home and keeps its sessions in the stats.", "يومي": "Daily", "يومي أو أسبوعي": "Daily or weekly", "يومين": "2 days", "يونيو": "June", "تأكيد": "Confirm", "المدة المحسوبة": "Calculated duration", "أقل من دقيقة": "under a minute", "(تعدّي منتصف الليل)": "(crosses midnight)", "مسح الاستراحة": "Delete break", "مسح الجلسة": "Delete session", "أرشفة المادة": "Archive subject", "جلسة هتفضل محفوظة": "sessions stay saved", "قبل الاستيراد": "Before the import", "قبل مسح جلسة": "Before deleting a session", "قبل مسح مادة": "Before deleting a subject", "قبل الاسترجاع": "Before the restore", "قبل تعديل": "Before the edit", "من Safari: زرار المشاركة ⤴ وبعدين «إضافة إلى الشاشة الرئيسية».": "From Safari: the share button, then Add to Home Screen.", "المتصفح ده مش بيعرض زرار التثبيت. جرّب من Chrome.": "This browser does not offer the install button. Try Chrome.", "بعدين": "later", "محفوظ بشكل دائم": "Stored permanently", "المتصفح ممكن يمسح البيانات لو مفتحتش التطبيق فترة": "The browser may clear the data if you do not open the app for a while", "المتصفح مش بيقول": "The browser will not say", "المتصفح ده مش بيدعم تثبيت البيانات — اعمل نسخة احتياطية كل فترة.": "This browser cannot keep data persistent, so back up now and then.", "مش متاح في المتصفح ده": "Not available in this browser", "مفيش": "None", "مفيش نسخ سابقة لسه.": "No previous snapshots yet.", "الوضع قبل آخر": "The state before the last", "اتمسحت النسخة": "Snapshot deleted", "دقايق": "minutes", "راحة من إجمالي الوقت": "rest of total time", "نفس الوقت من": "same time as", "سلسلة الأيام الحالية": "Current streak", "أطول سلسلة": "Longest streak", "اليوم بيتحسب في السلسلة لو فيه": "A day counts in the streak if it has at least", "مذاكرة على الأقل": "of study", "أطول مدة متصلة في الفترة": "longest continuous stretch in the period", "من وقت المذاكرة": "of study time", "راحة لكل ساعة": "Rest per hour", "أعلى يوم في آخر": "Best day in the last", "كل يوم مذاكرة": "per study day", "متوسط آخر": "Average of the last", "البيانات": "Data", "الإصدار": "Version", "الكاش": "cache", "حالة الحفظ": "Save state", "بيتحسب…": "Checking…", "المساحة": "Space", "السجلات": "Records", "استراحات": "breaks", "لسه ماعملتش": "Not yet", "اعمل نسخة": "Back up", "سجلات متداخلة": "Overlapping records", "مفيش — كل دقيقة محسوبة مرة واحدة": "None — every minute is counted once", "النسخ السابقة": "Previous snapshots", "الوضع قبل آخر": "The state before the last", "عمليات مسح أو استيراد": "delete or import", "ترجّعها لو غلطت": "restore it if you made a mistake", "بيتحمّل…": "Loading…", "ثبّت التطبيق": "Install the app", "دوس «ثبّت» واختار «تثبيت».": "Tap Install and choose Install.", "ثبّت": "Install", "البيانات كلها على الجهاز ده. النسخة الاحتياطية هي الطريقة الوحيدة تنقلها لجهاز تاني.": "All the data is on this device. A backup is the only way to move it to another device.", "مفيش جلسات متسجلة بالفلتر ده": "No sessions match this filter", "المادة المختارة": "Selected subject", "السجلات المتداخلة": "Overlapping records", "محسوبة مرتين": "counted twice", "متداخلة": "Overlapping", "نتيجة البحث": "Search result", "راحة": "rest", "مذاكرة": "study", "مذاكرة النهاردة": "Today's study", "هدف اليوم": "Day goal", "السلسلة": "Streak", "بدأت": "started", "من غير هدف — حدد هدف": "No goal — set one", "أطول جلسة بدأت": "Longest session started", "في الفترة دي": "in this period", "لكل ساعة مذاكرة": "per study hour"},AR='\\u0621-\\u063A\\u0640-\\u064A',AL=/[\u0600-\u06FF]/;
+  // v18: the palette names the swatches are announced with
+  var DN = {"ذهبي": "Gold", "أزرق": "Blue", "أخضر": "Green", "برتقالي": "Orange",
+            "أحمر": "Red", "بنفسجي": "Purple", "سماوي": "Sky blue", "زيتي": "Olive"};
+  for(var _dn in DN){ if(D[_dn] === undefined) D[_dn] = DN[_dn]; }
+  // v18: the copy this release added, so the English layer can carry it.
+  var D18 = {
+    "النسخة اتحفظت؟": "Backup saved?",
+    "لو الملف نزل على جهازك، دوس «اتحفظ» وأنا أسجّل إن عندك نسخة. لو اتقفل أو مكانش فيه مكان للحفظ، دوس «لسه» وأنا هفضل أذكّرك.":
+      "If the file reached your device, tap Saved and I will record that you have a backup. If it closed or there was nowhere to save it, tap Not yet and I will keep reminding you.",
+    "اتحفظ": "Saved",
+    "لسه من غير نسخة — هفضل أذكّرك": "No backup yet — I will keep reminding you",
+    "تمام — سجّلت النسخة": "Done — backup recorded",
+    "وقت النهاية لسه مجاش — سجّلها بعد ما تخلص.": "The end time has not arrived yet — log it when you finish.",
+    "تغيير": "change", "تغييرات": "changes", "سجل": "record", "سجلات": "records",
+    "تغييرات من آخر نسخة": "Changes since then",
+    "عندك": "You have", "من آخر نسخة احتياطية. البيانات محفوظة على الجهاز بس.":
+      "since the last backup. The data is on this device only.",
+    "مفيش جلسات ولا استراحات متسجلة عليها.": "No sessions or breaks are logged on it.",
+    "الأرشفة بتشيلها من الرئيسية وبتسيب السجلات في الإحصائيات.":
+      "Archiving removes it from Home and keeps the records in the stats.",
+    "اتعدّل": "Updated", "سيبه": "Discard", "رجوع": "Back", "لسه": "Not yet"
+  };
+  for(var _d18 in D18){ if(D[_d18] === undefined) D[_d18] = D18[_d18]; }
   var keys=Object.keys(D).sort(function(a,b){return b.length-a.length;});
   // v15: no lookbehind. Safari before 16.4 throws on (?<!...) while parsing,
   // which killed this whole script and left the language button dead with no
@@ -8702,12 +10096,25 @@
     document.documentElement.dir = LANG === 'en' ? 'ltr' : 'rtl';
   }
   var AT = ['placeholder','aria-label','title','alt'];
+  // v18 (I5): every attribute this layer rewrites keeps its original on the
+  // element, so switching back to Arabic can put it back. v17 overwrote
+  // placeholder/aria-label/title in place with no reverse pass, and a
+  // screen-reader user was left with English controls inside an Arabic page.
   function attrs(e){
     if(!e || !e.getAttribute) return;
     for(var i = 0; i < AT.length; i++){
       var v = e.getAttribute(AT[i]);
-      if(v){ var c = conv(v); if(c !== v) e.setAttribute(AT[i], c); }
+      if(!v) continue;
+      if(!e.__arAttr) e.__arAttr = {};
+      if(!(AT[i] in e.__arAttr)) e.__arAttr[AT[i]] = v;
+      var c = conv(v);
+      if(c !== v) e.setAttribute(AT[i], c);
     }
+  }
+  function attrsBack(e){
+    if(!e || !e.__arAttr) return;
+    for(var k in e.__arAttr){ e.setAttribute(k, e.__arAttr[k]); }
+    e.__arAttr = null;
   }
   // The sheets, the toast and the two floating buttons are static markup: they
   // are converted once when the language changes, never on a mutation.
@@ -8720,6 +10127,9 @@
         var p = n.parentNode;
         if(p && p.closest && p.closest('[data-raw]')) continue;
         if(p && !/^(SCRIPT|STYLE|TEXTAREA)$/.test(p.nodeName)){
+          // v18 (I5): remember the Arabic before the first rewrite, so the way
+          // back is a restore and not a guess.
+          if(n.__arText === undefined) n.__arText = n.nodeValue;
           var v = n.nodeValue, c = conv(v);
           if(c !== v) n.nodeValue = c;
         }
@@ -8728,12 +10138,32 @@
       }
     }
   }
-  function convertStatic(){
-    if(LANG !== 'en') return;
-    var sel = ['.sheet', '.toast', '.upd', '.hdrTools'];
+  // The way back: put back every text node and attribute this layer touched.
+  function unWalk(root){
+    if(!root) return;
+    attrsBack(root);
+    var tw = document.createTreeWalker(root, 5), n;
+    while((n = tw.nextNode())){
+      if(n.nodeType === 3){
+        if(n.__arText !== undefined){ n.nodeValue = n.__arText; n.__arText = undefined; }
+      }else{
+        attrsBack(n);
+      }
+    }
+  }
+  function staticRoots(){
+    var sel = ['.sheet', '.toast', '.upd', '.hdrTools'], out = [];
     for(var i = 0; i < sel.length; i++){
       var list = document.querySelectorAll(sel[i]);
-      for(var j = 0; j < list.length; j++) walkEl(list[j]);
+      for(var j = 0; j < list.length; j++) out.push(list[j]);
+    }
+    return out;
+  }
+  function convertStatic(){
+    var roots = staticRoots();
+    for(var i = 0; i < roots.length; i++){
+      if(LANG === 'en') walkEl(roots[i]);
+      else unWalk(roots[i]);
     }
   }
 

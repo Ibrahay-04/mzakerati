@@ -7,6 +7,78 @@
 - التخزين على الجهاز في IndexedDB، مع مرآة سريعة في `localStorage` للفتح الفوري، وتصدير واستيراد نسخة احتياطية JSON موقّعة، وتصدير CSV للجلسات.
 - شغال أوفلاين عبر service worker (`sw.js`).
 
+
+---
+
+## v18 — تصحيح كامل مقابل العقد
+
+الجولة دي مش إضافة ميزات: هي إغلاق الفرق بين اللي التطبيق بيقوله واللي بيعمله. كل بند تحت
+ليه اختبار بيفشل على v17 وبينجح على v18، والاختبارات نفسها بقت 108.
+
+### التغييرات اللي هتحسها
+
+- **الكاش `mzakerati-v18`**، و`APP_VERSION = 'v18'`.
+- **تعديل المادة بيثبت**: الاسم واللون والهدف اليومي والأسبوعي بيفضلوا بعد أي كتابة وبعد إعادة الفتح. (كان الميرج بيعتبر النسخة المخزنة هي الصح في كل حاجة ما عدا الأرشفة، فالتعديل كان بيضيع.)
+- **تقصير جلسة مسجلة بيفضل مقصوص**، وتطويلها بيفضل برضه، وأي تعديل بعد كده (ملاحظة، مادة) بيثبت. (كان الميرج بيحسم باللي نهايته أبعد، وده اختبار طول مش اختبار حداثة.)
+- **المؤقت الملغي مابيرجعش** من تاب تاني: الإلغاء بقى متسجل جوّه البيانات (`clearedAt`) بدل متغير في الصفحة، والميرج بيقراه في الاتجاهين.
+- **الكتابة على المسار الاحتياطي بقت بتدمج** بدل ما تستبدل، فمفيش تاب بياخد سجلات التاني وقت ما قاعدة البيانات لسه بتفتح.
+- **«مذاكرة النهاردة» و«مذاكرة الأسبوع»** بقوا من نفس نافذة الإحصائيات (`rangeOf`)، فمفيش فرق ساعة في 24 أبريل (يوم 23 ساعة) ولا 29 أكتوبر (يوم 25 ساعة). قِيس على v17: الرئيسية 0د والإحصائيات 50د في نفس اللحظة.
+- **مفيش دقايق مستقبلية**: السجل اللي نهايته في المستقبل بيساهم باللي عدّ بس، والشيت بيرفض نهاية لسه مجاتش.
+- **الرجوع لعربي بينضّف كل حاجة**: الشيتات السبعة، الـtoast، شريط التحديث، وأدوات الهيدر — النصوص والـplaceholder والـaria-label. المحادثة مع المساعد بتتعاد باللغة الجديدة.
+- **أشرطة أهداف المواد** بقت بتترسم بنسبة المادة الحقيقية: 0% / 25% / 100%، والـ100% بتاخد اللون الأخضر. (كانت بتحط دالة `pct` نفسها في `style`، فالعرض كان بيقع على عرض كامل.)
+- **التيكر مابيقوّسش شريط بإيده** خلاص: الرسم هو الكاتب الوحيد لعرض الشريط.
+- **النِسب في ردود المساعد** معزولة في تشغيل LTR زي كل نسبة تانية في التطبيق.
+- **العدّ بصيغة عربية صح**: «استراحتين»، «3 استراحات»، «سجلين» في رسالة الاستيراد.
+- **عدّاد النسخة الاحتياطية** بيقول «تغييرات» مش «جلسات» — لأنه بيعدّ تعديلات، مش جلسات.
+- **كل زرار بيوصل 44×44**: اتقاس 108 زرار على أربع شاشات وسبعة شيتات. صفوف الجلسات والمواد بقت `role=button` وبتتفتح بـEnter والمسافة.
+- **الشيت بيعزل الصفحة اللي وراه** (`inert` + `aria-hidden`) والتركيز بيدخل جوّه، و`prefers-reduced-motion` بيوقف الحركة.
+- **فلاتر اليوم والتداخل مبتفضلش** بعد ما تسيب الشاشة: «الجلسات» من الفوتر بيفتح الكل.
+- **الرجوع مابيكدّسش مدخلات**: التطبيق بيعدّ اللي دفعه في الهيستوري، فزرار رجوع واحد بيرجّعك خطوة واحدة، ومابيخرجش من الصفحة بالغلط.
+- **«سيبه من غير ما تحفظ؟»** بقى بيحمي فعلاً: «رجوع» بيرجّع الشيت ومحتواه، وبيسأل تاني في المرة الجاية.
+- **مسح مادة عندها استراحات** بيأرشفها بدل ما يمسحها ويوزّع استراحاتها على «مادة قديمة».
+- **التصدير مابيسجّلش نسخة** غير لما تقول إن الملف اتحفظ.
+- **`?go=stats`** بيفتح الإحصائيات من أول رسمة، مفيش وميض للرئيسية.
+- **14 hook** في `window.APP` كانوا موثّقين ومش موجودين (منهم `mergeStates`)، ودلوقتي موجودين — وده اللي خلّى الميرج قابل للاختبار أصلاً.
+- **4 اختبارات** كانت بتقرا نص الكود (`Function.prototype.toString`) بدل السلوك، بقت بتقيس النتيجة المرسومة: قوس الجلسة، عنوان اليوم، تعليق خريطة الساعات، وسطر قاعدة السلسلة.
+- **مفتاح اللغة بقى اتجاهين**: `lang-both-ways` بيمشي على 4 شاشات و7 شيتات في العربي، وفي الإنجليزي، وبعد الرجوع للعربي، وبيفشل على أي سطر متبقي في أي اتجاه. أسماء صيغ الملفات وأسماء المتصفحات مستثناة لأنها أسماء مش كلام.
+
+### ادعاء ← الاختبار اللي بيثبته
+
+| الادعاء | الاختبار |
+| --- | --- |
+| تعديل المادة بيثبت | `subject-edit-survives` |
+| التقصير والتطويل بيثبتوا | `session-edit-shortens` / `session-edit-lengthens` |
+| التعديل بعد التقصير بيثبت | `session-note-after-shorten` |
+| الإلغاء بيفضل ملغي في تاب تاني | `clear-survives-second-tab` |
+| المسار الاحتياطي بيدمج | `fallback-merges` |
+| «النهاردة» و«الأسبوع» نوافذ تقويمية | `dst-window-day` / `dst-window-week` |
+| مفيش دقايق مستقبلية | `no-future-minutes` / `interval-rejects-future-end` |
+| الرجوع لعربي بينضّف الشيتات | `en-to-ar-clean` / `lang-roundtrip-sheets` |
+| الرجوع بيرجّع الخصائص | `lang-roundtrip-attrs` |
+| الاتجاهين نظيفين | `lang-both-ways` |
+| شريط الهدف بنسبة المادة | `subject-goal-bar` / `goal-bar-after-stop` |
+| نسب المساعد معزولة | `bot-pct-isolated` |
+| عدّ الاستيراد صح | `import-copy-plural` |
+| عدّاد النسخة صادق | `backup-copy-honest` |
+| كل زرار 44×44 | `tap-targets-all` |
+| الصفوف بالكيبورد | `row-reachability` |
+| الشيت مودال | `dialog-modal` |
+| الحركة اختيارية | `reduced-motion` |
+| «الجلسات» بيفتح الكل | `sessions-entry-unfiltered` |
+| الرجوع مش بيكدّس | `history-depth` |
+| «سيبه؟» بيحمي | `dirty-survives-no` |
+| مسح مادة بعدّ الاستراحات | `delete-subject-counts-breaks` |
+| التصدير مش بيدّعي | `backup-not-assumed` |
+| التيكر بيحافظ على إيقاعه | `tick-no-html-writes` |
+| الـhooks موجودة | `debug-surface` |
+
+### ملاحظة على الـ44
+
+أعمدة رسم آخر 14 يوم عرضها 15px، وعرض العمود هو البيانات نفسها: 14 هدف 44px على 390px
+هيغطي كل واحد على اللي جنبه. الأعمدة معلّمة `data-mark="1"` والاختبار بيقول عددها في
+الـdetail بدل ما يسكت عنها. كل اللي مش علامة بيانات بيعدّي 44.
+
+
 ## التشغيل محليًا
 
 ```bash
@@ -17,7 +89,7 @@ python3 -m http.server 8000
 ## الملفات
 
 - `index.html` — التطبيق كله (HTML + CSS + JS في ملف واحد)
-- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v17'`)
+- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v18'`)
 - `manifest.webmanifest` — بيانات التثبيت، الاختصارات، وألوان الشاشة الافتتاحية
 - `ibm-plex-arabic-400-arabic.woff2` … `ibm-plex-arabic-700-latin.woff2` — 8 ملفات خط (4 أوزان × عربي/لاتيني)، بنفس الـ`unicode-range` اللي جوجل بتستخدمه
 - `screenshot-home.png` — صورة 390×844 بيستخدمها المتصفح في شاشة التثبيت
@@ -44,7 +116,7 @@ python3 -m http.server 8000
 3. **DomainEngine** — `withLive`, `addInterval`, `accumulate`, `accBase`, `accFor`, `accWithLive`, `accAll`, `liveTotals`, `rangeOf`, `periodStats`, `dayTotals`, `streaks`.
 4. **UIController** — `render`, `renderStats`, `renderSessions`, `renderSubjects`, `tickPaint`, `openSheet`, `closeSheet`, `askConfirm`, `runDiagnostics`, `boot`.
 
-خريطة الملف: `<head>` (CSP، المانيفست، preload للخط) → `<style>` (كل الـCSS + `@font-face`) → الماركب الثابت (7 شيتات، `#scrim`، `#fabCol`، `#upd`، `#toast`) → IIFE التطبيق → تسجيل الـservice worker → طبقة اللغة.
+خريطة الملف: `<head>` (CSP، المانيفست، preload للخط) → `<style>` (كل الـCSS + `@font-face`) → الماركب الثابت (7 شيتات، `#scrim`، `#upd`، `#toast`) → IIFE التطبيق → تسجيل الـservice worker → طبقة اللغة.
 
 ## التخزين (v15)
 
@@ -98,7 +170,7 @@ python3 -m http.server 8000
 
 `?debug=1` بيطلّع `window.APP` للاختبار. زيادة على v12 فيه:
 
-- `APP.runDiagnostics()` — **79 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
+- `APP.runDiagnostics()` — **108 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
 - `APP.normalize` / `APP.normalizeFull` — الأولى بترجّع الحالة بس، والتانية `{ state, report }`.
 - `APP.mergeStates` / `APP.listSnapshots` / `APP.restoreSnapshot` / `APP.deleteSnapshot` / `APP.storageInfo` / `APP.persistTarget` / `APP.shouldDeferWrite`.
 - `APP.liveTotals` / `APP.accBase` / `APP.screenSig` / `APP.tickCanPaint` / `APP.askConfirm`.
@@ -111,11 +183,11 @@ python3 -m http.server 8000
 
 مفاتيح `localStorage`: `study.v1` (بديل IndexedDB)، `study.boot.v2` (المرآة)، `study.migrated.v2`، `study.dayGoal`، `study.weekGoal`، `study.mute`، `study.lastExport`، `study.dirtyCount`، `study.bannerDismiss`، `study.snooze`، `study.persisted`، `mzakerati.lang`. وIndexedDB `mzakerati_db` فيها `state` و`snapshots`.
 
-الاختبارات الـ79: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
+الاختبارات الـ108: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
 
 اختبارات v16.1 (2): `launch-no-autostart`, `clear-sticks`.
 
-اختبارات v16 الجديدة (33): `streak-dst`, `longest-clipped`, `session-start-count`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `en-coverage`, `en-raw`, `en-idempotent`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-english`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`, `en-datacard`, `en-to-ar-clean`, `en-confirm-raw`, `en-name-raw`.
+اختبارات v16 (32): `streak-dst`, `longest-clipped`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `en-coverage`, `en-raw`, `en-idempotent`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-english`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`, `en-datacard`, `en-to-ar-clean`, `en-confirm-raw`, `en-name-raw`.
 
 ## سجل التغييرات
 
@@ -130,11 +202,11 @@ python3 -m http.server 8000
 اسم المادة اسمه، مش كلمة في القاموس: `en-name-raw` بيتأكد إن أسماء المواد بتفضل زي ما هي في الوضع الإنجليزي، و`en-confirm-raw` بيمشي المسار كامل (ترجمة الجملة، تركيب الاسم، إعادة رسم الشيت) ويتأكد إن «رياضيات» بتفضل «رياضيات» جوه شيت تأكيد إنجليزي.
 
 ### v16.1 — الجلسة اللي كانت بتشتغل لوحدها
-- **الكاش `mzakerati-v17`**، و`APP_VERSION = 'v17'`.
+- **الكاش `mzakerati-v18`**، و`APP_VERSION = 'v18'`.
 - **فتح التطبيق مابقاش يبدأ جلسة**: رابط الفتح (أيقونة الشاشة الرئيسية) بيفضل شايل نفس الـ`?go=start` اللي التطبيق اتثبت بيه، فكل فتحة كانت بتعمل جلسة على آخر مادة اتذاكرت. دلوقتي الـ`go` بيتشال من الرابط ومابيبدأش أي مؤقت؛ الجلسة بتبدأ بدوسة على المادة بس. اختصار «ابدأ مذاكرة» اتشال من المانيڤست، و«إحصائياتي» فضل زي ما هو.
 - **الجلسة اللي بتتلغي مابترجعش**: كل كتابة بتدمج مع المتخزن، والدمج كان بيقرا «مفيش مؤقت شغال» على إنه «رأي مش موجود»، فكل إيقاف أو إلغاء كان بيترجع في أول كتابة بعديه والجلسة كانت ترجع شغالة مع كل فتح. دلوقتي وقت الإلغاء بيتسجل، والدمج بيحترمه: المؤقت اللي بدأ بعد الإلغاء بس هو اللي بيكسب.
 - **سطر الوحدة في دايرة الرئيسية بقى إنجليزي**: «س 15 د» (ساعة وربع) كانت بتطلع «س 15m» في الوضع الإنجليزي، لأن كل قواعد الترجمة كانت مستنية رقم قبل حرف الوحدة.
-- **`APP.runDiagnostics()` بقى 79 اختبار**: `launch-no-autostart` (الرابط مابيبدأش مؤقت) و`clear-sticks` (الإلغاء بيفضل ملغي).
+- **`APP.runDiagnostics()` بقى 108 اختبار**: `launch-no-autostart` (الرابط مابيبدأش مؤقت) و`clear-sticks` (الإلغاء بيفضل ملغي).
 
 ### v16 — التصميم والإحصائيات والمساعد
 - **الكاش `mzakerati-v16`**، و`APP_VERSION = 'v16'`.
