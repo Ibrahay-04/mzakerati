@@ -307,7 +307,7 @@
   .track{height:7px;border-radius:var(--r-pill);background:rgba(255,255,255,.12);margin-top:8px;overflow:hidden;
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
   .track i{display:block;height:100%;border-radius:var(--r-pill);background:var(--accent);transition:width .3s var(--ease)}
-  .track.full i{background:var(--done);border-radius:4px 99px 99px 4px}
+  .track.full i{background:var(--done);border-radius:4px var(--r-pill) var(--r-pill) 4px}
   html[dir=ltr] .track.full i{border-radius:var(--r-pill) 4px 4px 99px}
 
   .card{
@@ -526,7 +526,7 @@
      second signal under the gold ring. */
   .heat .h.peak::after{
     content:'✦';position:absolute;top:1px;inset-inline-end:2px;
-    font-size:8px;line-height:1;color:var(--gold);text-shadow:none;
+    font-size:11px;line-height:1;color:var(--gold);text-shadow:none;
   }
   .heat .h.sel.peak{box-shadow:0 0 0 2px #fff,0 0 14px -1px rgba(227,200,136,.75)}
   .heatAxis{
@@ -1318,8 +1318,8 @@
     .ringBtn{width:38px;height:38px}
     .live .clock{font-size:34px}
     .live .tgt{margin-top:4px;max-width:104px}
-    .live .tgt .tgTop{font-size:10px}
-    .liveSum .k{font-size:10px}
+    .live .tgt .tgTop{font-size:11px}
+    .liveSum .k{font-size:11px}
     .liveSum .v{font-size:12.5px}
   }
   /* the live card's own summary row (A-02) */
@@ -1369,7 +1369,7 @@
   .bm.rich{white-space:normal;min-width:186px}
   .bm .bStat{display:flex;flex-direction:column;gap:2px}
   .bm .bK{font-size:12.5px;color:var(--muted-2);font-weight:650;line-height:1.35}
-  .bm .bV{font-size:25px;font-weight:800;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
+  .bm .bV{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
     font-family:var(--font-num);letter-spacing:-.6px;line-height:1.15}
   .bm .bU{font-size:12.5px;color:var(--accent);font-weight:700}
   .bm .bList{margin-top:9px;display:flex;flex-direction:column;gap:4px}
@@ -3688,10 +3688,10 @@
           '</linearGradient></defs>' +
           '<circle cx="108" cy="108" r="98" fill="none" stroke="rgba(210,174,98,.14)" stroke-width="12"/>' +
           '<g class="bezelTicks" aria-hidden="true">' + bezelTicks(108, 108, 82, 90) + '</g>' +
-          '<circle id="heroArc" cx="108" cy="108" r="98" fill="none" stroke="url(#goldHeroGrad)" stroke-width="12" stroke-linecap="round" ' +
-            'stroke-opacity="' + (dg ? '1' : '0') + '" stroke-dasharray="' + HC.toFixed(2) + '" ' +
+          (dg ? '<circle id="heroArc" cx="108" cy="108" r="98" fill="none" stroke="url(#goldHeroGrad)" stroke-width="12" stroke-linecap="round" ' +
+            'stroke-dasharray="' + HC.toFixed(2) + '" ' +
             'stroke-dashoffset="' + (HC * (1 - heroPct)).toFixed(2) + '" transform="rotate(-90 108 108)" ' +
-            'style="filter:drop-shadow(0 0 12px rgba(210,174,98,.45))"/>' +
+            'style="filter:drop-shadow(0 0 12px rgba(210,174,98,.45))"/>' : '') +
         '</svg>' +
         '<div class="in">' +
           '<span class="lbl">مذاكرة النهاردة</span>' +
@@ -6009,7 +6009,7 @@
           '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
             (t.n ? sesCount(t.n) + ' · ' + fmtDur(t.ms) : 'لسه مفيش جلسات') +
             (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') + '</div></div>' +
-          '<div class="dur" style="font-size:12px;color:var(--accent)">تعديل ‹</div>' +
+          '<div class="dur" style="font-size:12.5px;color:var(--accent)">تعديل ‹</div>' +
         '</div>';
       }
     }
@@ -6020,7 +6020,7 @@
         html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(ar.id) + '" style="opacity:.7">' +
           '<span class="dot" style="background:' + ar.color + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
-          '<div class="dur" style="font-size:12px;color:var(--accent)">رجّع ‹</div>' +
+          '<div class="dur" style="font-size:12.5px;color:var(--accent)">رجّع ‹</div>' +
         '</div>';
       }
     }
