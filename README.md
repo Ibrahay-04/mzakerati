@@ -98,7 +98,7 @@ python3 -m http.server 8000
 
 `?debug=1` بيطلّع `window.APP` للاختبار. زيادة على v12 فيه:
 
-- `APP.runDiagnostics()` — **73 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
+- `APP.runDiagnostics()` — **75 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
 - `APP.normalize` / `APP.normalizeFull` — الأولى بترجّع الحالة بس، والتانية `{ state, report }`.
 - `APP.mergeStates` / `APP.listSnapshots` / `APP.restoreSnapshot` / `APP.deleteSnapshot` / `APP.storageInfo` / `APP.persistTarget` / `APP.shouldDeferWrite`.
 - `APP.liveTotals` / `APP.accBase` / `APP.screenSig` / `APP.tickCanPaint` / `APP.askConfirm`.
@@ -111,13 +111,19 @@ python3 -m http.server 8000
 
 مفاتيح `localStorage`: `study.v1` (بديل IndexedDB)، `study.boot.v2` (المرآة)، `study.migrated.v2`، `study.dayGoal`، `study.weekGoal`، `study.mute`، `study.lastExport`، `study.dirtyCount`، `study.bannerDismiss`، `study.snooze`، `study.persisted`، `mzakerati.lang`. وIndexedDB `mzakerati_db` فيها `state` و`snapshots`.
 
-الاختبارات الـ73: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
+الاختبارات الـ75: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
 
-اختبارات v16 الجديدة (29): `streak-dst`, `longest-clipped`, `session-start-count`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `en-coverage`, `en-raw`, `en-idempotent`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-english`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`.
+اختبارات v16 الجديدة (31): `streak-dst`, `longest-clipped`, `session-start-count`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `en-coverage`, `en-raw`, `en-idempotent`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-english`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`, `en-datacard`, `en-to-ar-clean`.
 
 ## سجل التغييرات
 
 **قاعدة السجل**: كل إصدار بياخد عنوان `### vN`، وأول بند فيه دايمًا اسم الكاش، وبعده بند لكل تغيير المستخدم بيشوفه أو بيحسّه. مفيش بند من غير كود بيتغيّر معاه.
+
+## النسخة الإنجليزية
+
+الزرار `EN` / `ع` في الهيدر بيبدّل اللغة على نفس الصفحة، من غير reload. الترجمة بتحصل وقت الرسم على النصوص اللي التطبيق بيكتبها، واللي بيكتبه المستخدم (اسم مادة، ملاحظة) بيتعلّم `data-raw` وبيعدّي زي ما هو.
+
+`en-coverage` بيمشي على الأربع شاشات، وأربع شيتات، وكوربس المساعد كله (61 سؤال + الشرائح)، وأي نص إنجليزي لسه فيه حرف عربي بيفشل. `en-datacard` بيغطي حالة الحفظ وسطر المساحة، اللي بيتكتبوا بعد ما الـpromise يرجع. `en-to-ar-clean` بيتأكد إن الرجوع لعربي مابيسيبش إنجليزي ومابيرجّعش `dir` لـltr.
 
 ### v16 — التصميم والإحصائيات والمساعد
 - **الكاش `mzakerati-v16`**، و`APP_VERSION = 'v16'`.
@@ -131,7 +137,7 @@ python3 -m http.server 8000
 - **المساعد بقى مساعد بجد**: تطبيع عربي كامل، استخراج كيانات (مادة/فترة/مقياس/موعد)، 21 نية بأوزان، لقطة معرفة واحدة لكل سؤال، خطط محسوبة (طول الجلسة من وسيط جلساتك، العدد، المكان في أفضل ساعة ليك، الراحة من نسبتك الحقيقية، والموعد لو اتقال)، مكتبة 10 طرق مذاكرة مربوطة بأرقامك، تلات أشكال للرد (رقم كبير / قايمة / خطوات)، أزرار تنفيذ جوه الرد، سياق تلات أدوار، تلات ردود مختلفة لما ميفهمش، وإنجليزي من نفس مسار البيانات.
 - **كوربس 61 سؤال** جوه `runDiagnostics` — الأسئلة التمانية اللي كانت بتتجاوب غلط بقت كلها صح.
 - **الإنجليزية بقت بتترجم كلام التطبيق بس**: أسماء المواد والملاحظات اللي كتبها المستخدم متلفّة في `data-raw` والمترجم بيتخطاها، والقاعدة اللي كانت بتعيد كتابة أي عقدة نص فيها حرف وحدة اتشالت، واستكمال بقت Resume.
-- **`APP.runDiagnostics()` بقى 73 اختبار**.
+- **`APP.runDiagnostics()` بقى 75 اختبار**.
 
 ### v15 — البنية التحتية والسرعة والكمال
 - **الكاش `mzakerati-v15`**، و`APP_VERSION = 'v15'` بقى مصدر واحد للرقم بيظهر في كارت البيانات.
