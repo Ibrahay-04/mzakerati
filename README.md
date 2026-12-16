@@ -1,94 +1,94 @@
-# مذاكرتي
+# Mzakrati (مذاكرتي)
 
-تطبيق مذاكرة عربي بيسجّل وقت كل مادة، وبيوريك وين راح وقتك. بيشتغل أوفلاين بالكامل، ومن غير أي مكتبة خارجية.
+An offline-first Arabic study tracker: it logs time per subject and shows you where your time went. No dependencies, no server.
 
-**[افتح التطبيق](https://ibrahay-04.github.io/mzakerati/)**
+**[Open the app](https://ibrahay-04.github.io/mzakerati/)**
 
-## تركّبه على جهازك
+## Install it on your device
 
-التطبيق PWA، يعني بيتثبت من المتصفح وبيشتغل زي أي تطبيق تاني من الشاشة الرئيسية.
+The app is a PWA, so it installs from the browser and runs from the home screen like any other app.
 
-- **آيفون**: افتح الرابط في Safari، دوس على زرار المشاركة، واختار «إضافة إلى الشاشة الرئيسية».
-- **أندرويد**: افتح الرابط في Chrome، ومن القائمة اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».
+- **iPhone**: open the link in Safari, tap the share button, and choose "Add to Home Screen".
+- **Android**: open the link in Chrome, and from the menu choose "Install app" or "Add to Home Screen".
 
-بعد كده بيفتح من الأيقونة زي أي تطبيق، وبيشتغل من غير إنترنت.
+After that it opens from its icon like any app, and it works with no internet.
 
-## بيعمل إيه
+## What it does
 
-- **جلسات**: تبدأ الجلسة من المادة، توقفها وتحفظها. ولو نسيت تقفلها، تعدّل وقت النهاية بعدين.
-- **استراحات** جنب المذاكرة، ومحسوبة في النسبة بينهم.
-- **أهداف** للجلسة واليوم والأسبوع بالدقايق، وكل واحدة ليها شريط تقدّم.
-- **مواد**: لكل مادة لون وهدف، وتقدر تأرشف مادة من غير ما تمسح تاريخها.
-- **إحصائيات** يومي وأسبوعي وشهري، مقارنة بالفترة اللي فاتت، رسم بياني، خريطة ساعات، وسلسلة أيام.
-- **مساعد** بيجاوب من بياناتك انت، من غير ما يبعت حاجة لأي مكان.
-- **صورة ملخص** للفترة، ستوري 1080×1920 أو مربع 1080×1080، تنزلها أو تشاركها.
-- **نسخة احتياطية** JSON موقّعة، وتصدير CSV للجلسات، ولقطات محفوظة ترجع لأي منها.
+- **Sessions**: start a session from a subject, stop it and save it. If you forget to stop it, edit the end time later.
+- **Breaks** next to study time, counted in the ratio between them.
+- **Goals** for the session, the day and the week in minutes, each with a progress bar.
+- **Subjects**: each one has a color and a goal, and you can archive a subject without losing its history.
+- **Stats**: daily, weekly and monthly, compared with the previous period, a chart, an hours heatmap, and a day streak.
+- **Assistant** that answers from your own data, without sending anything anywhere.
+- **Summary image** for the period, a 1080×1920 story or a 1080×1080 square, to download or share.
+- **Backup**: a signed JSON backup, a CSV export of sessions, and saved snapshots you can restore to.
 
-## بياناتك
+## Your data
 
-- كل حاجة بتتخزن على جهازك في IndexedDB، ومعاها مرآة سريعة في `localStorage` عشان يفتح بسرعة.
-- مفيش سيرفر بيستقبل بياناتك، ومفيش تحليلات ولا تتبّع.
-- service worker بيخزّن التطبيق نفسه بعد أول زيارة، فبيشتغل أوفلاين.
-- **خد نسخة احتياطية من «تصدير نسخة» كل فترة** — لو مسحت بيانات المتصفح، النسخة هي اللي ترجّعك.
+- Everything is stored on your device in IndexedDB, with a fast mirror in `localStorage` so it opens quickly.
+- No server receives your data, and there is no analytics and no tracking.
+- A service worker caches the app itself after the first visit, so it works offline.
+- **Take a backup from «تصدير نسخة» now and then**. If you clear your browser data, the backup is what brings you back.
 
-## الملفات
+## Files
 
-- `index.html` — هيكل التطبيق: HTML وCSS ومنطق الواجهة.
-- `assistant.js` — المساعد في ملف لوحده، متفضل منفصل عشان `index.html` يفضل تحت سقف 620 كيلو.
-- `sw.js` — service worker، والكاش الحالي `mzakerati-v24.3`.
-- `manifest.webmanifest` — بيانات التثبيت، والاختصارات، وألوان الشاشة الافتتاحية.
-- `ibm-plex-arabic-*.woff2` — 8 ملفات خط (4 أوزان × عربي/لاتيني)، مستضافة مع التطبيق مش من موقع تاني.
-- `icon.svg` / `icon-180.png` / `icon-192.png` / `icon-512.png` — أيقونات التطبيق.
-- `icon-maskable.svg` / `icon-maskable-512.png` — نسخة أندرويد الماسكابل.
-- `screenshot-home.png` — صورة التثبيت اللي المتصفح بيستخدمها.
-- `docs/` — صور الشاشات.
-- مفيش framework، مفيش build step، مفيش اعتماد على أي مكتبة خارجية.
+- `index.html`: the app shell, HTML, CSS and the interface logic.
+- `assistant.js`: the assistant in its own file, kept separate so `index.html` stays under the 620 KB ceiling.
+- `sw.js`: the service worker, and the current cache is `mzakerati-v24.3`.
+- `manifest.webmanifest`: install metadata, shortcuts, and splash screen colors.
+- `ibm-plex-arabic-*.woff2`: 8 font files (4 weights × Arabic/Latin), hosted with the app instead of another site.
+- `icon.svg` / `icon-180.png` / `icon-192.png` / `icon-512.png`: the app icons.
+- `icon-maskable.svg` / `icon-maskable-512.png`: the Android maskable version.
+- `screenshot-home.png`: the install image the browser uses.
+- `docs/`: screen images.
+- No framework, no build step, and no dependency on any external library.
 
-عشان تجربه محلي: `python3 -m http.server 8000` وبعدين افتح `http://localhost:8000`.
+To try it locally: `python3 -m http.server 8000` and then open `http://localhost:8000`.
 
-## سجل التغييرات
+## Changelog
 
-**قاعدة السجل**: كل إصدار بياخد عنوان `### vN`، وأول بند فيه دايمًا اسم الكاش، وبعده بند لكل تغيير المستخدم بيشوفه أو بيحسّه. مفيش بند من غير كود بيتغيّر معاه.
+**Log rule**: every release gets a `### vN` heading, its first bullet is always the cache name, and after it a bullet for each change the user sees or feels. No bullet without code that changes with it.
 
-أحدث إصدار **v24.3**.
+Latest release **v24.3**.
 
-### v24.3 — التعبئة دايرة على قرص النهاردة
-- الكاش `mzakerati-v24.3`: التدرّج الدهبي بيتغطى مرة واحدة على القرص، فالتعبئة بقت دايرة.
+### v24.3: The fill is a full circle on today's disc
+- Cache `mzakerati-v24.3`: the gold gradient is covered once on the disc, so the fill is now round.
 
-### v24.2 — الإصدار والكاش بيقولوا البيلد الحقيقي
-- الكاش `mzakerati-v24.2`: `APP_VERSION` والكاش بقوا `v24.2`، فكارت البيانات وملف النسخة الاحتياطية بيقولوا البيلد اللي متنزّل فعلاً.
+### v24.2: Version and cache report the real build
+- Cache `mzakerati-v24.2`: `APP_VERSION` and the cache are both `v24.2`, so the data card and the backup file show the build that is actually installed.
 
-### v24.1 — المساعد اتنقل لـ`assistant.js`
-- الكاش `mzakerati-v24.1`: المساعد اتنقل لـ`assistant.js` ورا `window.MZK_ASSIST_FACTORY` عشان `index.html` يفضل تحت سقف 620 كيلو، وجوابين بطّلوا يخترعوا أرقام: نافذة الساعة الأكتر، وخطة اليوم.
+### v24.1: The assistant moved to `assistant.js`
+- Cache `mzakerati-v24.1`: the assistant moved to `assistant.js` behind `window.MZK_ASSIST_FACTORY` so `index.html` stays under the 620 KB ceiling, and two answers stopped making up numbers: the busiest hour window and the day plan.
 
-### v23.5 — المساعد بيحسب من أرقام الجهاز
-- الكاش `mzakerati-v23.5`: المساعد بقى بيستنتج من بيانات الجهاز نفسه، أوفلاين ومن غير أي API.
+### v23.5: The assistant computes from the device's own numbers
+- Cache `mzakerati-v23.5`: the assistant now works things out from the device's own data, offline and with no API.
 
-### v23.4 — مركز واحد للقرص وليبلّه
-- الكاش `mzakerati-v23.4`: حلقة القرص الكبير والليبل اللي جوّاها بقوا على نفس المركز في كل المقاسات.
+### v23.4: One center for the disc and its label
+- Cache `mzakerati-v23.4`: the big disc ring and the label inside it are now on the same center at every size.
 
-### v23.3 — الشريط الكامل طبقة ثابتة
-- الكاش `mzakerati-v23.3`: الشريط اللي بعرض الشاشة بقى طبقة ثابتة مش بتعدّي حدود الشاشة.
+### v23.3: The full-width bar is a fixed layer
+- Cache `mzakerati-v23.3`: the bar that spans the screen width is now a fixed layer and does not cross the screen edges.
 
-### v23.2 — عرض حالات السكون وحدود المقاسات
-- الكاش `mzakerati-v23.2`: عرض حالات السكون اتظبط، والشريط الكامل اتشال، وحدود المقاسات اتحددت.
+### v23.2: Idle state display and size limits
+- Cache `mzakerati-v23.2`: the idle state display was fixed, the full-width bar was removed, and size limits were set.
 
-### v23.1 — كارت الجلسة في الوضع الأفقي
-- الكاش `mzakerati-v23.1`: كارت الجلسة الشغالة في الوضع الأفقي بقى بيدخل في نافذة 390 بكسل، وزرار الإيقاف ظاهر على الشاشة.
+### v23.1: The session card in landscape
+- Cache `mzakerati-v23.1`: the running session card in landscape now fits a 390 px window, and the stop button is visible on screen.
 
-### v23 — مقاسات متجاوبة
-- الكاش `mzakerati-v23`: مقاسات متجاوبة للموبايل والتابلت والديسكتوب، CSS بس من غير أي JavaScript.
+### v23: Responsive sizes
+- Cache `mzakerati-v23`: responsive sizes for phone, tablet and desktop, CSS only with no JavaScript.
 
-### v22 — تنبيه النسخة الاحتياطية اتشال
-- التنبيه «عندك N تغيرات من آخر نسخة احتياطية» مش بيظهر تاني على الرئيسية بأي عدد. النسخة نفسها، وزرارها، وسطر آخر نسخة، واللقطات، كلهم زي ما هما في كارت البيانات.
+### v22: Backup notice removed
+- The "you have N changes since your last backup" notice no longer appears on the home screen at any count. The backup itself, its button, the last backup line and the snapshots all stay as they are in the data card.
 
-### v21 — صورة الملخص
-- زرار «صوّر ملخص الفترة» بيطلع صورة للفترة، ستوري 1080×1920 أو مربع 1080×1080، بتترسم على الجهاز من نفس أرقام الشاشة.
+### v21: Summary image
+- The "capture the period summary" button produces an image of the period, a 1080×1920 story or a 1080×1080 square, drawn on the device from the same numbers on screen.
 
-### v20 — عربي بس
-- اللغة الإنجليزية اتشالت بالكامل: القاموس، والمحوّل، وزرار اللغة، والاتجاه بقى ثابت من اليمين لليسار.
+### v20: Arabic only
+- English was removed completely: the dictionary, the switcher, the language button, and the direction is now fixed right to left.
 
-### v18 — تصحيح كامل مقابل العقد
-- 32 بند لإغلاق الفرق بين اللي التطبيق بيقوله واللي بيعمله، و108 اختبار بيثبتوا كل بند: تعديل المادة بيثبت، والنوافذ تقويمية مش 24 ساعة، ومفيش دقايق مستقبلية، وكل زرار 44×44.
+### v18: Full correction against the contract
+- 32 items closing the gap between what the app says and what it does, and 108 tests that prove each item: editing a subject sticks, windows are calendar-based and not 24 hours, there are no future minutes, and every button is 44×44.
 
-الإصدارات من v2 لحد v16.1 مسجلة في رسائل الكوميتات.
+Releases from v2 through v16.1 are recorded in their commit messages.
