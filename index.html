@@ -957,7 +957,13 @@
   .wd:active .dc{transform:scale(.94)}
 
   .dial{position:relative;width:var(--dial);height:var(--dial);margin:0 auto}
-  .dial svg{display:block;overflow:visible}
+  /* v23.4: the ring is drawn from its box at every tier, the way the live dial
+     already was. Left at its 216x216 attributes the SVG ignored --dial, so on a
+     wide tier the box grew past the ring and the .in block centred itself in the
+     box instead of the ring (ring sat up and right of the label, the label and
+     number crossed the ring); below 216 CSS px the reverse happened and the text
+     spilled out of a ring that was wider than the box. */
+  .dial svg{display:block;overflow:visible;width:100%;height:100%}
   .dial circle{transition:stroke-dashoffset .6s cubic-bezier(.22,1,.36,1)}
   .dial .in{
     position:absolute;inset:0;display:flex;flex-direction:column;
@@ -1679,7 +1685,7 @@
     });
   }
 
-  var APP_VERSION = 'v23.3';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v23.4';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
