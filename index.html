@@ -170,10 +170,19 @@
   /* v19 (item 48): English no longer deletes the date at 390; it says it in the
      short form the app already uses elsewhere. */
   .today .tShort{display:none}
+  /* v19 (item 48): English has more words in the same 63px than Arabic does, so
+     at phone widths the bar lays out in two rows: brand and tools on the first,
+     the date and the streak on the second. The date is the short form and the
+     brand never clips, at 390 and at 320. */
   @media (max-width:429px){
+    html[lang="en"] header{flex-wrap:wrap;row-gap:4px}
+    html[lang="en"] .hdrEnd{display:contents}
+    html[lang="en"] .brand{order:1;flex:0 0 auto;overflow:visible;text-overflow:clip}
+    html[lang="en"] .hdrTools{order:2;margin-inline-start:auto}
+    html[lang="en"] .hdrEnd .today{order:3;flex:0 0 auto;max-width:none;font-size:12.5px;display:inline}
     html[lang="en"] .today .tLong{display:none}
     html[lang="en"] .today .tShort{display:inline}
-    html[lang="en"] .today{max-width:120px}
+    html[lang="en"] .streak{order:4;margin-inline-start:auto}
   }
   @media (max-width:359px){ .hdrEnd:has(.streak) .today{display:none} }
   .nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
@@ -10263,7 +10272,10 @@
     t=t.replace(/\u060C/g,',').replace(/\u061F/g,'?').replace(/[\u0660-\u0669]/g,function(c){return c.charCodeAt(0)-1632;});
     t=t.replace(/(\d[\d,.]* (?:MB|KB)) from (\d[\d,.]* (?:MB|KB))/g,'$1 of $2');
     t=t.replace(/(\d[\d,.]*) (day|days) study\b/g,function(m,n){return n+' study day'+(parseFloat(n)===1?'':'s');});
-    return t.replace(/(\d[\d,.]*) (session|minute|day|hour|subject)(?!s)\b/g,function(m,n,w){return parseFloat(n)===1?m:m+'s';});
+    /* v19: the list was the four nouns that happened to appear when it was
+       written, so "13 change since the last backup" shipped. Any counted noun
+       the dictionary can produce goes through the same rule now. */
+    return t.replace(/(\d[\d,.]*) (session|minute|day|hour|subject|change|record|break|second|week|month|streak|answer|snapshot)(?!s)\b/g,function(m,n,w){return parseFloat(n)===1?m:m+'s';});
   }
   // v16 (D-01, D-04): translate the app's own strings only. A region marked
   // data-raw is copied through untouched, so a subject called "هدف" or a note
