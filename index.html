@@ -1564,7 +1564,7 @@
     });
   }
 
-  var APP_VERSION = 'v21';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v22';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -3491,22 +3491,8 @@
   function bumpDirty(){
     try{ localStorage.setItem('study.dirtyCount', String(bumpDirtyValue(dirtyCount()))); }catch(e){}
   }
-  // "نسخة احتياطية" nudge: 10 new records, or 5 new records once a week has
-  // passed since the last export. Dismissing it buys three quiet days.
-  function backupDue(){
-    var d = dirtyCount();
-    if(d <= 0) return false;
-    // Ten records is a real backlog: it asks again even if it was dismissed.
-    if(d >= 10) return true;
-    if(d < 5) return false;
-    // Five records and a week since the last export, unless it was put off.
-    try{
-      var dis = parseInt(localStorage.getItem('study.bannerDismiss'), 10);
-      if(isFinite(dis) && dis > 0 && Date.now() - dis < 3 * DAY) return false;
-    }catch(e){}
-    var le = lastExport();
-    return (!le || Date.now() - le >= 7 * DAY);
-  }
+  // v22: no automatic backup nudge. Backing up is the user's own action from
+  // the data card; the dirty counter stays only for the "changes since" line.
 
   // The session target lives inside the dial: a countdown line and a slim
   // capsule track. tickTarget() keeps both, plus the ring arc, in step.
@@ -3609,13 +3595,6 @@
         '</span></header>' +
       '<div class="weekStrip">' + weekStrip(state, now) + '</div>' +
       (storageOK ? '' : '<div class="warnBox">المتصفح ده مش بيحفظ البيانات. افتح التطبيق من Chrome أو Safari عشان الجلسات تفضل محفوظة.</div>');
-
-    if(backupDue()){
-      html += '<div class="banner" id="bannerBk">' +
-        '<span>عندك ' + chgCount(dirtyCount()) + ' من آخر نسخة احتياطية. البيانات محفوظة على الجهاز بس.</span>' +
-        '<div class="acts"><button type="button" id="btnBkNow">اعمل نسخة دلوقتي</button>' +
-        '<button type="button" class="ghost" id="btnBkLater">بعدين</button></div></div>';
-    }
 
     if(act){
       var isBrk = act.type === 'break';
@@ -3869,11 +3848,6 @@
     if((el = document.getElementById('btnFirstSubj'))) el.addEventListener('click', function(){ openSubjectSheet(null); });
     if((el = document.getElementById('btnExport'))) el.addEventListener('click', doExport);
     if((el = document.getElementById('btnImport'))) el.addEventListener('click', function(){ document.getElementById('fileIn').click(); });
-    if((el = document.getElementById('btnBkNow'))) el.addEventListener('click', doExport);
-    if((el = document.getElementById('btnBkLater'))) el.addEventListener('click', function(){
-      try{ localStorage.setItem('study.bannerDismiss', String(Date.now())); }catch(e){}
-      render();
-    });
     if((el = document.getElementById('liveNote'))){
       var clearBtn = document.getElementById('btnClearNote');
       var syncClear = function(){
@@ -7474,26 +7448,29 @@
       add('import-copy-plural', ok, '"' + two + '" / "' + three + '"');
     });
 
-    // V18-16: the backup nudge does not call a change counter a session count.
+    // V22: Home never shows a backup nudge, at any change count; the change
+    // counter is still worded honestly where it is shown (the assistant line).
     step(function(){
       var ls0 = lsSnapshot(), d0 = dirtyCount();
-      var banner = '', line = '';
+      var found = [], line = '';
       try{
-        for(var i = 0; i < 12; i++) bumpDirty();
+        var counts = [0, 3, 5, 12, 40];
         var store0 = store, rev0 = rev, sig0 = paintedSig;
-        rev++; accCacheClear(); paintedSig = '';
         try{
-          screen = 'home'; render();
-          var b = document.getElementById('bannerBk');
-          banner = b ? (b.textContent || '') : '';
+          for(var k = 0; k < counts.length; k++){
+            try{ localStorage.setItem('study.dirtyCount', String(counts[k])); localStorage.removeItem('study.lastExport'); }catch(e){}
+            rev++; accCacheClear(); paintedSig = '';
+            screen = 'home'; render();
+            if(document.getElementById('bannerBk') || document.getElementById('btnBkNow') || document.getElementById('btnBkLater')) found.push(counts[k]);
+          }
         }finally{ store = store0; rev = rev0 + 1; accCacheClear(); paintedSig = sig0; }
+        try{ for(var i = 0; i < 12; i++) bumpDirty(); }catch(e){}
         var now = Date.now(), fx = botFx('F1', now);
         var r = botAnswer('ايه حالة نسختي الاحتياطية؟', fx, now, {});
         if(r) line = botPlain(r, false);
       }finally{ lsRestore(ls0); }
-      var ok = banner.length > 0 && banner.indexOf('تغيير') > -1 && banner.indexOf('متسجلة') < 0 &&
-        banner.indexOf('جلسة') < 0 && line.indexOf('تغيير') > -1 && line.indexOf('متسجلة') < 0;
-      add('backup-copy-honest', ok, 'banner: "' + banner.slice(0, 70) + '" · assistant: "' +
+      var ok = found.length === 0 && typeof backupDue === 'undefined' && line.indexOf('تغيير') > -1 && line.indexOf('متسجلة') < 0;
+      add('home-no-backup-nudge', ok, 'banner seen at counts: [' + found.join(',') + '] · assistant: "' +
         line.replace(/\s+/g, ' ').slice(0, 70) + '" (dirty was ' + d0 + ')');
     });
 
@@ -10352,7 +10329,7 @@
       findClash: findClash, openSubjectSheet: openSubjectSheet, saveSubject: saveSubject,
       openEndSheet: openEndSheet, saveEnd: saveEnd,
       openTargetSheet: openTargetSheet, setTarget: setTarget, openGoalSheet: openGoalSheet, saveGoal: saveGoal,
-      dayGoal: dayGoal, backupDue: backupDue, dirtyCount: dirtyCount, bumpDirty: bumpDirty,
+      dayGoal: dayGoal, dirtyCount: dirtyCount, bumpDirty: bumpDirty,
       sesCount: sesCount, dayCount: dayCount, heroParts: heroParts, chime: chime,
       setStatsKind: function(k){ statsKind = k; periodOffset = 0; }, setChartSpan: function(v){ chartSpan = v; },
       // ---- v12 hooks ----
