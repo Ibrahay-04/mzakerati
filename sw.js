@@ -1,4 +1,4 @@
-/* مذاكرتي — offline shell (v11.1).
+/* مذاكرتي — offline shell (v12).
    Bump CACHE on every change.
 
    v11 rules:
@@ -12,7 +12,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v11.1';
+var CACHE = 'mzakerati-v12';
 var FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 var ASSETS = [
   './',
@@ -49,6 +49,25 @@ self.addEventListener('install', function(e){
 // A page can ask a waiting worker to take over (used by the update bar).
 self.addEventListener('message', function(e){
   if(e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+// v12: a target notification belongs to the app, not to a second copy of it.
+// Tapping it closes the notification and brings an open window forward, or
+// opens the app when there is none.
+self.addEventListener('notificationclick', function(e){
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list){
+      for(var i = 0; i < list.length; i++){
+        var c = list[i];
+        if(c.url.indexOf(self.registration.scope) === 0 && c.focus){
+          return c.focus().catch(function(){ return null; });
+        }
+      }
+      if(self.clients.openWindow) return self.clients.openWindow('./');
+      return null;
+    }).catch(function(){})
+  );
 });
 
 self.addEventListener('activate', function(e){

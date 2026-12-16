@@ -237,6 +237,22 @@
     background:var(--gold-grad);color:var(--accent-ink);font-weight:700;
     box-shadow:0 8px 18px -10px rgba(229,185,76,.95);
   }
+  /* v12: the period navigator that sits under the tabs */
+  .stNav{
+    display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;
+    background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 6px;
+    box-shadow:var(--spec);
+  }
+  .stNav button{
+    background:none;border:0;color:var(--muted);font-size:11.5px;font-weight:650;
+    padding:6px 10px;border-radius:999px;cursor:pointer;white-space:nowrap;font-family:inherit;
+  }
+  .stNav button:disabled{opacity:.36;cursor:default}
+  .stNav button:not(:disabled):active{background:rgba(255,255,255,.06)}
+  .stNavLbl{
+    flex:1;min-width:0;text-align:center;font-size:12px;font-weight:700;color:var(--text);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;
+  }
 
   /* ---------- stats: hero infographic ---------- */
   .heroCard{padding-bottom:14px}
@@ -872,12 +888,16 @@
   #btnQuickResume .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
   #btnQuickResume .pl{width:14px;height:14px;flex:none;display:block;color:var(--gold-bright)}
   #btnQuickResume:active{transform:scale(.97)}
-  #btnQuickBreak{
+  #btnQuickBreak,#btnQuickResumeStudy{
     width:100%;margin-top:10px;height:42px;border-radius:999px;cursor:pointer;
     display:inline-flex;align-items:center;justify-content:center;gap:7px;
     background:rgba(61,220,151,.14);border:1px solid rgba(61,220,151,.4);color:#8CF0C4;
     font-size:13px;font-weight:700;box-shadow:var(--spec);
   }
+  /* v12: the goals card header carries the يومي/أسبوعي toggle, and the edit
+     button sits on its own line under it without adding a seam to the list */
+  .goalTop{display:flex;justify-content:flex-end;margin-bottom:2px}
+  .goalTop + .goal{border-top:0;padding-top:0}
   .chipRow{
     display:flex;gap:5px;overflow-x:auto;margin-top:8px;padding-bottom:2px;
     scrollbar-width:none;-webkit-overflow-scrolling:touch;
@@ -945,6 +965,7 @@
   <div class="field"><label for="subjName">اسم المادة</label><input id="subjName" type="text" maxlength="24" autocomplete="off" placeholder="مثلاً: إحصاء"></div>
   <div class="field"><label>اللون</label><div class="swatches" id="swatches"></div></div>
   <div class="field"><label for="subjGoal">هدف يومي بالدقايق (اختياري)</label><input id="subjGoal" type="number" inputmode="numeric" min="0" max="1440" step="5" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
+  <div class="field"><label for="subjWeeklyGoal">هدف أسبوعي بالدقايق (اختياري)</label><input id="subjWeeklyGoal" type="number" inputmode="numeric" min="0" max="10080" step="15" autocomplete="off" placeholder="مثلاً 300 = 5 ساعات في الأسبوع"></div>
   <div class="err" id="subjErr"></div>
   <button class="bigBtn pri" type="button" id="subjSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="subjDel">مسح المادة</button>
@@ -998,6 +1019,7 @@
   <div class="top"><h2 id="goalTitle">هدف اليوم الكلي</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <p style="font-size:12.5px;color:#9A9282;line-height:1.75;margin:0">هدف مذاكرة كلي لليوم، جانب أهداف المواد.</p>
   <div class="field"><label for="goalMin">بالدقايق (240 = 4 ساعات)</label><input id="goalMin" type="number" inputmode="numeric" min="1" max="1440" step="15" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
+  <div class="field"><label for="weekGoalMin">هدف الأسبوع الكلي بالدقايق (اختياري)</label><input id="weekGoalMin" type="number" inputmode="numeric" min="1" max="10080" step="30" autocomplete="off" placeholder="مثلاً 1500 = 25 ساعة"></div>
   <button class="bigBtn pri" type="button" id="goalSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="goalClear">مسح الهدف</button>
 </div>
@@ -1340,7 +1362,7 @@
     if(!storageOK || !st) return;
     try{
       localStorage.setItem(MIRROR_KEY, JSON.stringify({
-        active: st.active || null, subjects: st.subjects || [], dayGoal: dayGoal(), mute: isMuted(),
+        active: st.active || null, subjects: st.subjects || [], dayGoal: dayGoal(), weekGoal: weekGoal(), mute: isMuted(),
         rev: rev, at: Date.now()
       }));
     }catch(e){}
@@ -1489,6 +1511,9 @@
         name: name,
         color: cleanColor(s.color) || COLORS[subjects.length % COLORS.length],
         goal: numOrNull(s.goal, 1, 1440),
+        // v12: a weekly target per subject. A university week is not seven
+        // identical days, so the fair target for a subject is per week.
+        weeklyGoal: numOrNull(s.weeklyGoal, 1, 10080),
         archived: s.archived === true
       });
     }
@@ -1723,25 +1748,35 @@
     return accWithLive(base, act, 0, now + 1, now);
   }
 
-  function rangeOf(kind, st, now){
+  // offset shifts the window back in whole periods: 0 is the current one, -1
+  // the one before it. 'all' ignores it, because there is nothing behind it.
+  function rangeOf(kind, st, now, offset){
+    offset = offset || 0;
     var t0 = midnight(now);
     if(kind === 'week'){
-      var ws = startOfWeek(now);
-      return { kind: 'week', from: ws, to: ws + 7 * DAY, pFrom: ws - 7 * DAY, pTo: ws, label: 'الأسبوع ده' };
+      var ws = addDays(startOfWeek(now), offset * 7);
+      var wl = offset === 0 ? 'الأسبوع ده'
+        : (offset === -1 ? 'الأسبوع اللي فات' : fmtDayShort(ws) + ' – ' + fmtDayShort(addDays(ws, 6)));
+      return { kind: 'week', from: ws, to: addDays(ws, 7), pFrom: addDays(ws, -7), pTo: ws, label: wl, offset: offset };
     }
     if(kind === 'month'){
       var d = new Date(now);
-      var ms = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-      var me = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
-      var ps = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime();
-      return { kind: 'month', from: ms, to: me, pFrom: ps, pTo: ms, label: 'الشهر ده' };
+      var tgt = new Date(d.getFullYear(), d.getMonth() + offset, 1);
+      var ms = tgt.getTime();
+      var me = new Date(tgt.getFullYear(), tgt.getMonth() + 1, 1).getTime();
+      var ps = new Date(tgt.getFullYear(), tgt.getMonth() - 1, 1).getTime();
+      var ml = offset === 0 ? 'الشهر ده'
+        : (offset === -1 ? 'الشهر اللي فات' : MONTHS[tgt.getMonth()] + ' ' + tgt.getFullYear());
+      return { kind: 'month', from: ms, to: me, pFrom: ps, pTo: ms, label: ml, offset: offset };
     }
     if(kind === 'all'){
       var first = st.sessions.length ? st.sessions[0].s : t0;
       if(st.active && st.active.s < first) first = st.active.s;
-      return { kind: 'all', from: midnight(first), to: now + 1, pFrom: null, pTo: null, label: 'كل الوقت' };
+      return { kind: 'all', from: midnight(first), to: now + 1, pFrom: null, pTo: null, label: 'كل الوقت', offset: 0 };
     }
-    return { kind: 'day', from: t0, to: t0 + DAY, pFrom: t0 - DAY, pTo: t0, label: 'النهاردة' };
+    var d0 = addDays(t0, offset);
+    var dl = offset === 0 ? 'النهاردة' : (offset === -1 ? 'أمس' : fmtDayLong(d0));
+    return { kind: 'day', from: d0, to: addDays(d0, 1), pFrom: addDays(d0, -1), pTo: d0, label: dl, offset: offset };
   }
 
   function periodStats(st, from, to, now){
@@ -1808,6 +1843,8 @@
   var state = null;
   var screen = 'home';
   var statsKind = 'week';
+  var periodOffset = 0;   // 0 = the current period, -1 = the one before it
+  var goalTab = 'day';    // home goals card: 'day' or 'week'
   var chartSpan = 14;
   var heatScope = 'all';    // hour map: the active tab's period, or all recorded time
   var lastAction = null;      // {kind:'delete-session'|..., id} for the undo button
@@ -2116,6 +2153,16 @@
   function dayGoal(){
     try{ var v = parseInt(localStorage.getItem('study.dayGoal'), 10); return isFinite(v) && v > 0 ? v : 0; }catch(e){ return 0; }
   }
+  // The overall weekly target lives beside the daily one, in the same shape.
+  function weekGoal(){
+    try{ var v = parseInt(localStorage.getItem('study.weekGoal'), 10); return isFinite(v) && v > 0 ? v : 0; }catch(e){ return 0; }
+  }
+  function saveWeekGoal(v){
+    try{
+      if(!v) localStorage.removeItem('study.weekGoal');
+      else localStorage.setItem('study.weekGoal', String(v));
+    }catch(e){}
+  }
   function lastExport(){
     try{ var v = parseInt(localStorage.getItem('study.lastExport'), 10); return isFinite(v) && v > 0 ? v : 0; }catch(e){ return 0; }
   }
@@ -2263,10 +2310,8 @@
         '</div>' +
         '<div class="twin">' +
           '<div class="twinCard"><span class="k">بدأت الساعة</span><span class="v" dir="ltr">' + fmtTime(act.s) + '</span></div>' +
-          (isBrk
-            ? '<div class="twinCard"><span class="k">الحالة</span><span class="v">استراحة</span></div>'
-            : '<button class="twinCard" type="button" id="btnTarget"><span class="k">هدف الجلسة</span><span class="v">' +
-                (act.target ? act.target + ' <small>دقيقة</small>' : 'تحديد هدف') + '</span></button>') +
+          '<button class="twinCard" type="button" id="btnTarget"><span class="k">' + (isBrk ? 'هدف الاستراحة' : 'هدف الجلسة') + '</span><span class="v">' +
+            (act.target ? act.target + ' <small>دقيقة</small>' : 'تحديد هدف') + '</span></button>' +
         '</div>' +
         (isBrk ? '' :
           '<div class="noteWrap"><input class="noteIn" id="liveNote" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
@@ -2274,7 +2319,10 @@
           noteChipsHtml(String(act.note || ''), 'liveChips')) +
         (act.type === 'study' && act.targetHit
           ? '<button type="button" id="btnQuickBreak"><span class="btnIco">' + ICO.cup + '</span><span>خُد استراحة دلوقتي</span></button>'
-          : '') +
+          : (isBrk && act.targetHit
+            ? '<button type="button" id="btnQuickResumeStudy"><span class="btnIco">' + ICO.playBig + '</span><span>' +
+                (act.sid ? 'ارجع لـ ' + esc(subjectName(state, act.sid)) : 'ارجع للمذاكرة دلوقتي') + '</span></button>'
+            : '')) +
         '<div class="acts">' +
           '<button class="stop withIco" type="button" id="btnStop"><span class="btnIco">' + ICO.stopSq + '</span><span>إيقاف وحفظ</span></button>' +
         '</div>' +
@@ -2351,14 +2399,44 @@
     }
 
     var goals = state.subjects.filter(function(s){ return !s.archived && s.goal; });
-    if(live.length || dg){
-      // Nothing to list under the title means no dead padding under it.
-      var bareTitle = !dg && !goals.length;
-      html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px' + (bareTitle ? ';margin-bottom:0' : '') + '">' +
-        '<span>هدف النهاردة</span>' +
-        '<button type="button" id="btnDayGoal">' +
-          (dg ? 'هدف اليوم الكلي · تعديل' : 'حدّد هدف يومي كلي') + '</button></div>';
-      if(dg){
+    var wgoals = state.subjects.filter(function(s){ return !s.archived && s.weeklyGoal; });
+    var wgk = weekGoal();
+    if(live.length || dg || wgk || wgoals.length){
+      html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+        '<span>' + (goalTab === 'week' ? 'هدف الأسبوع' : 'هدف النهاردة') + '</span>' +
+        '<span class="seg" id="goalTabSeg" role="tablist" aria-label="يومي أو أسبوعي">' +
+          '<button type="button" data-gtab="day" role="tab" aria-selected="' + (goalTab === 'day' ? 'true' : 'false') + '" class="' + (goalTab === 'day' ? 'on' : '') + '">يومي</button>' +
+          '<button type="button" data-gtab="week" role="tab" aria-selected="' + (goalTab === 'week' ? 'true' : 'false') + '" class="' + (goalTab === 'week' ? 'on' : '') + '">أسبوعي</button>' +
+        '</span></div>' +
+        '<div class="goalTop"><button type="button" id="btnDayGoal">' +
+          (goalTab === 'week'
+            ? (wgk ? 'هدف الأسبوع الكلي · تعديل' : 'حدّد هدف أسبوعي كلي')
+            : (dg ? 'هدف اليوم الكلي · تعديل' : 'حدّد هدف يومي كلي')) + '</button></div>';
+      if(goalTab === 'week'){
+        if(wgk){
+          var wgp = Math.min(100, Math.round((weekStudy.ms / (wgk * 60000)) * 100));
+          html += '<div class="goal' + (wgp >= 100 ? ' full' : '') + '">' +
+            '<div class="gl"><span class="dot" style="background:var(--accent)"></span><span class="nm">إجمالي المذاكرة</span>' +
+            '<span class="vl" id="weekGoalVl">' + fmtDur(weekStudy.ms) + ' / ' + fmtDur(wgk * 60000) + '</span>' +
+            '<span class="pc" id="weekGoalPc">' + wgp + '%</span></div>' +
+            '<div class="track' + (wgp >= 100 ? ' full' : '') + '"><i id="weekGoalBar" style="width:' + wgp + '%"></i></div>' +
+          '</div>';
+        }
+        for(var wq = 0; wq < wgoals.length; wq++){
+          var wsub = wgoals[wq], wdone = weekStudy.bySubj[wsub.id] || 0;
+          var wpct = Math.min(100, Math.round((wdone / (wsub.weeklyGoal * 60000)) * 100));
+          html += '<div class="goal' + (wpct >= 100 ? ' full' : '') + '" data-goal-sid="' + esc(wsub.id) + '" role="button" tabindex="0">' +
+            '<div class="gl"><span class="dot" style="background:' + wsub.color + '"></span><span class="nm">' + esc(wsub.name) + '</span>' +
+            '<span class="vl" id="wgvl_' + esc(wsub.id) + '">' + fmtDur(wdone) + ' / ' + fmtDur(wsub.weeklyGoal * 60000) + '</span>' +
+            '<span class="pc" id="wgpc_' + esc(wsub.id) + '">' + wpct + '%</span></div>' +
+            '<div class="track' + (wpct >= 100 ? ' full' : '') + '"><i id="wgbar_' + esc(wsub.id) + '" style="width:' + wpct + '%;background:' + (wpct >= 100 ? 'var(--green)' : wsub.color) + '"></i></div>' +
+          '</div>';
+        }
+        if(!wgk && !wgoals.length){
+          html += '<div class="goalHint">مفيش أهداف أسبوعية لسه — حدّد هدف الأسبوع الكلي من الزرار اللي فوق، أو هدف أسبوعي لكل مادة من «تعديل» جنب المواد.</div>';
+        }
+      }
+      if(goalTab === 'day' && dg){
         var dpct = Math.min(100, Math.round((todayStudy.ms / (dg * 60000)) * 100));
         html += '<div class="goal' + (dpct >= 100 ? ' full' : '') + '">' +
           '<div class="gl"><span class="dot" style="background:var(--accent)"></span><span class="nm">إجمالي المذاكرة</span>' +
@@ -2367,10 +2445,10 @@
           '<div class="track' + (dpct >= 100 ? ' full' : '') + '"><i id="dayGoalBar" style="width:' + dpct + '%"></i></div>' +
         '</div>';
       }
-      if(!dg && !goals.length){
+      if(goalTab === 'day' && !dg && !goals.length){
         html += '<div class="goalHint">تقدر تحدد هدف يومي كلي من الزرار اللي فوق، أو تدوس «تعديل» جنب المواد وتحدد هدف لكل مادة.</div>';
       }
-      for(var g = 0; g < goals.length; g++){
+      for(var g = 0; goalTab === 'day' && g < goals.length; g++){
         var sub = goals[g], done = todayStudy.bySubj[sub.id] || 0;
         var pct = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
         // Each goal track carries its own subject colour, so a glance down the
@@ -2482,6 +2560,17 @@
           e.preventDefault();
           openSubjectSheet(e.currentTarget.getAttribute('data-goal-sid'));
         }
+      });
+    }
+    var gtabs = app.querySelectorAll('[data-gtab]');
+    for(var gt = 0; gt < gtabs.length; gt++){
+      gtabs[gt].addEventListener('click', function(e){
+        var v = e.currentTarget.getAttribute('data-gtab');
+        var next = v === 'week' ? 'week' : 'day';
+        if(next === goalTab) return;
+        goalTab = next;
+        haptic(8);
+        render();
       });
     }
     var subs = app.querySelectorAll('[data-subj]');
@@ -2616,7 +2705,45 @@
       }
 
       var ws = startOfWeek(now);
-      setTxt('weekMs', fmtDur(accStudy(state, ws, ws + 7 * DAY, now).ms));
+      var wAcc = accStudy(state, ws, ws + 7 * DAY, now);
+      setTxt('weekMs', fmtDur(wAcc.ms));
+
+      // The weekly tab of the goals card ticks with the timer too, so the bar
+      // the student is watching moves every second instead of only on reload.
+      if(goalTab === 'week'){
+        var wgk0 = weekGoal();
+        if(wgk0){
+          var wp0 = Math.min(100, Math.round((wAcc.ms / (wgk0 * 60000)) * 100));
+          setTxt('weekGoalVl', fmtDur(wAcc.ms) + ' / ' + fmtDur(wgk0 * 60000));
+          setTxt('weekGoalPc', wp0 + '%');
+          var wgb0 = document.getElementById('weekGoalBar');
+          if(wgb0){
+            wgb0.style.width = wp0 + '%';
+            if(wgb0.parentElement){
+              wgb0.parentElement.classList.toggle('full', wp0 >= 100);
+              if(wgb0.parentElement.parentElement) wgb0.parentElement.parentElement.classList.toggle('full', wp0 >= 100);
+            }
+          }
+        }
+        if(act.type === 'study'){
+          var wsub0 = subjectById(state, act.sid);
+          if(wsub0 && wsub0.weeklyGoal){
+            var wd0 = wAcc.bySubj[act.sid] || 0;
+            var wp1 = Math.min(100, Math.round((wd0 / (wsub0.weeklyGoal * 60000)) * 100));
+            setTxt('wgvl_' + act.sid, fmtDur(wd0) + ' / ' + fmtDur(wsub0.weeklyGoal * 60000));
+            setTxt('wgpc_' + act.sid, wp1 + '%');
+            var wgb1 = document.getElementById('wgbar_' + act.sid);
+            if(wgb1){
+              wgb1.style.width = wp1 + '%';
+              wgb1.style.background = wp1 >= 100 ? 'var(--green)' : subjectColor(state, act.sid);
+              if(wgb1.parentElement){
+                wgb1.parentElement.classList.toggle('full', wp1 >= 100);
+                if(wgb1.parentElement.parentElement) wgb1.parentElement.parentElement.classList.toggle('full', wp1 >= 100);
+              }
+            }
+          }
+        }
+      }
 
       tickTarget(act, now);
 
@@ -2624,6 +2751,34 @@
         warnShownFor = act.s;
         render();
       }
+  }
+
+  // A locked phone suspends the Web Audio chime, so the same moment is also
+  // announced through the system notification shade when the user allowed it.
+  function sendTargetNotification(act){
+    if(!act || !act.target) return;
+    try{
+      if(!('Notification' in window) || Notification.permission !== 'granted') return;
+      var title, body;
+      if(act.type === 'break'){
+        title = 'خلصت الاستراحة! ⏱️';
+        body = 'عدّت ' + act.target + ' دقيقة راحة — يلا نرجع نكمل مذاكرة.';
+      }else{
+        title = 'خلص هدف المذاكرة! 🎯';
+        body = 'أنجزت ' + act.target + ' دقيقة في ' + subjectName(state, act.sid) + ' — تقدر تاخد استراحة أو تكمل.';
+      }
+      var opts = { body: body, icon: './icon-192.png', badge: './icon-192.png', tag: 'mzakerati-target', renotify: true, dir: 'rtl', lang: 'ar' };
+      var plain = function(){
+        try{ new Notification(title, { body: body, icon: './icon-192.png' }); }catch(e){}
+      };
+      if(navigator.serviceWorker && navigator.serviceWorker.controller && navigator.serviceWorker.ready){
+        navigator.serviceWorker.ready.then(function(reg){
+          return reg.showNotification(title, opts);
+        }).catch(plain);
+      }else{
+        plain();
+      }
+    }catch(e){}
   }
 
   // The optional session target: a countdown that keeps counting past zero,
@@ -2649,23 +2804,37 @@
       chime();
       var lv = document.querySelector('.live');
       if(lv) lv.classList.add('done');
-      // The quick-break button belongs to the moment the target lands, and the
-      // ticker never re-renders: it is inserted in place, above the stop row.
+      // The quick action belongs to the moment the target lands, and the ticker
+      // never re-renders: it is inserted in place, above the stop row.
       var acts = document.querySelector('.live .acts');
-      if(acts && !document.getElementById('btnQuickBreak')){
-        var qb = document.createElement('button');
-        qb.type = 'button';
-        qb.id = 'btnQuickBreak';
-        qb.innerHTML = '<span class="btnIco">' + ICO.cup + '</span><span>خُد استراحة دلوقتي</span>';
-        qb.addEventListener('click', quickBreak);
-        acts.parentNode.insertBefore(qb, acts);
+      if(act.type === 'break'){
+        if(acts && !document.getElementById('btnQuickResumeStudy')){
+          var rs = document.createElement('button');
+          rs.type = 'button';
+          rs.id = 'btnQuickResumeStudy';
+          rs.innerHTML = '<span class="btnIco">' + ICO.playBig + '</span><span>' +
+            (act.sid ? 'ارجع لـ ' + esc(subjectName(state, act.sid)) : 'ارجع للمذاكرة دلوقتي') + '</span>';
+          rs.addEventListener('click', toggleBreak);
+          acts.parentNode.insertBefore(rs, acts);
+        }
+        showToast('خلصت مدة الاستراحة — جاهز نرجع؟');
+      }else{
+        if(acts && !document.getElementById('btnQuickBreak')){
+          var qb = document.createElement('button');
+          qb.type = 'button';
+          qb.id = 'btnQuickBreak';
+          qb.innerHTML = '<span class="btnIco">' + ICO.cup + '</span><span>خُد استراحة دلوقتي</span>';
+          qb.addEventListener('click', quickBreak);
+          acts.parentNode.insertBefore(qb, acts);
+        }
+        showToast('وصلت هدف الـ' + act.target + ' دقيقة — كمّل لو حابب');
       }
-      showToast('وصلت هدف الـ' + act.target + ' دقيقة — كمّل لو حابب');
+      sendTargetNotification(act);
     }
   }
 
   /* ---------- stats screen ---------- */
-  function openStats(){ screen = 'stats'; renderStats(); }
+  function openStats(){ screen = 'stats'; periodOffset = 0; renderStats(); }
 
   function badgeFor(cur, prev){
     if(prev === null || prev === undefined) return '<span class="badge mid">أول فترة</span>';
@@ -2697,16 +2866,50 @@
       '<div class="k">' + k + '</div></div>';
   }
 
+  // v12: how the study time was actually spent, from the quick-tag chips the
+  // session notes already carry. Anything typed by hand lands in "أنشطة أخرى"
+  // and an untagged session in "بدون تصنيف", so the buckets always add up.
+  var ACT_COLORS = {
+    'مراجعة': '#E5B94C', 'حل مسائل': '#3DDC97', 'محاضرة': '#7FB3E8', 'تلخيص': '#F59E0B',
+    'تطبيق عملي': '#B78CF0', 'أنشطة أخرى': '#8FA6C4', 'بدون تصنيف': '#6B6457'
+  };
+  function activityBreakdown(cur){
+    var chips = {}, by = {}, total = 0, hasNote = false;
+    for(var c = 0; c < NOTE_CHIPS.length; c++) chips[normAr(NOTE_CHIPS[c])] = NOTE_CHIPS[c];
+    var items = (cur && cur.study && cur.study.items) ? cur.study.items : [];
+    for(var i = 0; i < items.length; i++){
+      var it = items[i], raw = String(it.note === null || it.note === undefined ? '' : it.note).trim(), key;
+      if(!raw){ key = 'بدون تصنيف'; }
+      else{
+        hasNote = true;
+        key = chips[normAr(raw)] || 'أنشطة أخرى';
+      }
+      by[key] = (by[key] || 0) + it.ms;
+      total += it.ms;
+    }
+    var rows = [];
+    for(var k in by){
+      if(by[k] > 0){
+        rows.push({ name: k, ms: by[k], pct: total > 0 ? Math.round((by[k] / total) * 100) : 0, color: ACT_COLORS[k] || '#8FA6C4' });
+      }
+    }
+    rows.sort(function(a, b){ return b.ms - a.ms; });
+    return { rows: rows, total: total, hasNote: hasNote };
+  }
+
   function renderStats(){
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
     var now = Date.now();
-    var r = rangeOf(statsKind, state, now);
+    var r = rangeOf(statsKind, state, now, periodOffset);
     var cur = periodStats(state, r.from, r.to, now);
     var prev = r.pFrom === null ? null : periodStats(state, r.pFrom, r.pTo, now);
     var stk = streaks(state, now);
     var tabName = { day: 'النهاردة', week: 'الأسبوع', month: 'الشهر', all: 'الكل' };
     var prevName = { day: 'أمس', week: 'الأسبوع اللي فات', month: 'الشهر اللي فات', all: '' };
+    // In a past period the comparison is the period before it, so the label has
+    // to name that one instead of saying "yesterday" about last Tuesday.
+    if(prev && periodOffset !== 0 && statsKind !== 'all') prevName[statsKind] = rangeOf(statsKind, state, now, periodOffset - 1).label;
 
     // average per day: only the days of the period that have actually happened
     var elapsedTo = Math.min(now, r.to);
@@ -2729,6 +2932,12 @@
           return '<button type="button" data-kind="' + k + '" class="' + (statsKind === k ? 'on' : '') + '">' + tabName[k] + '</button>';
         }).join('') +
       '</div>' +
+      (statsKind === 'all' ? '' :
+        '<div class="stNav">' +
+          '<button type="button" id="stPrev">‹ الفترة السابقة</button>' +
+          '<span class="stNavLbl" id="stPeriod">' + esc(r.label) + '</span>' +
+          '<button type="button" id="stNext"' + (periodOffset >= 0 ? ' disabled aria-disabled="true"' : '') + '>الفترة التالية ›</button>' +
+        '</div>') +
 
       /* hero infographic: total + trend pill + focus/break stacked bar */
       '<div class="card heroCard">' +
@@ -2807,6 +3016,24 @@
         '<div class="inset">' + legend + '</div></div>';
     }else{
       html += '<div class="card"><div class="cardTitle">نصيب كل مادة</div><div class="empty" style="margin-top:0;border:0;padding:0">مفيش مذاكرة متسجلة في الفترة دي.</div></div>';
+    }
+
+    /* v12: activity-type breakdown, in the same inset pattern as the subjects */
+    var acts = activityBreakdown(cur);
+    if(acts.hasNote && acts.rows.length){
+      var arows = '';
+      for(var ai = 0; ai < acts.rows.length; ai++){
+        var ar = acts.rows[ai];
+        arows += '<div class="insRow">' +
+          '<span class="dot" style="background:' + ar.color + '"></span>' +
+          '<div class="insBody">' +
+            '<div class="insTop"><span class="nm">' + esc(ar.name) + '</span><span class="pctBadge">' + ar.pct + '%</span></div>' +
+            '<div class="miniBar"><i style="width:' + ar.pct + '%;background:' + ar.color + '"></i></div>' +
+          '</div>' +
+          '<span class="amt">' + fmtDur(ar.ms) + '</span>' +
+        '</div>';
+      }
+      html += '<div class="card"><div class="cardTitle">توزيع وقت الأنشطة</div><div class="inset">' + arows + '</div></div>';
     }
 
     // The donut centre follows the isolated slice: the subject's name, its
@@ -2996,12 +3223,24 @@
       });
     }
 
+    var prevBtn = document.getElementById('stPrev'), nextBtn = document.getElementById('stNext');
+    if(prevBtn) prevBtn.addEventListener('click', function(){
+      periodOffset--;
+      haptic(8);
+      renderStats();
+    });
+    if(nextBtn) nextBtn.addEventListener('click', function(){
+      if(periodOffset >= 0) return;
+      periodOffset++;
+      haptic(8);
+      renderStats();
+    });
     document.getElementById('stBack').addEventListener('click', render);
     document.getElementById('stBack2').addEventListener('click', render);
     document.getElementById('stCopy').addEventListener('click', function(){ copySummary(state, r, cur, prev, stk, statsKind); });
     var tb = app.querySelectorAll('[data-kind]');
     for(var t = 0; t < tb.length; t++){
-      tb[t].addEventListener('click', function(e){ statsKind = e.currentTarget.getAttribute('data-kind'); renderStats(); });
+      tb[t].addEventListener('click', function(e){ statsKind = e.currentTarget.getAttribute('data-kind'); periodOffset = 0; renderStats(); });
     }
     var sp = app.querySelectorAll('[data-span]');
     for(var sp2 = 0; sp2 < sp.length; sp2++){
@@ -3489,6 +3728,28 @@
   var sheetGoal = document.getElementById('shGoal');
   var tgtPick = 0;
 
+  // v12: the same sheet serves a study target and a break target, so the
+  // presets are rebuilt for the kind of session that is running.
+  var TGT_PICKS_STUDY = [15, 25, 45, 50, 60, 90];
+  var TGT_PICKS_BREAK = [5, 10, 15, 20];
+  function buildTargetPicks(isBrk){
+    var box = document.getElementById('tgtPicks');
+    if(!box) return;
+    var list = isBrk ? TGT_PICKS_BREAK : TGT_PICKS_STUDY, out = '';
+    for(var i = 0; i < list.length; i++){
+      out += '<button class="pick" type="button" data-t="' + list[i] + '">' + list[i] + ' دقيقة</button>';
+    }
+    out += '<button class="pick wide" type="button" data-t="0">من غير هدف</button>';
+    box.innerHTML = out;
+    var btns = box.querySelectorAll('[data-t]');
+    for(var j = 0; j < btns.length; j++){
+      btns[j].addEventListener('click', function(e){
+        tgtPick = parseInt(e.currentTarget.getAttribute('data-t'), 10) || 0;
+        document.getElementById('tgtCustom').value = '';
+        paintTargetPicks();
+      });
+    }
+  }
   function paintTargetPicks(){
     var box = document.getElementById('tgtPicks');
     var btns = box.querySelectorAll('[data-t]');
@@ -3502,6 +3763,10 @@
   function openTargetSheet(){
     state = load();
     if(!state || !state.active) return;
+    var isBrk = state.active.type === 'break';
+    var tt = document.getElementById('tgtTitle');
+    if(tt) tt.textContent = isBrk ? 'هدف الاستراحة' : 'هدف الجلسة';
+    buildTargetPicks(isBrk);
     tgtPick = state.active.target || 0;
     document.getElementById('tgtCustom').value = state.active.target ? String(state.active.target) : '';
     paintTargetPicks();
@@ -3511,9 +3776,18 @@
   function setTarget(mins){
     state = load();
     if(!state || !state.active) return;
+    var isBrk = state.active.type === 'break';
     if(mins){
       state.active.target = mins;
       state.active.targetHit = (Date.now() - state.active.s) >= mins * 60000;
+      // Asking here rides on the tap that chose the target: the only moment a
+      // browser shows the permission prompt instead of swallowing it.
+      try{
+        if('Notification' in window && Notification.permission === 'default'){
+          var req = Notification.requestPermission();
+          if(req && req.catch) req.catch(function(){});
+        }
+      }catch(e){}
     }else{
       delete state.active.target;
       delete state.active.targetHit;
@@ -3521,27 +3795,37 @@
     save(state);
     closeSheet();
     render();
-    showToast(mins ? 'هدف الجلسة ' + mins + ' دقيقة' : 'شلت هدف الجلسة');
+    showToast(mins ? (isBrk ? 'هدف الاستراحة ' : 'هدف الجلسة ') + mins + ' دقيقة' : (isBrk ? 'شلت هدف الاستراحة' : 'شلت هدف الجلسة'));
   }
   function openGoalSheet(){
-    var g = dayGoal();
+    var g = dayGoal(), w = weekGoal();
     document.getElementById('goalMin').value = g ? String(g) : '';
-    document.getElementById('goalClear').classList.toggle('hidden', !g);
+    document.getElementById('weekGoalMin').value = w ? String(w) : '';
+    document.getElementById('goalClear').classList.toggle('hidden', !g && !w);
     openSheet(sheetGoal);
   }
   function saveGoal(){
     var raw = String(document.getElementById('goalMin').value || '').trim();
+    var wraw = String(document.getElementById('weekGoalMin').value || '').trim();
+    // Both fields are checked before either is written, so a bad weekly number
+    // can never leave the daily goal cleared behind it.
+    var dv = 0, wv = 0;
+    if(raw){
+      dv = parseInt(raw, 10);
+      if(!isFinite(dv) || dv <= 0 || dv > 1440){ showToast('الهدف من 1 لـ 1440 دقيقة'); return; }
+    }
+    if(wraw){
+      wv = parseInt(wraw, 10);
+      if(!isFinite(wv) || wv <= 0 || wv > 10080){ showToast('هدف الأسبوع من 1 لـ 10080 دقيقة'); return; }
+    }
     try{
-      if(!raw) localStorage.removeItem('study.dayGoal');
-      else{
-        var v = parseInt(raw, 10);
-        if(!isFinite(v) || v <= 0 || v > 1440){ showToast('الهدف من 1 لـ 1440 دقيقة'); return; }
-        localStorage.setItem('study.dayGoal', String(v));
-      }
+      if(!dv) localStorage.removeItem('study.dayGoal');
+      else localStorage.setItem('study.dayGoal', String(dv));
     }catch(e){}
+    saveWeekGoal(wv);
     closeSheet();
     render();
-    showToast(raw ? 'هدف اليوم اتحدد' : 'شلت هدف اليوم');
+    showToast(raw || wraw ? 'الأهداف اتحددت' : 'شلت الأهداف');
   }
 
   /* ---------- sheets ---------- */
@@ -3673,6 +3957,7 @@
     document.getElementById('subjTitle').textContent = sub ? 'تعديل المادة' : 'مادة جديدة';
     document.getElementById('subjName').value = sub ? sub.name : '';
     document.getElementById('subjGoal').value = sub && sub.goal ? String(sub.goal) : '';
+    document.getElementById('subjWeeklyGoal').value = sub && sub.weeklyGoal ? String(sub.weeklyGoal) : '';
     subjColor = sub ? sub.color : COLORS[state.subjects.length % COLORS.length];
     buildSwatches();
     var del = document.getElementById('subjDel');
@@ -3699,6 +3984,13 @@
       if(!isFinite(g) || g <= 0 || g > 1440){ subjErr.textContent = 'الهدف اليومي من 1 لـ 1440 دقيقة.'; return; }
       goal = g;
     }
+    var wGoalRaw = String(document.getElementById('subjWeeklyGoal').value || '').trim();
+    var wGoal = null;
+    if(wGoalRaw){
+      var wgv = parseInt(wGoalRaw, 10);
+      if(!isFinite(wgv) || wgv <= 0 || wgv > 10080){ subjErr.textContent = 'الهدف الأسبوعي من 1 لـ 10080 دقيقة.'; return; }
+      wGoal = wgv;
+    }
     var clash = state.subjects.filter(function(s){
       return s.id !== subjEditId && !s.archived && s.name.trim().toLowerCase() === name.toLowerCase();
     });
@@ -3707,14 +3999,14 @@
     if(subjEditId){
       var sub = subjectById(state, subjEditId);
       if(!sub){ subjErr.textContent = 'المادة مش موجودة.'; return; }
-      sub.name = name; sub.color = subjColor; sub.goal = goal;
+      sub.name = name; sub.color = subjColor; sub.goal = goal; sub.weeklyGoal = wGoal;
       save(state);
       closeSheet();
       showToast('اتحفظت المادة');
       refreshScreen();
       return;
     }
-    state.subjects.push({ id: uid(), name: name, color: subjColor, goal: goal, archived: false });
+    state.subjects.push({ id: uid(), name: name, color: subjColor, goal: goal, weeklyGoal: wGoal, archived: false });
     save(state);
     closeSheet();
     showToast('اتضافت ' + name);
@@ -3833,18 +4125,33 @@
   /* ---------- v11: signed backups ---------- */
   // The canonical form the checksum is taken over: same field order, same
   // normalised values, so export -> import -> export always agrees.
-  function canonicalState(st, dg){
-    function rec(r){
-      var o = { id: r.id, sid: r.sid, s: r.s, e: r.e };
-      if(r.note) o.note = r.note;
-      return o;
-    }
+  function canonRec(r){
+    var o = { id: r.id, sid: r.sid, s: r.s, e: r.e };
+    if(r.note) o.note = r.note;
+    return o;
+  }
+  function canonSubj(x, withWeekly){
+    var o = { id: x.id, name: x.name, color: x.color, goal: x.goal === undefined ? null : x.goal };
+    if(withWeekly) o.weeklyGoal = x.weeklyGoal === undefined ? null : x.weeklyGoal;
+    o.archived = x.archived === true;
+    return o;
+  }
+  function canonicalState(st, dg, wg){
     return JSON.stringify({
-      subjects: st.subjects.map(function(x){
-        return { id: x.id, name: x.name, color: x.color, goal: x.goal === undefined ? null : x.goal, archived: x.archived === true };
-      }),
-      sessions: st.sessions.map(rec),
-      breaks: st.breaks.map(rec),
+      subjects: st.subjects.map(function(x){ return canonSubj(x, true); }),
+      sessions: st.sessions.map(canonRec),
+      breaks: st.breaks.map(canonRec),
+      dayGoal: dg || null,
+      weekGoal: wg || null
+    });
+  }
+  // v11.1 signed a canonical form with no weekly fields. A backup made by that
+  // build still has to import, so the old form stays for the fallback check.
+  function canonicalStateV111(st, dg){
+    return JSON.stringify({
+      subjects: st.subjects.map(function(x){ return canonSubj(x, false); }),
+      sessions: st.sessions.map(canonRec),
+      breaks: st.breaks.map(canonRec),
       dayGoal: dg || null
     });
   }
@@ -3860,16 +4167,26 @@
   function goalFromBackup(data){
     return (typeof data.dayGoal === 'number' && isFinite(data.dayGoal) && data.dayGoal > 0 && data.dayGoal <= 1440) ? Math.round(data.dayGoal) : null;
   }
+  function weekGoalFromBackup(data){
+    return (typeof data.weekGoal === 'number' && isFinite(data.weekGoal) && data.weekGoal > 0 && data.weekGoal <= 10080) ? Math.round(data.weekGoal) : null;
+  }
   // Older v1 backups carry no checksum: they import exactly as they always did.
   function verifyImport(data){
     if(!data || typeof data !== 'object') return Promise.resolve({ ok: false, why: 'bad' });
     if(typeof data.integrity !== 'string' || !/^sha256-[0-9a-f]{64}$/i.test(data.integrity)) return Promise.resolve({ ok: true, legacy: true });
     var norm = normalize(data);
     if(!norm) return Promise.resolve({ ok: false, why: 'bad' });
-    return sha256Hex(canonicalState(norm, goalFromBackup(data))).then(function(hex){
+    var want = data.integrity.replace(/^sha256-/, '').toLowerCase();
+    var dg = goalFromBackup(data), wg = weekGoalFromBackup(data);
+    return sha256Hex(canonicalState(norm, dg, wg)).then(function(hex){
       if(!hex) return { ok: true, unchecked: true };
-      var want = data.integrity.replace(/^sha256-/, '').toLowerCase();
-      return { ok: want === hex, why: 'tampered' };
+      if(want === hex) return { ok: true };
+      // A v11.1 backup carries no weekly fields in its canonical form: check
+      // that shape too before calling the file tampered.
+      return sha256Hex(canonicalStateV111(norm, dg)).then(function(oldHex){
+        if(oldHex && want === oldHex) return { ok: true, legacy: true };
+        return { ok: false, why: 'tampered' };
+      });
     });
   }
   function doExportCsv(){
@@ -3912,13 +4229,13 @@
   function doExport(){
     state = load();
     if(!state) return Promise.resolve();
-    var dg = dayGoal() || null;
-    var canon = canonicalState(state, dg);
+    var dg = dayGoal() || null, wg = weekGoal() || null;
+    var canon = canonicalState(state, dg, wg);
     return sha256Hex(canon).then(function(hex){
       var body = {
         app: 'mzakerati', v: 1, exportedAt: new Date().toISOString(),
         subjects: state.subjects, sessions: state.sessions, breaks: state.breaks, active: state.active,
-        dayGoal: dg
+        dayGoal: dg, weekGoal: wg
       };
       if(hex) body.integrity = 'sha256-' + hex;
       var payload = JSON.stringify(body, null, 1);
@@ -3993,6 +4310,7 @@
         if(data && typeof data.dayGoal === 'number' && data.dayGoal > 0 && data.dayGoal <= 1440){
           localStorage.setItem('study.dayGoal', String(Math.round(data.dayGoal)));
         }
+        saveWeekGoal(weekGoalFromBackup(data) || 0);
       }catch(e){}
       fileIn.value = '';
       // The old subject filter may point at an id this backup never had, which
@@ -4107,14 +4425,6 @@
     if(mins && (mins < 1 || mins > 600)){ showToast('الهدف من 1 لـ 600 دقيقة'); return; }
     setTarget(mins || 0);
   });
-  var tgtBtns = document.getElementById('tgtPicks').querySelectorAll('[data-t]');
-  for(var tb2 = 0; tb2 < tgtBtns.length; tb2++){
-    tgtBtns[tb2].addEventListener('click', function(e){
-      tgtPick = parseInt(e.currentTarget.getAttribute('data-t'), 10) || 0;
-      document.getElementById('tgtCustom').value = '';
-      paintTargetPicks();
-    });
-  }
   // Typing a custom duration drops the preset highlight, so the sheet never
   // shows two answers at once.
   document.getElementById('tgtCustom').addEventListener('input', function(){
@@ -4130,9 +4440,10 @@
   document.getElementById('goalSave').addEventListener('click', saveGoal);
   document.getElementById('goalClear').addEventListener('click', function(){
     try{ localStorage.removeItem('study.dayGoal'); }catch(e){}
+    saveWeekGoal(0);
     closeSheet();
     render();
-    showToast('شلت هدف اليوم');
+    showToast('شلت الأهداف');
   });
 
   undoBtn.addEventListener('click', function(){
@@ -4324,7 +4635,73 @@
       fmtDur(59400) === '59ث' && fmtDur(59500) === '1د' && heroParts(59500).cur === 'د' && heroParts(59400).num === '59',
       fmtDur(59400) + ' then ' + fmtDur(59500) + ', hero ' + heroParts(59500).num + heroParts(59500).cur);
 
-    // 7. hydration guard: a tap that lands before IndexedDB answers parks its
+    // 7. weekly goals: the field survives normalize, the signature covers it,
+    // and a backup signed by v11.1 without the weekly fields still verifies.
+    chain = chain.then(function(){
+      var wgState = normalize({
+        v: 1,
+        subjects: [
+          { id: 'w1', name: 'كيميا', color: '#E5B94C', goal: 60, weeklyGoal: 300 },
+          { id: 'w2', name: 'أحياء', color: '#7FB3E8' }
+        ],
+        sessions: [{ id: 'w9', sid: 'w1', s: today - 2 * HOUR, e: today - HOUR, note: 'مراجعة' }],
+        breaks: [], active: null
+      });
+      var keptW = wgState.subjects[0].weeklyGoal === 300 && wgState.subjects[1].weeklyGoal === null;
+      var wPayload = { app: 'mzakerati', v: 1, subjects: wgState.subjects, sessions: wgState.sessions, breaks: [], active: null, dayGoal: 90, weekGoal: 1500 };
+      return sha256Hex(canonicalState(wgState, 90, 1500)).then(function(hex){
+        if(!hex){ add('week-goal-model', false, 'crypto.subtle unavailable'); return; }
+        wPayload.integrity = 'sha256-' + hex;
+        return verifyImport(wPayload).then(function(signed){
+          return sha256Hex(canonicalStateV111(wgState, 90)).then(function(oldHex){
+            var legacy = JSON.parse(JSON.stringify(wPayload));
+            legacy.integrity = 'sha256-' + oldHex;
+            return verifyImport(legacy).then(function(old){
+              var edited = JSON.parse(JSON.stringify(wPayload));
+              edited.weekGoal = 600;
+              return verifyImport(edited).then(function(bad){
+                add('week-goal-model',
+                  keptW && signed.ok && !signed.legacy && old.ok && old.legacy && !bad.ok,
+                  'weeklyGoal ' + (keptW ? 'kept' : 'DROPPED') + ', signed ' + (signed.ok ? 'accepted' : 'REJECTED') +
+                  ', v11.1 signature ' + (old.ok ? 'accepted' : 'REJECTED') + ', edited weekGoal ' + (bad.ok ? 'ACCEPTED' : 'rejected'));
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // 8. historical periods: the offsets land on the right boundaries and the
+    // labels say which period is on screen.
+    var dOff = rangeOf('day', fake, tnow, -1);
+    var wOff = rangeOf('week', fake, tnow, -1);
+    var mOff = rangeOf('month', fake, tnow, -1);
+    var mCur = rangeOf('month', fake, tnow, 0);
+    add('period-offset',
+      dOff.from === addDays(midnight(tnow), -1) && dOff.to === addDays(dOff.from, 1) && dOff.label === 'أمس' &&
+      wOff.from === addDays(startOfWeek(tnow), -7) && wOff.to === addDays(wOff.from, 7) && wOff.pFrom === addDays(wOff.from, -7) &&
+      wOff.label === 'الأسبوع اللي فات' &&
+      mOff.to === mCur.from && mOff.pFrom < mOff.from && mOff.label === 'الشهر اللي فات',
+      'day ' + dOff.label + ', week ' + wOff.label + ', month ' + mOff.label);
+
+    // 9. activity buckets: the five chips, the typed note, the untagged session.
+    var actCur = {
+      study: accumulate([
+        { id: 'a1', sid: 'd1', s: base + 8 * HOUR, e: base + 9 * HOUR, note: 'مراجعة' },
+        { id: 'a2', sid: 'd1', s: base + 9 * HOUR, e: base + 9 * HOUR + 30 * 60000, note: 'حل مسائل' },
+        { id: 'a3', sid: 'd1', s: base + 10 * HOUR, e: base + 10 * HOUR + 20 * 60000, note: 'قراءة سريعة' },
+        { id: 'a4', sid: 'd1', s: base + 11 * HOUR, e: base + 11 * HOUR + 10 * 60000 }
+      ], 0, Infinity)
+    };
+    var actOut = activityBreakdown(actCur), actMap = {};
+    for(var ax = 0; ax < actOut.rows.length; ax++) actMap[actOut.rows[ax].name] = actOut.rows[ax].ms;
+    add('activity-breakdown',
+      actOut.hasNote && actMap['مراجعة'] === HOUR && actMap['حل مسائل'] === 30 * 60000 &&
+      actMap['أنشطة أخرى'] === 20 * 60000 && actMap['بدون تصنيف'] === 10 * 60000 &&
+      actOut.rows[0].name === 'مراجعة',
+      actOut.rows.length + ' buckets, top ' + (actOut.rows[0] ? actOut.rows[0].name + ' ' + fmtDur(actOut.rows[0].ms) : '—'));
+
+    // 10. hydration guard: a tap that lands before IndexedDB answers parks its
     // write instead of overwriting the stored history with the mirror-only state.
     chain = chain.then(function(){
       var live = store || emptyState();
@@ -4372,7 +4749,15 @@
       openTargetSheet: openTargetSheet, setTarget: setTarget, openGoalSheet: openGoalSheet, saveGoal: saveGoal,
       dayGoal: dayGoal, backupDue: backupDue, dirtyCount: dirtyCount, bumpDirty: bumpDirty,
       sesCount: sesCount, dayCount: dayCount, heroParts: heroParts, chime: chime,
-      setStatsKind: function(k){ statsKind = k; }, setChartSpan: function(v){ chartSpan = v; },
+      setStatsKind: function(k){ statsKind = k; periodOffset = 0; }, setChartSpan: function(v){ chartSpan = v; },
+      // ---- v12 hooks ----
+      weekGoal: weekGoal, saveWeekGoal: saveWeekGoal, activityBreakdown: activityBreakdown,
+      sendTargetNotification: sendTargetNotification, buildTargetPicks: buildTargetPicks,
+      setGoalTab: function(v){ goalTab = v === 'week' ? 'week' : 'day'; },
+      getGoalTab: function(){ return goalTab; },
+      setPeriodOffset: function(v){ periodOffset = parseInt(v, 10) || 0; },
+      getPeriodOffset: function(){ return periodOffset; },
+      canonicalStateV111: canonicalStateV111, weekGoalFromBackup: weekGoalFromBackup,
       doExportCsv: doExportCsv, setSesFilter: function(v){ sesFilter = v || null; },
       quickBreak: quickBreak, quickResumePill: quickResumePill, lastStudiedSid: lastStudiedSid,
       setHeatScope: function(v){ heatScope = v === 'period' ? 'period' : 'all'; },
