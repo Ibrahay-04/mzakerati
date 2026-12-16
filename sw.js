@@ -12,7 +12,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v12';
+var CACHE = 'mzakerati-v14';
 var FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 var ASSETS = [
   './',

@@ -2,8 +2,9 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script>try{if(localStorage.getItem("mzakerati.lang")==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr";}}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#050505">
+<meta name="theme-color" content="#0F1114">
 <!-- v11: no third-party script, no tracker, nothing outbound but the two font hosts. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="description" content="مذاكرتي — سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل.">
@@ -23,26 +24,26 @@
 <style>
   :root{
     color-scheme:dark;
-    --bg:#050505;
-    --card:#12110E;
-    --card-2:#1A1813;
-    --card-3:#25221A;
-    --line:rgba(229,185,76,.14);
-    --line-2:rgba(229,185,76,.26);
-    --text:#FAF6EC;
-    --muted:#9A9282;
-    --muted-2:#6B6457;
-    --accent:#E5B94C;
-    --gold-bright:#F7D774;
+    --bg:#0F1114;
+    --card:#171A1F;
+    --card-2:#1E2228;
+    --card-3:#272C33;
+    --line:rgba(210,174,98,.14);
+    --line-2:rgba(210,174,98,.26);
+    --text:#E9E6DC;
+    --muted:#A39F93;
+    --muted-2:#8B8778;
+    --accent:#D2AE62;
+    --gold-bright:#E3C888;
     --gold-deep:#A97B1E;
-    --gold-grad:linear-gradient(135deg,#F7D774 0%,#DFAD3B 55%,#A97B1E 100%);
+    --gold-grad:linear-gradient(135deg,#F7D774 0%,#C9A558 55%,#A97B1E 100%);
     --accent-ink:#120D02;
-    --accent-soft:rgba(229,185,76,.14);
-    --accent-line:rgba(229,185,76,.36);
-    --warn:#F59E0B;
-    --gold:#F7D774;
-    --green:#3DDC97;
-    --red:#FF6B5E;
+    --accent-soft:rgba(210,174,98,.14);
+    --accent-line:rgba(210,174,98,.36);
+    --warn:#D9A04A;
+    --gold:#E3C888;
+    --green:#5FC9A0;
+    --red:#E8806F;
     --cyan:#8FD6F0;
     --blue:#7FB3E8;
     --spec:inset 0 1px 0 rgba(255,236,179,.12);
@@ -60,9 +61,9 @@
     color:var(--text);
     font-family:var(--font-ar);
     font-size:15px;line-height:1.55;min-height:100dvh;
-    background:radial-gradient(120% 340px at 50% 0%,rgba(229,185,76,.14) 0%,rgba(229,185,76,.03) 48%,rgba(0,0,0,0) 100%),radial-gradient(rgba(247,215,116,.14) 1px,transparent 1px),var(--bg);
+    background:radial-gradient(120% 340px at 50% 0%,rgba(210,174,98,.14) 0%,rgba(210,174,98,.03) 48%,rgba(0,0,0,0) 100%),radial-gradient(rgba(227,200,136,.14) 1px,transparent 1px),var(--bg);
     background-size:100% 100%,34px 34px,100% 100%;
-    background-attachment:fixed,fixed,fixed;
+    background-attachment:scroll;
     -webkit-font-smoothing:antialiased;
     overscroll-behavior-y:contain;
   }
@@ -84,9 +85,9 @@
     display:flex;align-items:center;justify-content:space-between;gap:12px;
     margin:0 -18px;padding:calc(9px + env(safe-area-inset-top)) 18px 9px;
     min-height:46px;
-    background:rgba(5,5,5,.74);
-    -webkit-backdrop-filter:saturate(180%) blur(20px);
-    backdrop-filter:saturate(180%) blur(20px);
+    background:rgba(15,17,20,.78);
+    -webkit-backdrop-filter:saturate(180%) blur(12px);
+    backdrop-filter:saturate(180%) blur(12px);
     border-bottom:1px solid var(--line);
   }
   .brand{font-size:17px;font-weight:700;letter-spacing:0;display:inline-flex;align-items:center;gap:6px;min-width:0}
@@ -105,19 +106,19 @@
   /* ---------- running session (iOS Live Activity) ---------- */
   .live{
     position:relative;margin-top:14px;border-radius:var(--rs);padding:20px 16px 16px;
-    background:linear-gradient(180deg,rgba(229,185,76,.11),rgba(229,185,76,.012) 62%),var(--card);
-    border:1px solid rgba(229,185,76,.3);
-    box-shadow:var(--spec),var(--depth),0 18px 40px -22px rgba(229,185,76,.7);
+    background:linear-gradient(180deg,rgba(210,174,98,.11),rgba(210,174,98,.012) 62%),var(--card);
+    border:1px solid rgba(210,174,98,.3);
+    box-shadow:var(--spec),var(--depth),0 18px 40px -22px rgba(210,174,98,.7);
   }
   .live.brk{
-    background:linear-gradient(180deg,rgba(245,158,11,.15),rgba(245,158,11,.03) 62%),var(--card);
-    border-color:rgba(245,158,11,.32);
-    box-shadow:var(--spec),var(--depth),0 16px 36px -20px rgba(245,158,11,.6);
+    background:linear-gradient(180deg,rgba(217,160,74,.15),rgba(217,160,74,.03) 62%),var(--card);
+    border-color:rgba(217,160,74,.32);
+    box-shadow:var(--spec),var(--depth),0 16px 36px -20px rgba(217,160,74,.6);
   }
   .live .who{
-    display:inline-flex;direction:rtl;align-items:center;gap:6px;max-width:100%;
+    display:inline-flex;direction:inherit;align-items:center;gap:6px;max-width:100%;
     font-size:11.5px;font-weight:700;color:#EBD9A6;
-    background:rgba(229,185,76,.12);border:1px solid rgba(229,185,76,.28);
+    background:rgba(210,174,98,.12);border:1px solid rgba(210,174,98,.28);
     border-radius:999px;padding:4px 11px;
   }
   .live .who > span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -142,8 +143,8 @@
     background:rgba(255,255,255,.08);border:1px solid var(--line-2);color:var(--text);
     box-shadow:var(--spec);
   }
-  .live .acts button.stop{background:var(--gold-grad);border-color:transparent;color:var(--accent-ink);box-shadow:0 10px 24px -12px rgba(229,185,76,.95)}
-  .live.brk .acts button.stop{background:var(--warn);border-color:transparent;color:#241b00;box-shadow:0 8px 20px -10px rgba(245,158,11,.9)}
+  .live .acts button.stop{background:var(--gold-grad);border-color:transparent;color:var(--accent-ink);box-shadow:0 10px 24px -12px rgba(210,174,98,.95)}
+  .live.brk .acts button.stop{background:var(--warn);border-color:transparent;color:#241b00;box-shadow:0 8px 20px -10px rgba(217,160,74,.9)}
 
   .warnBox{
     margin-top:12px;background:rgba(255,107,94,.1);border:1px solid rgba(255,107,94,.28);
@@ -175,7 +176,7 @@
   .subjects{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
   .subj{
     position:relative;overflow:hidden;
-    background:#14130F;background:color-mix(in srgb, var(--sc,#E5B94C) 8%, #14130F);
+    background:#14130F;background:color-mix(in srgb, var(--sc,#D2AE62) 8%, #14130F);
     border:1px solid var(--line);border-radius:26px;padding:15px 14px 14px;
     display:flex;flex-direction:column;gap:8px;cursor:pointer;text-align:start;
     font:inherit;color:var(--text);box-shadow:var(--spec);
@@ -183,11 +184,11 @@
   .subj:active{background:var(--card-2)}
   .subj.on{
     border-color:var(--accent-line);
-    background:linear-gradient(180deg,rgba(229,185,76,.16),rgba(229,185,76,.04)),var(--card);
+    background:linear-gradient(180deg,rgba(210,174,98,.16),rgba(210,174,98,.04)),var(--card);
   }
   .subj::before{
     content:'';position:absolute;inset-inline-start:6px;top:22px;bottom:22px;width:3px;
-    border-radius:99px;background:var(--sc,#E5B94C);opacity:.9;
+    border-radius:99px;background:var(--sc,#D2AE62);opacity:.9;
   }
   .subj .top{display:flex;align-items:center;gap:8px;min-width:0}
   .subj .dot{width:10px;height:10px;border-radius:3px;flex:none;box-shadow:0 0 8px -1px currentColor}
@@ -219,7 +220,7 @@
   .cardTitle b{color:var(--text);font-weight:650}
   .subT{font-size:11.5px;color:var(--muted-2);margin-top:2px;line-height:1.6}
   #btnDayGoal{
-    background:rgba(229,185,76,.14);color:var(--accent);border:0;border-radius:99px;
+    background:rgba(210,174,98,.14);color:var(--accent);border:0;border-radius:99px;
     padding:5px 11px;font-size:11.5px;font-weight:600;line-height:1.4;cursor:pointer;
     text-decoration:none;white-space:nowrap;flex:none;
   }
@@ -235,7 +236,7 @@
   }
   .tabs button.on{
     background:var(--gold-grad);color:var(--accent-ink);font-weight:700;
-    box-shadow:0 8px 18px -10px rgba(229,185,76,.95);
+    box-shadow:0 8px 18px -10px rgba(210,174,98,.95);
   }
   /* v12: the period navigator that sits under the tabs */
   .stNav{
@@ -268,12 +269,12 @@
     font-size:12px;font-weight:700;border-radius:99px;padding:6px 10px;white-space:nowrap;
     font-variant-numeric:tabular-nums;
   }
-  .trend.up{background:rgba(229,185,76,.16);color:var(--gold-bright);box-shadow:inset 0 0 0 1px rgba(229,185,76,.24)}
+  .trend.up{background:rgba(210,174,98,.16);color:var(--gold-bright);box-shadow:inset 0 0 0 1px rgba(210,174,98,.24)}
   .trend.down{background:rgba(255,107,94,.14);color:#FF8A80}
   .trend.flat{background:rgba(255,255,255,.07);color:var(--muted)}
   .badge{font-size:11.5px;font-weight:700;border-radius:999px;padding:7px 11px;white-space:nowrap}
-  .badge.good{background:rgba(229,185,76,.16);color:var(--gold-bright)}
-  .badge.mid{background:rgba(247,215,116,.14);color:#F7D774}
+  .badge.good{background:rgba(210,174,98,.16);color:var(--gold-bright)}
+  .badge.mid{background:rgba(227,200,136,.14);color:#F7D774}
   .badge.bad{background:rgba(255,107,94,.14);color:#ff8a80}
 
   /* focus vs break stacked bar */
@@ -290,7 +291,7 @@
   .fvbKey span{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
   .fvbKey span i{width:8px;height:8px;border-radius:2px;display:block;flex:none}
   .fvbKey span b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums}
-  .fvbKey .k1 i{background:#E5B94C}
+  .fvbKey .k1 i{background:#D2AE62}
   .fvbKey .k2 i{background:var(--warn)}
   .heroMeta{
     display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;padding-top:12px;
@@ -300,7 +301,7 @@
   .heroMeta .dotSep{color:var(--muted-2)}
 
   /* ---------- stats: activity ring ---------- */
-  .ringWrap{display:flex;justify-content:center;margin:6px 0 18px;filter:drop-shadow(0 0 18px rgba(229,185,76,.3))}
+  .ringWrap{display:flex;justify-content:center;margin:6px 0 18px;filter:drop-shadow(0 0 18px rgba(210,174,98,.3))}
   .ringWrap svg{display:block}
 
   .inset{background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:20px;overflow:hidden}
@@ -312,7 +313,7 @@
   .insRow .nm{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .insRow .pctBadge{
     margin-inline-start:auto;flex:none;font-size:11px;font-weight:700;
-    color:#C9BC9B;background:rgba(229,185,76,.12);border-radius:999px;padding:2px 7px;
+    color:#C9BC9B;background:rgba(210,174,98,.12);border-radius:999px;padding:2px 7px;
     font-variant-numeric:tabular-nums;
   }
   .insRow .amt{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
@@ -329,7 +330,7 @@
   .kv .it .ico{border-radius:999px}
   .kv .it .ico{
     width:30px;height:30px;border-radius:10px;display:grid;place-items:center;flex:none;
-    background:rgba(229,185,76,.16);color:#F1D48D;
+    background:rgba(210,174,98,.16);color:#F1D48D;
   }
   .kv .it .ico svg{width:17px;height:17px;display:block}
   .kv .it .v{
@@ -337,10 +338,10 @@
     letter-spacing:0;line-height:1.2;
   }
   .kv .it .v small{font-size:11px;font-weight:600;color:var(--muted)}
-  .kv .it .k{font-size:10.5px;color:var(--muted);line-height:1.3}
-  .kv .it.t-orange .ico{background:rgba(245,158,11,.16);color:#F0B45A}
-  .kv .it.t-gold .ico{background:rgba(247,215,116,.16);color:#F7D774}
-  .kv .it.t-purple .ico{background:rgba(229,185,76,.16);color:#F1D48D}
+  .kv .it .k{font-size:11px;color:var(--muted);line-height:1.3}
+  .kv .it.t-orange .ico{background:rgba(217,160,74,.16);color:#F0B45A}
+  .kv .it.t-gold .ico{background:rgba(227,200,136,.16);color:#F7D774}
+  .kv .it.t-purple .ico{background:rgba(210,174,98,.16);color:#F1D48D}
   .kv .it.t-cyan .ico{background:rgba(143,214,240,.16);color:#8fdcff}
   .kv .it.t-green .ico{background:rgba(61,220,151,.16);color:#6ee89a}
   .kv .it.t-pink .ico{background:rgba(255,55,95,.16);color:#ff8aa4}
@@ -349,7 +350,7 @@
   /* ---------- stats: daily chart ---------- */
   .chartWrap{position:relative;margin-top:8px}
   .chartWrap .yTop{
-    position:absolute;right:0;top:-15px;font-size:9.5px;color:var(--muted-2);
+    position:absolute;right:0;top:-15px;font-size:11px;color:var(--muted-2);
     font-variant-numeric:tabular-nums;letter-spacing:0;pointer-events:none;
   }
   .chartWrap .grid{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
@@ -362,19 +363,19 @@
   }
   .bars .col i{
     display:block;width:100%;border-radius:999px;
-    background:rgba(229,185,76,.36);min-height:6px;
+    background:rgba(210,174,98,.36);min-height:6px;
     transition:filter .16s,box-shadow .16s;
   }
   .bars .col i.zero{background:rgba(255,255,255,.05)}
-  .bars .col i.hi{background:var(--gold-grad);box-shadow:0 0 16px rgba(229,185,76,.55)}
-  .bars .col.on{background:rgba(229,185,76,.1)}
-  .bars .col.on i{background:var(--gold-grad);box-shadow:0 0 16px rgba(229,185,76,.55)}
-  .avgLine{position:absolute;left:0;right:0;border-top:1px dashed rgba(247,215,116,.5);z-index:3;pointer-events:none}
+  .bars .col i.hi{background:var(--gold-grad);box-shadow:0 0 16px rgba(210,174,98,.55)}
+  .bars .col.on{background:rgba(210,174,98,.1)}
+  .bars .col.on i{background:var(--gold-grad);box-shadow:0 0 16px rgba(210,174,98,.55)}
+  .avgLine{position:absolute;left:0;right:0;border-top:1px dashed rgba(227,200,136,.5);z-index:3;pointer-events:none}
   .avgLine span{
     position:absolute;left:0;top:-8px;background:#12110E;padding:0 4px;
-    font-size:8.5px;line-height:1.5;color:#F7D774;font-weight:600;letter-spacing:.2px;
+    font-size:11px;line-height:1.5;color:#F7D774;font-weight:600;letter-spacing:.2px;
   }
-  .axis{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted-2);margin-top:8px;font-variant-numeric:tabular-nums;direction:ltr}
+  .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted-2);margin-top:8px;font-variant-numeric:tabular-nums;direction:ltr}
   .seg{display:flex;gap:0;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:999px;padding:3px}
   .seg button{
     background:none;border:0;color:var(--muted);border-radius:999px;
@@ -386,35 +387,35 @@
   .heat{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;margin-top:4px;direction:ltr}
   .heat .h{
     position:relative;aspect-ratio:1;min-width:0;border-radius:10px;background:rgba(255,255,255,.06);
-    display:flex;align-items:center;justify-content:center;font-size:9px;color:#6B6457;
+    display:flex;align-items:center;justify-content:center;font-size:11px;color:#8B8778;
     font-variant-numeric:tabular-nums;cursor:pointer;transition:box-shadow .16s,transform .16s;
   }
   .heat .h.on{color:#120D02;font-weight:700}
   .heat .h.sel{box-shadow:0 0 0 2px #fff}
-  .heat .h.peak{box-shadow:0 0 0 1.5px var(--gold),0 0 14px -1px rgba(247,215,116,.75)}
+  .heat .h.peak{box-shadow:0 0 0 1.5px var(--gold),0 0 14px -1px rgba(227,200,136,.75)}
   .heat .h.peak::after{
     content:'✦';position:absolute;top:-7px;inset-inline-end:-3px;
-    font-size:8px;line-height:1;color:var(--gold);text-shadow:0 0 6px rgba(247,215,116,.9);
+    font-size:11px;line-height:1;color:var(--gold);text-shadow:none;
   }
-  .heat .h.sel.peak{box-shadow:0 0 0 2px #fff,0 0 14px -1px rgba(247,215,116,.75)}
+  .heat .h.sel.peak{box-shadow:0 0 0 2px #fff,0 0 14px -1px rgba(227,200,136,.75)}
   .heatAxis{
     display:grid;grid-template-columns:repeat(2,1fr);direction:ltr;margin:7px 0 3px;
-    font-size:9.5px;color:var(--muted-2);
+    font-size:11px;color:var(--muted-2);
   }
   .heat + .heat{margin-top:2px}
   .heatAxis span{display:flex;flex-direction:column;gap:1px;align-items:flex-start;text-align:start}
-  .heatAxis span b{font-size:10px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+  .heatAxis span b{font-size:11px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
   .peak{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.7}
   .peak b{color:var(--text);font-weight:650}
 
   /* readouts: iOS callout / pill */
   .read{
     margin-top:12px;font-size:12px;color:#EBD9A6;font-variant-numeric:tabular-nums;
-    line-height:1.5;background:rgba(229,185,76,.1);border:1px solid rgba(229,185,76,.18);
+    line-height:1.5;background:rgba(210,174,98,.1);border:1px solid rgba(210,174,98,.18);
     border-radius:16px;padding:9px 13px;min-height:36px;display:flex;align-items:center;
     transition:background .18s,border-color .18s;
   }
-  .read.on{background:rgba(229,185,76,.18);border-color:rgba(229,185,76,.38);color:#F3E3B4}
+  .read.on{background:rgba(210,174,98,.18);border-color:rgba(210,174,98,.38);color:#F3E3B4}
 
   /* ---------- stats: subject detail ---------- */
   .detRow{display:flex;align-items:center;gap:10px;padding:12px 0;position:relative}
@@ -445,10 +446,10 @@
   /* ---------- buttons ---------- */
   .reportBtn{
     margin-top:20px;width:100%;height:50px;border-radius:999px;cursor:pointer;
-    background:linear-gradient(180deg,rgba(229,185,76,.22),rgba(229,185,76,.07));
+    background:linear-gradient(180deg,rgba(210,174,98,.22),rgba(210,174,98,.07));
     border:1px solid var(--accent-line);color:#F3E3B4;font-size:15px;font-weight:700;
     display:flex;align-items:center;justify-content:center;gap:8px;
-    box-shadow:var(--spec),0 14px 30px -18px rgba(229,185,76,.9);
+    box-shadow:var(--spec),0 14px 30px -18px rgba(210,174,98,.9);
   }
   .bigBtn{
     width:100%;margin-top:12px;height:48px;border-radius:var(--r2);background:rgba(255,255,255,.07);
@@ -456,7 +457,7 @@
     box-shadow:var(--spec);
   }
   .bigBtn:active{background:rgba(255,255,255,.12)}
-  .bigBtn.pri{background:var(--gold-grad);border-color:transparent;color:var(--accent-ink);font-weight:750;border-radius:999px;box-shadow:0 14px 28px -16px rgba(229,185,76,.95)}
+  .bigBtn.pri{background:var(--gold-grad);border-color:transparent;color:var(--accent-ink);font-weight:750;border-radius:999px;box-shadow:0 14px 28px -16px rgba(210,174,98,.95)}
   .bigBtn.danger{background:rgba(255,107,94,.1);border-color:rgba(255,107,94,.28);color:#ff8a80}
   .withIco{display:flex;align-items:center;justify-content:center;gap:8px}
   .btnIco{width:17px;height:17px;flex:none;display:block}
@@ -483,9 +484,9 @@
   .scrim.on{opacity:1;pointer-events:auto}
   .sheet{
     position:fixed;inset-inline:0;bottom:0;z-index:50;
-    background:rgba(18,17,14,.92);
-    -webkit-backdrop-filter:saturate(180%) blur(28px);
-    backdrop-filter:saturate(180%) blur(28px);
+    background:rgba(23,26,31,.94);
+    -webkit-backdrop-filter:saturate(180%) blur(14px);
+    backdrop-filter:saturate(180%) blur(14px);
     border:1px solid var(--line-2);border-bottom:0;
     border-radius:var(--rs) var(--rs) 0 0;
     padding:10px 18px calc(22px + env(safe-area-inset-bottom));
@@ -517,7 +518,7 @@
     padding:13px 14px;color:var(--text);font-size:16px;outline:none;
     font-variant-numeric:tabular-nums;min-height:48px;
   }
-  .field input:focus{border-color:rgba(229,185,76,.55);background:rgba(229,185,76,.08);box-shadow:0 0 0 3px rgba(229,185,76,.14)}
+  .field input:focus{border-color:rgba(210,174,98,.55);background:rgba(210,174,98,.08);box-shadow:0 0 0 3px rgba(210,174,98,.14)}
   .field.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .field.two > div{min-width:0}
   .picks{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:6px}
@@ -541,7 +542,7 @@
     position:fixed;inset-inline:18px;bottom:calc(20px + env(safe-area-inset-bottom));
     max-width:484px;margin-inline:auto;z-index:60;
     background:rgba(26,24,19,.94);
-    -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
     border:1px solid var(--line-2);border-radius:16px;
     padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;
     font-size:13.5px;box-shadow:0 16px 40px rgba(0,0,0,.6);
@@ -553,34 +554,34 @@
 
   /* ---------- live card: note, target, discard ---------- */
   .live .noteIn{
-    width:100%;margin-top:12px;background:rgba(0,0,0,.3);border:1px solid rgba(229,185,76,.24);
+    width:100%;margin-top:12px;background:rgba(0,0,0,.3);border:1px solid rgba(210,174,98,.24);
     border-radius:18px;padding:11px 12px;color:var(--text);font-size:16px;outline:none;
     min-height:44px;
   }
   .live .noteIn::placeholder{color:#8A8271;font-size:13px}
-  .live .noteIn:focus{border-color:rgba(229,185,76,.55);box-shadow:0 0 0 3px rgba(229,185,76,.14)}
+  .live .noteIn:focus{border-color:rgba(210,174,98,.55);box-shadow:0 0 0 3px rgba(210,174,98,.14)}
   .live .tgt{margin-top:9px;width:100%;max-width:116px}
-  .live .tgt .tgTop{display:flex;align-items:baseline;justify-content:center;gap:10px;font-size:10.5px;font-weight:600;color:#EBD9A6;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .live .tgt .track{background:rgba(229,185,76,.18)}
+  .live .tgt .tgTop{display:flex;align-items:baseline;justify-content:center;gap:10px;font-size:11px;font-weight:600;color:#EBD9A6;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .live .tgt .track{background:rgba(210,174,98,.18)}
   .live .tgt .track.slim{height:4px;margin-top:6px}
   .live .tgt.done .tgTop{color:#6ee89a}
   .live .tgt.done .track i{background:var(--green)}
   .live .tgtBtn{
     width:100%;height:40px;border-radius:12px;cursor:pointer;font-size:12.5px;font-weight:650;
-    background:rgba(255,255,255,.07);border:1px dashed rgba(229,185,76,.34);color:#EBD9A6;
+    background:rgba(255,255,255,.07);border:1px dashed rgba(210,174,98,.34);color:#EBD9A6;
   }
   .live .cancel{
     width:100%;margin-top:8px;padding:8px;background:none;border:0;cursor:pointer;
     color:#ff8a80;opacity:.85;font-size:11.5px;font-weight:600;text-decoration:none;
   }
   .live.done{animation:liveDone 1.5s ease 2}
-  @keyframes liveDone{0%,100%{box-shadow:var(--spec),0 16px 36px -20px rgba(229,185,76,.7)}50%{box-shadow:0 0 0 3px rgba(229,185,76,.35),0 16px 36px -20px rgba(229,185,76,.7)}}
+  @keyframes liveDone{0%,100%{box-shadow:var(--spec),0 16px 36px -20px rgba(210,174,98,.7)}50%{box-shadow:0 0 0 3px rgba(210,174,98,.35),0 16px 36px -20px rgba(210,174,98,.7)}}
 
   /* ---------- streak badge + backup banner ---------- */
   .streak{
     display:inline-flex;align-items:center;gap:6px;
     font-size:11.5px;font-weight:700;color:var(--gold-bright);
-    background:rgba(229,185,76,.12);border:1px solid var(--accent-line);
+    background:rgba(210,174,98,.12);border:1px solid var(--accent-line);
     border-radius:999px;padding:5px 12px;white-space:nowrap;
     font-variant-numeric:tabular-nums;box-shadow:var(--spec);
   }
@@ -589,14 +590,14 @@
   .streak .sep{color:var(--muted-2);font-weight:600}
   .streak .today{font-size:11.5px;color:var(--muted)}
   .banner{
-    margin-top:16px;background:rgba(247,215,116,.09);border:1px solid rgba(247,215,116,.26);
+    margin-top:16px;background:rgba(227,200,136,.09);border:1px solid rgba(227,200,136,.26);
     border-radius:18px;padding:13px 15px;font-size:12.5px;line-height:1.7;color:#ffe9a3;
     box-shadow:var(--spec);
   }
   .banner .acts{display:flex;gap:8px;margin-top:10px}
   .banner button{
     flex:1;height:38px;border-radius:11px;font-size:12.5px;font-weight:700;cursor:pointer;
-    background:rgba(247,215,116,.16);border:1px solid rgba(247,215,116,.32);color:#fff0b8;
+    background:rgba(227,200,136,.16);border:1px solid rgba(227,200,136,.32);color:#fff0b8;
   }
   .banner button.ghost{background:transparent;border-color:var(--line-2);color:var(--muted)}
 
@@ -605,7 +606,7 @@
     position:fixed;inset-inline:18px;bottom:calc(20px + env(safe-area-inset-bottom));
     max-width:484px;margin-inline:auto;z-index:70;display:none;align-items:center;justify-content:space-between;gap:12px;
     background:rgba(26,24,19,.94);
-    -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
     border:1px solid var(--accent-line);border-radius:16px;padding:11px 14px;
     font-size:13px;box-shadow:0 16px 40px rgba(0,0,0,.6);
   }
@@ -621,7 +622,7 @@
     display:flex;flex-direction:column;align-items:center;gap:7px;
     background:none;border:0;padding:5px 0 3px;cursor:pointer;border-radius:20px;
   }
-  .wd .dl{font-size:9.5px;color:var(--muted-2);font-weight:600;line-height:1}
+  .wd .dl{font-size:11px;color:var(--muted-2);font-weight:600;line-height:1}
   .wd .dc{
     width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
     font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;
@@ -629,8 +630,8 @@
     transition:background .2s,border-color .2s,box-shadow .2s,color .2s;
   }
   .wd .dc svg{width:14px;height:14px;display:block}
-  .wd.done .dc{border-color:rgba(229,185,76,.55);background:rgba(229,185,76,.1);color:var(--gold-bright)}
-  .wd.today .dc{background:var(--gold-grad);color:var(--accent-ink);border-color:transparent;box-shadow:0 0 18px rgba(229,185,76,.4)}
+  .wd.done .dc{border-color:rgba(210,174,98,.55);background:rgba(210,174,98,.1);color:var(--gold-bright)}
+  .wd.today .dc{background:var(--gold-grad);color:var(--accent-ink);border-color:transparent;box-shadow:0 0 18px rgba(210,174,98,.4)}
   .wd.today .dl{color:var(--text)}
   .wd:active .dc{transform:scale(.94)}
 
@@ -648,7 +649,7 @@
   }
   .hero .dial .num{font-size:38px;font-weight:700;line-height:1;letter-spacing:-1.4px;font-family:var(--font-num)}
   .hero .dial .cur{font-size:13px;font-weight:600;color:var(--muted);margin-top:0}
-  .dial .in .sub{font-size:10.5px;color:var(--muted);margin-top:10px;font-variant-numeric:tabular-nums;line-height:1.45;max-width:158px}
+  .dial .in .sub{font-size:11px;color:var(--muted);margin-top:10px;font-variant-numeric:tabular-nums;line-height:1.45;max-width:158px}
   .dial.liveDial{width:236px;height:236px;margin-top:2px}
   .live .dial .clock{font-size:38px}
 
@@ -656,7 +657,7 @@
     position:absolute;bottom:0;left:50%;transform:translate(-50%,50%);
     display:grid;place-items:center;width:44px;height:44px;border-radius:50%;padding:0;
     cursor:pointer;background:var(--gold-grad);border:0;color:var(--accent-ink);
-    box-shadow:0 8px 20px -8px rgba(229,185,76,.9),0 0 0 4px var(--card);
+    box-shadow:0 8px 20px -8px rgba(210,174,98,.9),0 0 0 4px var(--card);
   }
   .ringBtn:active{transform:translate(-50%,50%) scale(.94)}
   .ringBtn svg{width:18px;height:18px;display:block}
@@ -672,8 +673,8 @@
     min-width:0;cursor:default;
   }
   button.twinCard{cursor:pointer;transition:background .16s,border-color .16s}
-  button.twinCard:active{background:rgba(229,185,76,.1);border-color:var(--accent-line)}
-  .twinCard .k{font-size:10.5px;color:var(--muted);font-weight:600;line-height:1.2}
+  button.twinCard:active{background:rgba(210,174,98,.1);border-color:var(--accent-line)}
+  .twinCard .k{font-size:11px;color:var(--muted);font-weight:600;line-height:1.2}
   .twinCard .v{
     font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;
     letter-spacing:0;line-height:1.2;white-space:nowrap;
@@ -683,15 +684,15 @@
 
   .smeter{margin-top:4px}
   .sTop{
-    display:flex;justify-content:space-between;direction:ltr;font-size:9.5px;
+    display:flex;justify-content:space-between;direction:ltr;font-size:11px;
     color:var(--muted-2);font-variant-numeric:tabular-nums;margin-bottom:8px;
   }
   .sBars{display:flex;gap:7px;direction:ltr}
   .sBars i{
     flex:1;height:34px;border-radius:999px;background:#1E1C16;display:block;
-    box-shadow:inset 0 0 0 1px rgba(229,185,76,.1);
+    box-shadow:inset 0 0 0 1px rgba(210,174,98,.1);
   }
-  .sBars i.on{background:var(--gold-grad);box-shadow:0 0 14px rgba(229,185,76,.45)}
+  .sBars i.on{background:var(--gold-grad);box-shadow:0 0 14px rgba(210,174,98,.45)}
   .sFoot{
     display:flex;justify-content:space-between;gap:10px;margin-top:13px;
     font-size:11.5px;color:var(--muted);
@@ -723,16 +724,16 @@
 
   /* daily goals: the subject's own colour on the track, green once it is done */
   .goal .gl .pc{
-    margin-inline-start:8px;flex:none;font-size:10.5px;font-weight:700;color:#C9BC9B;
-    background:rgba(229,185,76,.12);border-radius:999px;padding:2px 7px;
+    margin-inline-start:8px;flex:none;font-size:11px;font-weight:700;color:#C9BC9B;
+    background:rgba(210,174,98,.12);border-radius:999px;padding:2px 7px;
     font-variant-numeric:tabular-nums;
   }
   .goal.full .gl .pc{color:#6ee89a;background:rgba(61,220,151,.14)}
 
   /* streak card: a gold level pill once the chain passes a week */
   .lvlPill{
-    display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;
-    color:var(--gold-bright);background:rgba(229,185,76,.14);border:1px solid var(--accent-line);
+    display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;
+    color:var(--gold-bright);background:rgba(210,174,98,.14);border:1px solid var(--accent-line);
     border-radius:999px;padding:3px 9px;font-variant-numeric:tabular-nums;white-space:nowrap;
   }
 
@@ -750,12 +751,12 @@
   .sesFilters button b{font-weight:700;opacity:.75}
   .sesFilters button.on{
     background:var(--gold-grad);border-color:transparent;color:var(--accent-ink);font-weight:750;
-    box-shadow:0 8px 18px -12px rgba(229,185,76,.95);
+    box-shadow:0 8px 18px -12px rgba(210,174,98,.95);
   }
   .sesFilters button.on b{opacity:.9}
   .sesTot{
-    margin-top:10px;font-size:12px;color:#EBD9A6;background:rgba(229,185,76,.1);
-    border:1px solid rgba(229,185,76,.18);border-radius:16px;padding:9px 13px;
+    margin-top:10px;font-size:12px;color:#EBD9A6;background:rgba(210,174,98,.1);
+    border:1px solid rgba(210,174,98,.18);border-radius:16px;padding:9px 13px;
     font-variant-numeric:tabular-nums;line-height:1.5;
   }
   .sesTools{margin-top:16px}
@@ -763,7 +764,7 @@
   /* live duration readout under the من / لـ inputs */
   .sesPrev{
     margin-top:10px;font-size:12px;color:#EBD9A6;font-variant-numeric:tabular-nums;line-height:1.5;
-    background:rgba(229,185,76,.1);border:1px solid rgba(229,185,76,.18);border-radius:16px;
+    background:rgba(210,174,98,.1);border:1px solid rgba(210,174,98,.18);border-radius:16px;
     padding:9px 13px;min-height:36px;display:flex;align-items:center;
   }
   .sesPrev:empty{display:none}
@@ -783,10 +784,10 @@
   .insRow.sel{background:rgba(255,255,255,.06)}
   .insRow.sel .nm{color:#fff}
   .subj .nm{min-width:0;flex:0 1 auto}
-  .subj .play{flex:none;margin-inline-start:auto;width:15px;height:15px;opacity:.45;color:var(--sc,#E5B94C)}
+  .subj .play{flex:none;margin-inline-start:auto;width:15px;height:15px;opacity:.45;color:var(--sc,#D2AE62)}
   .subj.on .onBadge{
     margin-inline-start:auto;flex:none;display:inline-flex;align-items:center;gap:5px;
-    font-size:10px;font-weight:700;color:#F1D48D;background:var(--accent-soft);
+    font-size:11px;font-weight:700;color:#F1D48D;background:var(--accent-soft);
     border:1px solid var(--accent-line);border-radius:999px;padding:2px 7px;white-space:nowrap;
   }
   .subj.on .onBadge i{width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px currentColor;animation:recPulse 1.8s var(--ease) infinite}
@@ -811,33 +812,33 @@
   .dial.liveDial{isolation:isolate}
   .dial.liveDial::before{
     content:'';position:absolute;inset:-15%;border-radius:50%;z-index:0;pointer-events:none;
-    background:radial-gradient(circle,rgba(229,185,76,.22) 0%,rgba(229,185,76,.07) 44%,rgba(229,185,76,0) 70%);
+    background:radial-gradient(circle,rgba(210,174,98,.22) 0%,rgba(210,174,98,.07) 44%,rgba(210,174,98,0) 70%);
     animation:auraBreath 4s ease-in-out infinite;will-change:opacity,transform;
   }
   @keyframes auraBreath{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1.06)}}
   .dial.liveDial svg{position:relative;z-index:1}
   .dial.liveDial .in{z-index:2}
-  .live.brk .dial.liveDial::before{background:radial-gradient(circle,rgba(245,158,11,.22) 0%,rgba(245,158,11,.07) 44%,rgba(245,158,11,0) 70%)}
+  .live.brk .dial.liveDial::before{background:radial-gradient(circle,rgba(217,160,74,.22) 0%,rgba(217,160,74,.07) 44%,rgba(217,160,74,0) 70%)}
   .live.done .dial.liveDial::before{background:radial-gradient(circle,rgba(61,220,151,.24) 0%,rgba(61,220,151,.08) 44%,rgba(61,220,151,0) 70%)}
-  #liveArc{filter:drop-shadow(0 0 12px rgba(229,185,76,.45))}
-  .live.brk #liveArc{filter:drop-shadow(0 0 12px rgba(245,158,11,.45))}
+  #liveArc{filter:drop-shadow(0 0 12px rgba(210,174,98,.45))}
+  .live.brk #liveArc{filter:drop-shadow(0 0 12px rgba(217,160,74,.45))}
   .live.done #liveArc{filter:drop-shadow(0 0 14px rgba(61,220,151,.5))}
   .bezelTicks line{shape-rendering:geometricPrecision}
 
   /* subject cards: their own colour bleeding in from the start corner, and a
      springy press that matches the capsule language everywhere else */
   .subj{
-    background-image:radial-gradient(130px circle at 100% 0%,color-mix(in srgb,var(--sc,#E5B94C) 18%,transparent),transparent 72%);
+    background-image:radial-gradient(130px circle at 100% 0%,color-mix(in srgb,var(--sc,#D2AE62) 18%,transparent),transparent 72%);
     transition:transform .2s cubic-bezier(.22,1.35,.36,1),border-color .2s,background .2s;
   }
   .subj.on{
-    background-image:linear-gradient(180deg,rgba(229,185,76,.16),rgba(229,185,76,.04)),
-      radial-gradient(130px circle at 100% 0%,color-mix(in srgb,var(--sc,#E5B94C) 20%,transparent),transparent 72%);
+    background-image:linear-gradient(180deg,rgba(210,174,98,.16),rgba(210,174,98,.04)),
+      radial-gradient(130px circle at 100% 0%,color-mix(in srgb,var(--sc,#D2AE62) 20%,transparent),transparent 72%);
   }
   .subj:active{transform:scale(.968)}
   .subj .dot{
     width:14px;height:14px;border-radius:50%;
-    box-shadow:0 0 0 4px color-mix(in srgb,var(--sc,#E5B94C) 15%,transparent),0 0 10px -2px color-mix(in srgb,var(--sc,#E5B94C) 70%,transparent);
+    box-shadow:0 0 0 4px color-mix(in srgb,var(--sc,#D2AE62) 15%,transparent),0 0 10px -2px color-mix(in srgb,var(--sc,#D2AE62) 70%,transparent);
   }
 
   /* staggered entrance: surfaces rise in sequence, capped at the first ten so
@@ -858,14 +859,14 @@
   .sw.on{border-color:transparent;box-shadow:0 0 0 2px #12110E,0 0 0 4px #FAF6EC;transform:scale(1.06)}
 
   /* charts: selection states that read on a phone */
-  .heat .h.sel{transform:scale(1.12);box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(247,215,116,.55);z-index:2}
-  .heat .h.sel.peak{box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(247,215,116,.55),0 0 16px -1px rgba(247,215,116,.8)}
-  .heatLegend{display:inline-flex;align-items:center;gap:3px;font-size:9.5px;color:var(--muted-2);margin-inline-start:7px;font-weight:500;vertical-align:middle}
-  .heatLegend i{width:9px;height:9px;border-radius:3px;display:block;background:rgba(229,185,76,.18)}
-  .heatLegend i:nth-of-type(2){background:rgba(229,185,76,.42)}
-  .heatLegend i:nth-of-type(3){background:rgba(229,185,76,.68)}
-  .heatLegend i:nth-of-type(4){background:rgba(229,185,76,1)}
-  .bars .col.on i{box-shadow:0 0 18px rgba(247,215,116,.75),inset 0 2px 0 rgba(255,255,255,.6)}
+  .heat .h.sel{transform:scale(1.12);box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(227,200,136,.55);z-index:2}
+  .heat .h.sel.peak{box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(227,200,136,.55),0 0 16px -1px rgba(227,200,136,.8)}
+  .heatLegend{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--muted-2);margin-inline-start:7px;font-weight:500;vertical-align:middle}
+  .heatLegend i{width:9px;height:9px;border-radius:3px;display:block;background:rgba(210,174,98,.18)}
+  .heatLegend i:nth-of-type(2){background:rgba(210,174,98,.42)}
+  .heatLegend i:nth-of-type(3){background:rgba(210,174,98,.68)}
+  .heatLegend i:nth-of-type(4){background:rgba(210,174,98,1)}
+  .bars .col.on i{box-shadow:0 0 18px rgba(227,200,136,.75),inset 0 2px 0 rgba(255,255,255,.6)}
 
   /* a single light sweep the moment a track hits 100% */
   .track.full{position:relative}
@@ -881,9 +882,9 @@
   .qrWrap{display:flex;justify-content:center;margin-top:12px}
   #btnQuickResume{
     display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 18px;border-radius:999px;
-    background:linear-gradient(180deg,rgba(229,185,76,.22),rgba(229,185,76,.07));
+    background:linear-gradient(180deg,rgba(210,174,98,.22),rgba(210,174,98,.07));
     border:1px solid var(--accent-line);color:#F3E3B4;font-size:13px;font-weight:700;cursor:pointer;
-    box-shadow:var(--spec),0 12px 26px -18px rgba(229,185,76,.9);max-width:100%;
+    box-shadow:var(--spec),0 12px 26px -18px rgba(210,174,98,.9);max-width:100%;
   }
   #btnQuickResume .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
   #btnQuickResume .pl{width:14px;height:14px;flex:none;display:block;color:var(--gold-bright)}
@@ -919,7 +920,7 @@
     background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--text);
   }
   .sesSearch input::placeholder{color:var(--muted-2);font-size:13px}
-  .sesSearch input:focus{border-color:rgba(229,185,76,.5);box-shadow:0 0 0 3px rgba(229,185,76,.14)}
+  .sesSearch input:focus{border-color:rgba(210,174,98,.5);box-shadow:0 0 0 3px rgba(210,174,98,.14)}
   .sesSearch .ic{
     position:absolute;inset-inline-start:13px;top:50%;transform:translateY(-50%);
     width:15px;height:15px;color:var(--muted-2);pointer-events:none;
@@ -927,6 +928,24 @@
   .sesSearch .ic svg{width:100%;height:100%;display:block}
   .goalHint{font-size:12px;color:var(--muted);line-height:1.85;margin-top:10px}
 
+
+  /* ---------- local study bot ---------- */
+  .botFab{position:fixed;z-index:40;inset-inline-start:16px;bottom:calc(18px + env(safe-area-inset-bottom));width:52px;height:52px;border-radius:50%;
+    border:1px solid var(--accent-line);background:var(--card-2);color:var(--accent);font-size:24px;cursor:pointer;box-shadow:var(--depth)}
+  #shBot{max-height:82dvh;display:flex;flex-direction:column}
+  #shBot .top{flex:none}
+  .botMsgs{flex:1;min-height:180px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:6px 2px 10px}
+  .bm{max-width:86%;padding:9px 13px;border-radius:18px;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+  .bm.bot{align-self:flex-start;background:var(--card-3);border:1px solid var(--line)}
+  .bm.me{align-self:flex-end;background:var(--accent-soft);border:1px solid var(--accent-line)}
+  .botChips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}
+  .botChips button{border:1px solid var(--line-2);background:var(--card-2);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12.5px;cursor:pointer}
+  .botRow{display:flex;gap:8px;flex:none;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  .botRow input{flex:1;min-height:44px;border-radius:14px;border:1px solid var(--line-2);background:var(--card);color:var(--text);padding:0 12px;font:inherit;font-size:15px}
+  .botRow button{min-height:44px;padding:0 16px;border-radius:14px;border:0;background:var(--accent);color:var(--accent-ink);font-weight:700;cursor:pointer}
+  html[dir=ltr] .navBack .chev{transform:scaleX(-1)}
+  .langBtn{position:fixed;z-index:40;inset-inline-start:16px;bottom:calc(78px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;
+    border:1px solid var(--line-2);background:var(--card-2);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;box-shadow:var(--depth)}
   @media (prefers-reduced-motion: reduce){
     *,*::before,*::after{animation:none !important;transition:none !important}
   }
@@ -1024,6 +1043,15 @@
   <button class="bigBtn danger hidden" type="button" id="goalClear">مسح الهدف</button>
 </div>
 
+<button class="botFab" id="botFab" type="button" aria-label="مساعد مذاكرتي">&#128172;</button>
+<div class="sheet" id="shBot" role="dialog" aria-modal="true" aria-labelledby="botTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="botTitle">مساعد مذاكرتي</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <div class="botMsgs" id="botMsgs" aria-live="polite"></div>
+  <div class="botChips" id="botChips"></div>
+  <div class="botRow"><input id="botIn" type="text" maxlength="80" autocomplete="off" placeholder="اسأل عن مذاكرتك..."><button type="button" id="botSend">ابعت</button></div>
+</div>
+
+<button class="langBtn" id="langBtn" type="button" aria-label="Language / اللغة">EN</button>
 <div class="upd" id="upd" role="status"><span>تحديث جديد متاح</span><button type="button" id="updBtn">حدّث</button></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="undo" type="button">تراجع</button></div>
@@ -1038,7 +1066,7 @@
   var MAX_SES = 16 * HOUR;      // longer than this in one go is a typo, not a study session
   var MAX_KEEP = 24 * HOUR;     // nothing stored longer than this can be real
   var LONG_RUN = 3 * HOUR;      // a session still open after 3 hours gets flagged
-  var COLORS = ['#E5B94C','#7FB3E8','#5FD0A8','#F2A65A','#E8807A','#C89BE0','#8FD6F0','#B9C46A'];
+  var COLORS = ['#D2AE62','#7FB3E8','#5FD0A8','#F2A65A','#E8807A','#C89BE0','#8FD6F0','#B9C46A'];
   var MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
   var DAYN = ['الأحد','الاتنين','التلات','الأربع','الخميس','الجمعة','السبت'];
   var DAYS = ['أحد','اتنين','تلات','أربع','خميس','جمعة','سبت'];
@@ -1198,7 +1226,7 @@
       var r2 = is5 ? rOut : rIn + (rOut - rIn) * 0.56;
       out += '<line x1="' + (cx + Math.cos(a) * rIn).toFixed(2) + '" y1="' + (cy + Math.sin(a) * rIn).toFixed(2) +
         '" x2="' + (cx + Math.cos(a) * r2).toFixed(2) + '" y2="' + (cy + Math.sin(a) * r2).toFixed(2) +
-        '" stroke="rgba(247,215,116,' + (is5 ? '.28' : '.18') + ')" stroke-width="' + (is5 ? '1.6' : '1') +
+        '" stroke="rgba(227,200,136,' + (is5 ? '.28' : '.18') + ')" stroke-width="' + (is5 ? '1.6' : '1') +
         '" stroke-linecap="round"/>';
     }
     return out;
@@ -1831,7 +1859,7 @@
   }
   function subjectColor(st, sid){
     var s = subjectById(st, sid);
-    return s ? s.color : '#6B6457';
+    return s ? s.color : '#8B8778';
   }
 
   /* ---------- ui ---------- */
@@ -2291,9 +2319,9 @@
         '<div class="dial liveDial">' +
           '<svg width="236" height="236" viewBox="0 0 236 236" aria-label="' + (isBrk ? 'استراحة' : 'جلسة مذاكرة') + '">' +
             '<defs><linearGradient id="goldRingGrad" x1="0" y1="0" x2="1" y2="1">' +
-              '<stop offset="0%" stop-color="#F7D774"/><stop offset="55%" stop-color="#DFAD3B"/><stop offset="100%" stop-color="#A97B1E"/>' +
+              '<stop offset="0%" stop-color="#F7D774"/><stop offset="55%" stop-color="#C9A558"/><stop offset="100%" stop-color="#A97B1E"/>' +
             '</linearGradient></defs>' +
-            '<circle cx="118" cy="118" r="106" fill="none" stroke="rgba(229,185,76,.14)" stroke-width="12"/>' +
+            '<circle cx="118" cy="118" r="106" fill="none" stroke="rgba(210,174,98,.14)" stroke-width="12"/>' +
             '<g class="bezelTicks" aria-hidden="true">' + bezelTicks(118, 118, 88, 97) + '</g>' +
             '<circle id="liveArc" cx="118" cy="118" r="106" fill="none" stroke="' + (isBrk ? '#F59E0B' : 'url(#goldRingGrad)') + '" stroke-width="12" stroke-linecap="round" ' +
               'stroke-dasharray="' + RC.toFixed(2) + '" stroke-dashoffset="' + (RC * (1 - ringPct)).toFixed(2) + '" ' +
@@ -2347,14 +2375,14 @@
       '<div class="dial" id="heroDial">' +
         '<svg width="216" height="216" viewBox="0 0 216 216" aria-label="مذاكرة النهاردة">' +
           '<defs><linearGradient id="goldHeroGrad" x1="0" y1="0" x2="1" y2="1">' +
-            '<stop offset="0%" stop-color="#F7D774"/><stop offset="55%" stop-color="#DFAD3B"/><stop offset="100%" stop-color="#A97B1E"/>' +
+            '<stop offset="0%" stop-color="#F7D774"/><stop offset="55%" stop-color="#C9A558"/><stop offset="100%" stop-color="#A97B1E"/>' +
           '</linearGradient></defs>' +
-          '<circle cx="108" cy="108" r="98" fill="none" stroke="rgba(229,185,76,.14)" stroke-width="12"/>' +
+          '<circle cx="108" cy="108" r="98" fill="none" stroke="rgba(210,174,98,.14)" stroke-width="12"/>' +
           '<g class="bezelTicks" aria-hidden="true">' + bezelTicks(108, 108, 82, 90) + '</g>' +
           '<circle id="heroArc" cx="108" cy="108" r="98" fill="none" stroke="url(#goldHeroGrad)" stroke-width="12" stroke-linecap="round" ' +
             'stroke-opacity="' + (dg ? '1' : '.5') + '" stroke-dasharray="' + HC.toFixed(2) + '" ' +
             'stroke-dashoffset="' + (HC * (1 - heroPct)).toFixed(2) + '" transform="rotate(-90 108 108)" ' +
-            'style="filter:drop-shadow(0 0 12px rgba(229,185,76,.45))"/>' +
+            'style="filter:drop-shadow(0 0 12px rgba(210,174,98,.45))"/>' +
         '</svg>' +
         '<div class="in">' +
           '<span class="lbl">مذاكرة النهاردة</span>' +
@@ -2870,8 +2898,8 @@
   // session notes already carry. Anything typed by hand lands in "أنشطة أخرى"
   // and an untagged session in "بدون تصنيف", so the buckets always add up.
   var ACT_COLORS = {
-    'مراجعة': '#E5B94C', 'حل مسائل': '#3DDC97', 'محاضرة': '#7FB3E8', 'تلخيص': '#F59E0B',
-    'تطبيق عملي': '#B78CF0', 'أنشطة أخرى': '#8FA6C4', 'بدون تصنيف': '#6B6457'
+    'مراجعة': '#D2AE62', 'حل مسائل': '#3DDC97', 'محاضرة': '#7FB3E8', 'تلخيص': '#F59E0B',
+    'تطبيق عملي': '#B78CF0', 'أنشطة أخرى': '#8FA6C4', 'بدون تصنيف': '#8B8778'
   };
   function activityBreakdown(cur){
     var chips = {}, by = {}, total = 0, hasNote = false;
@@ -2987,7 +3015,7 @@
       for(var i = 0; i < keys.length; i++){
         var v = cur.study.bySubj[keys[i]];
         var len = (v / total) * C;
-        var col = keys[i] === '__none' ? '#6B6457' : subjectColor(state, keys[i]);
+        var col = keys[i] === '__none' ? '#8B8778' : subjectColor(state, keys[i]);
         var draw = Math.max(1, len - gap);
         segs += '<circle cx="' + CX + '" cy="' + CY + '" r="' + RING + '" fill="none" stroke="' + col + '" stroke-width="17" ' +
           (keys.length === 1 ? 'stroke-linecap="round" ' : '') +
@@ -3133,7 +3161,7 @@
         var alpha = val <= 0 ? 0 : (0.18 + ratio * 0.82);
         var isPeak = val > 0 && c === peak;
         out += '<div class="h' + (val > 0 ? ' on' : '') + (isPeak ? ' peak' : '') + '" data-hour="' + c + '" role="button" tabindex="0" style="' +
-          (val > 0 ? 'background:rgba(229,185,76,' + alpha.toFixed(2) + ')' : '') + '" aria-label="' +
+          (val > 0 ? 'background:rgba(210,174,98,' + alpha.toFixed(2) + ')' : '') + '" aria-label="' +
           esc(hourLabel(c) + ' — ' + fmtDur(val)) + '">' + c + '</div>';
       }
       return out;
@@ -3166,14 +3194,14 @@
         var ms = cur.study.bySubj[sid];
         var cnt = cur.study.subjCount[sid] || 0;
         var bms = cur.brk.bySubj[sid] || 0;
-        var col2 = sid === '__none' ? '#6B6457' : subjectColor(state, sid);
+        var col2 = sid === '__none' ? '#8B8778' : subjectColor(state, sid);
         var share = Math.round((ms / total) * 100);
         rows += '<div class="detRow">' +
           '<span class="dot" style="background:' + col2 + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(sid === '__none' ? 'مادة قديمة' : subjectName(state, sid)) + '</div>' +
           '<div class="sub">' + sesCount(cnt) + ' · متوسط ' + fmtDur(cnt ? ms / cnt : 0) + (bms > 0 ? ' · راحة ' + fmtDur(bms) : '') + '</div>' +
           '<div class="miniBar"><i style="width:' + share + '%;background:' + col2 + '"></i></div></div>' +
-          '<div class="dur">' + fmtDur(ms) + '<div style="font-size:10.5px;color:#6B6457;font-weight:500;margin-top:3px">' + share + '%</div></div>' +
+          '<div class="dur">' + fmtDur(ms) + '<div style="font-size:11px;color:#8B8778;font-weight:500;margin-top:3px">' + share + '%</div></div>' +
         '</div>';
       }
       html += '<div class="card"><div class="cardTitle">تفاصيل المواد في الفترة</div>' + rows + '</div>';
@@ -3390,7 +3418,7 @@
         for(var r = 0; r < grp.list.length; r++){
           var it = grp.list[r];
           var isB = it.kind === 'break';
-          var col = isB ? '#ffcf5c' : (it.sid ? subjectColor(state, it.sid) : '#6B6457');
+          var col = isB ? '#ffcf5c' : (it.sid ? subjectColor(state, it.sid) : '#8B8778');
           var nm = isB ? 'استراحة' + (it.sid ? ' من ' + subjectName(state, it.sid) : '') : (it.sid ? subjectName(state, it.sid) : 'مادة قديمة');
           var sub = fmtTime(it.s) + ' → ' + fmtTime(it.e);
           if(!isB && it.note) sub += ' · ' + esc(it.note);
@@ -4546,7 +4574,7 @@
     var today = midnight(Date.now());
     var legacy = {
       v: 1,
-      subjects: [{ id: 'd1', name: 'رياضيات', color: '#E5B94C', goal: 60 }, { id: 'd2', name: 'فيزياء', color: '#7fb3e8' }],
+      subjects: [{ id: 'd1', name: 'رياضيات', color: '#D2AE62', goal: 60 }, { id: 'd2', name: 'فيزياء', color: '#7fb3e8' }],
       sessions: [
         { id: 'x1', sid: 'd1', s: today - 3 * HOUR, e: today - 2 * HOUR, note: 'مراجعة' },
         { id: 'x2', sid: 'd2', s: today - 90 * 60000, e: today - 30 * 60000 }
@@ -4573,7 +4601,7 @@
     });
 
     // 2. the revision-keyed memo against brute force, midnight + hour crossing
-    var fake = { v: 1, subjects: [{ id: 'd1', name: 'a', color: '#E5B94C', goal: null, archived: false }], sessions: [], breaks: [], active: null };
+    var fake = { v: 1, subjects: [{ id: 'd1', name: 'a', color: '#D2AE62', goal: null, archived: false }], sessions: [], breaks: [], active: null };
     var base = today - DAY;
     fake.sessions = [
       { id: 'm1', sid: 'd1', s: base + 23 * HOUR + 30 * 60000, e: base + 25 * HOUR + 15 * 60000 },
@@ -4592,7 +4620,7 @@
     // 3. clash detection across study, breaks and the live timer
     var cs = {
       v: 1,
-      subjects: [{ id: 'd1', name: 'رياضيات', color: '#E5B94C', goal: null, archived: false }],
+      subjects: [{ id: 'd1', name: 'رياضيات', color: '#D2AE62', goal: null, archived: false }],
       sessions: [{ id: 'c1', sid: 'd1', s: base + 10 * HOUR, e: base + 11 * HOUR }],
       breaks: [{ id: 'c2', sid: null, s: base + 12 * HOUR, e: base + 12 * HOUR + 15 * 60000 }],
       active: null
@@ -4641,7 +4669,7 @@
       var wgState = normalize({
         v: 1,
         subjects: [
-          { id: 'w1', name: 'كيميا', color: '#E5B94C', goal: 60, weeklyGoal: 300 },
+          { id: 'w1', name: 'كيميا', color: '#D2AE62', goal: 60, weeklyGoal: 300 },
           { id: 'w2', name: 'أحياء', color: '#7FB3E8' }
         ],
         sessions: [{ id: 'w9', sid: 'w1', s: today - 2 * HOUR, e: today - HOUR, note: 'مراجعة' }],
@@ -4731,6 +4759,69 @@
       return { pass: pass, fail: out.length - pass, results: out };
     });
   }
+
+
+  /* ---------- local study bot: answers only from this device's data ---------- */
+  (function(){
+    var msgs=document.getElementById('botMsgs'), chips=document.getElementById('botChips'),
+        inp=document.getElementById('botIn'), fab=document.getElementById('botFab'), sh=document.getElementById('shBot'), greeted=false;
+    function nz(t){return String(t||'').toLowerCase().replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[؟?!.,،]/g,' ');}
+    function has(q,words){for(var i=0;i<words.length;i++) if(q.indexOf(nz(words[i]))>-1) return true; return false;}
+    function pick(a){return a[Math.floor(Math.random()*a.length)];}
+    function say(t,who){var d=document.createElement('div');d.className='bm '+(who||'bot');d.textContent=t;msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight;return d;}
+    function setChips(list){chips.textContent='';list.forEach(function(c){var b=document.createElement('button');b.type='button';b.textContent=c;b.onclick=function(){ask(c);};chips.appendChild(b);});}
+    var DEF=['ذاكرت قد ايه النهارده؟','الاسبوع ده','اقترح خطة','حمّسني','المواد'];
+    function range(kind,now){var m=midnight(now);
+      if(kind==='yest') return [addDays(m,-1),m,'امبارح'];
+      if(kind==='week'){var w=startOfWeek(now);return [w,addDays(w,7),'الاسبوع ده'];}
+      if(kind==='month'){var d=new Date(now);return [new Date(d.getFullYear(),d.getMonth(),1).getTime(),new Date(d.getFullYear(),d.getMonth()+1,1).getTime(),'الشهر ده'];}
+      return [m,addDays(m,1),'النهارده'];}
+    function subs(st){return st.subjects.filter(function(x){return !x.archived;});}
+    function findSubj(st,q){var l=st.subjects;for(var i=0;i<l.length;i++) if(q.indexOf(nz(l[i].name))>-1) return l[i];return null;}
+    var EN2AR=[[/\btoday\b/g,'النهارده'],[/\byesterday\b/g,'امبارح'],[/\bweek\b/g,'اسبوع'],[/\bmonth\b/g,'الشهر'],[/\bstud(?:y|ied|ying)\b/g,'ذاكر'],[/\b(?:start|begin)\b/g,'ابدا'],[/\b(?:stop|end|finish)\b/g,'وقف جلسه'],[/\bbreak\b/g,'استراح'],[/\b(?:plan|suggest\w*)\b/g,'خطه اقترح'],[/\b(?:motivat\w*|cheer\w*)\b/g,'حمس'],[/\bsubjects?\b/g,'مواد'],[/\bgoals?\b/g,'هدف'],[/\blongest\b/g,'اطول'],[/\b(?:most|best)\b/g,'اكتر'],[/\b(?:least|worst)\b/g,'اقل'],[/\b(?:backup|export|import|csv|file)\b/g,'نسخه'],[/\b(?:hi|hello|hey)\b/g,'اهلا'],[/\b(?:how much|how long|total)\b/g,'قد ايه']];
+    function en2ar(t){t=String(t).toLowerCase();var o='';EN2AR.forEach(function(p){if(p[0].test(t))o+=' '+p[1];p[0].lastIndex=0;});return o;}
+    function reply(raw){
+      var q=nz(raw+' '+en2ar(raw)), now=Date.now(), st=load();
+      if(!st) return 'لسه مفيش بيانات اقدر اقرأها.';
+      var sj=findSubj(st,q), k=has(q,['امبارح','مبارح'])?'yest':has(q,['الشهر'])?'month':has(q,['اسبوع'])?'week':'day', r=range(k,now);
+      if(has(q,['ابدا','شغل','ابدأ','سجل']) && sj){ startSubject(sj.id); closeSheet(); return ''; }
+      if(has(q,['وقف','خلص','اقفل']) && has(q,['جلسه','مذاكره','وقف','عداد'])){ if(st.active){stopAll();closeSheet();return '';} return 'مفيش جلسة شغالة دلوقتي.'; }
+      if(has(q,['استراح','بريك'])&&has(q,['ابدا','خد','وقف','شغل'])){ toggleBreak(); closeSheet(); return ''; }
+      if(has(q,['مواد','materials'])&&!sj) { var n=subs(st).map(function(x){return x.name;}); return n.length?'موادك: '+n.join('، '):'لسه ما ضفتش مواد. ضيف مادة من الرئيسية.'; }
+      if(has(q,['خطه','اقترح','اذاكر ايه','اذاكر اي'])){
+        var wk=range('week',now), a=accStudy(st,wk[0],wk[1],now), l=subs(st);
+        if(!l.length) return 'ضيف مادة الاول وانا اظبطلك خطة.';
+        l.sort(function(x,y){return (a.bySubj[x.id]||0)-(a.bySubj[y.id]||0);});
+        var s0=l[0], m0=Math.round((a.bySubj[s0.id]||0)/60000);
+        setChips(['ابدأ '+s0.name].concat(DEF.slice(0,3)));
+        return 'الاسبوع ده '+s0.name+' هي الاقل عندك ('+m0+' دقيقة). جرّب جلستين 25 دقيقة بينهم راحة 5، وبعدين كمّل على '+(l[1]?l[1].name:'اللي بعدها')+'. دوس "ابدأ" وانا اشغّلها.';
+      }
+      if(has(q,['حمس','شجع','تعبان','زهقان','ملل'])) return pick(['كل دقيقة بتسجلها بتفرق. افتح جلسة 15 دقيقة بس وشوف.','مش لازم تذاكر كتير، لازم تبدأ. ابدأ بأسهل حاجة.','انت اقرب للامتحان من امبارح. جلسة واحدة وبعدها استراحة تستاهلها.','المذاكرة زي اللوب: كل دورة بتقرّبك من الخروج بالنتيجة.']);
+      if(has(q,['اطول','اكبر جلسه'])){var b=accStudy(st,r[0],r[1],now);return b.count?'اطول جلسة '+r[2]+': '+fmtDur(b.longest):'مفيش جلسات '+r[2]+'.';}
+      if(has(q,['اكتر','افضل','اقل','اضعف'])&&has(q,['ماده','مواد'])||has(q,['اكتر ماده','اقل ماده'])){
+        var c=accStudy(st,r[0],r[1],now),l2=subs(st).filter(function(x){return c.bySubj[x.id];});
+        if(!l2.length) return 'مفيش مذاكرة مسجلة '+r[2]+'.';
+        l2.sort(function(x,y){return c.bySubj[y.id]-c.bySubj[x.id];});
+        var less=has(q,['اقل','اضعف']),t=less?l2[l2.length-1]:l2[0];
+        return (less?'اقل':'اكتر')+' مادة '+r[2]+': '+t.name+' ('+fmtDur(c.bySubj[t.id])+')';
+      }
+      if(has(q,['هدف'])){ var g=typeof st.dayGoal==='number'?st.dayGoal:null, t0=accStudy(st,range('day',now)[0],range('day',now)[1],now).ms; return g?('هدف اليوم '+g+' دقيقة، وانت ذاكرت '+fmtDur(t0)+'.'):'ما حددتش هدف يومي لسه. تقدر تحدده من كارت الاهداف.'; }
+      if(has(q,['نسخه','باك اب','backup','ملف','تصدير','csv','استيراد'])) return 'النسخة الاحتياطية والتصدير (JSON / CSV) والاستيراد موجودين في الاعدادات. بياناتك كلها على جهازك بس.';
+      if(has(q,['ذاكر','قد ايه','كام','مجموع','وقت','ساعات','اجمالي'])||sj){
+        var z=accStudy(st,r[0],r[1],now);
+        if(sj){var ms=z.bySubj[sj.id]||0;return sj.name+' '+r[2]+': '+(ms?fmtDur(ms):'ما ذاكرتهاش')+'.';}
+        return z.count||z.ms?('ذاكرت '+r[2]+' '+fmtDur(z.ms)+' في '+z.count+' جلسة.'):'لسه ما ذاكرتش '+r[2]+'. ابدأ جلسة صغيرة؟';
+      }
+      if(has(q,['اهلا','سلام','هاي','مرحبا','ازيك'])) return 'اهلا! اسألني عن وقت مذاكرتك او قولي "ابدأ [مادة]".';
+      return 'انا مساعد مذاكرتي، بجاوب بس عن بيانات التطبيق: وقت المذاكرة والمواد والاهداف. جرّب: "ذاكرت قد ايه الاسبوع ده؟" او "اقترح خطة".';
+    }
+    function ask(t){t=String(t||'').trim();if(!t)return;say(t,'me');inp.value='';
+      var out;try{out=reply(t);}catch(e){out='حصلت مشكلة صغيرة، جرّب صيغة تانية.';}
+      if(out){say(out);if(!/خطة|اقترح|plan|suggest/i.test(t))setChips(DEF);}}
+    fab.addEventListener('click',function(){openSheet(sh);if(!greeted){greeted=true;say('اهلا! اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي "ابدأ [اسم المادة]".');setChips(DEF);}setTimeout(function(){inp.focus();},250);});
+    document.getElementById('botSend').addEventListener('click',function(){ask(inp.value);});
+    inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();ask(inp.value);}});
+  })();
 
   // Test hooks, reachable only with ?debug=1: the live page exposes nothing.
   if(/[?&]debug=1/.test(location.search)){
@@ -4843,6 +4934,41 @@
       });
     }).catch(function(){});
   });
+})();
+</script>
+<script>
+(function(){
+  var LANG='ar';try{LANG=localStorage.getItem('mzakerati.lang')||'ar';}catch(e){}
+  var btn=document.getElementById('langBtn');
+  if(btn){btn.textContent=LANG==='en'?'\u0639':'EN';btn.addEventListener('click',function(){try{localStorage.setItem('mzakerati.lang',LANG==='en'?'ar':'en');}catch(e){}location.reload();});}
+  if(LANG!=='en') return;
+  var D={"وبعد كده دوس على المادة عشان تبدأ تسجيل وقتها": "and then tap a subject to start tracking its time", "وبعدين كمّل على": "and then continue with", "آخر": "Last", "أبريل": "April", "أحد": "Sun", "أحياء": "Biology", "أربع": "Wed", "أرشفة المادة": "Archive subject", "أسبوعي": "Weekly", "أضف ملاحظة للجلسة الحالية": "Add a note to the current session", "أطول": "Longest", "أطول جلسة": "Longest session", "أعلى يوم في الفترة": "Best day in the period", "أغسطس": "August", "أفضل يوم": "Best day", "أقل": "Less", "أقل من الفترة اللي فاتت بـ": "Less than the previous period by", "أقل من دقيقة": "Under a minute", "أكتر ساعة بتذاكر فيها": "Your most productive hour", "أكتر من الفترة اللي فاتت بـ": "More than the previous period by", "أكتوبر": "October", "أكثر": "More", "أمس": "Yesterday", "أنجزت": "You completed", "أنشطة أخرى": "Other activities", "أو": "or", "أول فترة": "First period", "أيام": "days", "أيام فيها مذاكرة": "Days with study", "أيام متواصلة": "Streak days", "إجمالي": "Total", "إجمالي المذاكرة": "Total study time", "إحصاء": "Stats", "إحصائياتي التفصيلية": "My detailed stats", "إغلاق": "Close", "إلغاء": "Cancel", "إلغاء الاستراحة": "Cancel break", "إلغاء الجلسة": "Cancel session", "إلى": "to", "إيقاف وحفظ": "Stop & save", "ابحث في الملاحظات أو المواد": "Search notes or subjects", "ابدأ": "Start", "ابدأ بأسهل حاجة": "Start with the easiest thing", "ابدأ جلسة صغيرة": "Start a short session?", "ابعت": "Send", "اتأرشفت": "Archived", "اتحفظت المادة": "Subject saved", "اتسجلت": "Logged", "اتصدّر ملف": "File exported", "اتضافت": "Added", "اتعدّل": "Updated", "اتعمل ملف النسخة الاحتياطية": "Backup file created", "اتقفلت": "Closed", "اتلغت الاستراحة": "Break canceled", "اتلغت الجلسة": "Session canceled", "اتمسح": "Deleted", "اتمسحت": "Deleted", "اتنسخ الملخص": "Summary copied", "اتنين": "Mon", "احفظ النهاية": "Save end time", "اختار المادة": "Choose subject", "اختار مدة الهدف، والتطبيق ينبهك لما توصلها": "Pick a target length, and the app will notify you when you reach it", "اختياري": "Optional", "ارتاح شوية": "Take a breather", "ارجع لـ": "Back to", "ارجع للمذاكرة دلوقتي": "Back to studying now", "اسأل عن مذاكرتك": "Ask about your studying", "اسألني عن وقت مذاكرتك او قولي": "Ask me about your study time or say", "اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي": "Ask me about your study time, ask for a plan, or say", "استراحة": "Break", "استراحة عامة": "General break", "استراحة فاتت": "Past break", "استكمال": "Quick fill", "استيراد": "Import", "اسم المادة": "Subject name", "اسم ولون": "Name & color", "اضغط على مادة في الرئيسية عشان تبدأ، أو سجّل جلسة فاتت من الزرار اللي فوق": "Tap a subject on Home to start, or log a past session with the button above", "اعمل نسخة دلوقتي": "Back up now", "افتح التطبيق من": "Open the app from", "افتح جلسة": "Open a session", "اقترح خطة": "Suggest a plan", "اكتب اسم المادة": "Enter a subject name", "الأحد": "Sunday", "الأربع": "Wednesday", "الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات": "Archiving removes it from Home and keeps its sessions in the stats", "الأرقام": "Numbers", "الأسبوع": "The week", "الأسبوع اللي فات": "Last week", "الأسبوع ده": "This week", "الأهداف اتحددت": "Goals set", "الإحصائيات": "Stats", "الاتنين": "Monday", "الاسبوع ده": "This week", "الاستراحة": "The break", "الاستراحة الشغالة دلوقتي": "Break running now", "الاستراحة تابعة لمادة": "Is the break tied to a subject?", "الاستيراد هيمسح البيانات الحالية ويحط مكانها بيانات النسخة الاحتياطية": "Importing will erase current data and replace it with the backup's data", "البيانات محفوظة على الجهاز بس": "Data is stored on this device only", "التاريخ": "Date", "التاريخ مش صحيح": "Invalid date", "التلات": "Tuesday", "الجلسات": "Sessions", "الجلسة أطول من": "The session is longer than", "الجلسة أقصر من دقيقة": "The session is under a minute", "الجلسة الشغالة دلوقتي": "Session running now", "الجلسة بدأت": "The session started", "الجلسة دي أطول من": "This session is longer than", "الجلسة دي شغالة من": "This session has been running since", "الجلسة دي في المستقبل": "This session is in the future", "الجمعة": "Friday", "الخميس": "Thursday", "الرئيسية": "Home", "الساعة": "at", "السبت": "Saturday", "السجل ده مش موجود": "This record doesn't exist", "الشهر": "Month", "الشهر اللي فات": "Last month", "الشهر ده": "This month", "الفترة": "Period", "الفترة التالية": "Next period", "الفترة السابقة": "Previous period", "الفترة دي بتتداخل مع": "This period overlaps with", "الكل": "All", "اللون": "Color", "اللي بدأت": "that started", "اللي بعدها": "the next one", "المادة": "Subject", "المادة المختارة": "Selected subject", "المادة دي بتتسجل دلوقتي أصلاً": "This subject is already being tracked", "المادة مش موجودة": "Subject not found", "المتصفح ده مش بيحفظ البيانات": "This browser isn't saving data", "المتوسط": "Average", "المتوسط اليومي": "Daily average", "المدة أطول من": "The duration is longer than", "المدة المحسوبة": "Calculated duration", "المدة المقروءة": "Readable duration", "المدة بالدقائق": "Duration (minutes)", "المذاكرة زي اللوب": "Studying is like a loop", "المستوى": "Level", "الملف متغيّر أو ناقص": "The file was altered or is incomplete", "الملف مش صالح": "Invalid file", "المواد": "Subjects", "النسخة الاحتياطية والتصدير": "Backup & export", "النسخة دي فيها مؤقت مفتوح بدأ": "This backup has an open timer that started", "النهاردة": "Today", "النهارده": "Today", "النوع": "Type", "الهدف الأسبوعي من": "Weekly goal from", "الهدف اليومي من": "Daily goal from", "الهدف من": "Goal from", "الوقت بيكمل عادي بعد الهدف لو كمّلت": "Time keeps running normally after the goal if you continue", "الوقت مش مفهوم": "Invalid time", "امبارح": "Yesterday", "انا مساعد مذاكرتي، بجاوب بس عن بيانات التطبيق": "I'm the Mzakerati assistant, I only answer about the app's data", "انت اقرب للامتحان من امبارح": "You're closer to the exam than yesterday", "اهلا": "Hi", "او": "or", "باقي": "left", "بالدقايق": "in minutes", "بحث في الجلسات": "Search sessions", "بدأت": "started", "بدأت استراحة": "Break started", "بدأت الساعة": "started at", "بداية السلسلة": "Streak start", "بداية جديدة": "A fresh start", "بدون تصنيف": "Uncategorized", "بدون جلسات": "No sessions", "بعدين": "then", "بـ": "by", "بياناتك كلها على جهازك بس": "Your data is only on your device", "تحدد وقت نهايته": "set its end time", "تحديث جديد متاح": "New update available", "تحديد هدف": "Set a goal", "تراجع": "Undo", "تصدير": "Export", "تصدير نسخة": "Export a copy", "تطبيق عملي": "Hands-on practice", "تعديل": "Edit", "تعديل استراحة": "Edit break", "تعديل المادة": "Edit subject", "تعديل جلسة": "Edit session", "تعدّي منتصف الليل": "Crosses midnight", "تفاصيل المواد في الفترة": "Subject details for the period", "تقدر تاخد استراحة أو تكمل": "You can take a break or continue", "تقدر تحدد هدف يومي كلي من الزرار اللي فوق، أو تدوس": "You can set a total daily goal from the button above, or tap", "تقدر تحدده من كارت الاهداف": "You can set it from the goals card", "تقدر كمان تحط هدف يومي اختياري": "You can also add an optional daily goal", "تلات": "Tue", "تلخيص": "Summary", "تلغي الاستراحة دي؟ الوقت مش هيتسجل": "Cancel this break? The time won't be logged", "تلغي الجلسة دي؟ الوقت مش هيتسجل": "Cancel this session? The time won't be logged", "تم تجاهل الجلسة لأنها أقل من": "The session was ignored because it's under", "تمسح الاستراحة دي": "Delete this break?", "تمسح الجلسة دي": "Delete this session?", "تمسح المادة دي": "Delete this subject?", "توزيع المذاكرة على المواد": "Study split across subjects", "توزيع وقت الأنشطة": "Activity time breakdown", "ثانية": "second", "جاهز نرجع": "Ready to get back?", "جرّب": "Try", "جرّب جلستين": "Try two sessions", "جلسات": "sessions", "جلسات النهاردة": "Today's sessions", "جلساتها لسه في الإحصائيات": "its sessions stay in the stats", "جلسة": "session", "جلسة فاتت": "Past session", "جلسة متسجلة على المادة دي": "session logged for this subject", "جلسة مذاكرة": "Study session", "جلسة هتفضل محفوظة": "session will stay saved", "جلسة واحدة وبعدها استراحة تستاهلها": "One session, then a break you've earned", "جلستين": "two sessions", "جمعة": "Fri", "جنب المواد": "next to the subjects", "جنب المواد وتحدد هدف لكل مادة": "next to the subjects and set a goal for each one", "حالي": "current", "حدّث": "Update", "حدّد الوقت اللي وقفت فيه فعلاً": "Set the time you actually stopped", "حدّد هدف أسبوعي كلي": "Set a total weekly goal", "حدّد هدف الأسبوع الكلي من الزرار اللي فوق، أو هدف أسبوعي لكل مادة من": "Set the total weekly goal from the button above, or a weekly goal per subject from", "حدّد هدف يومي كلي": "Set a total daily goal", "حدّد وقت النهاية": "Set the end time", "حدّد وقت النهاية الأول": "Set the end time first", "حصلت مشكلة صغيرة، جرّب صيغة تانية": "A small problem came up, try another phrasing", "حفظ": "Save", "حل مسائل": "Problem solving", "حمّسني": "Motivate me", "خريطة الساعات": "Hours map", "خطة": "plan", "خلص الهدف": "Goal done", "خلص هدف المذاكرة": "Study goal reached", "خلصت الاستراحة": "Break finished", "خلصت الاستراحة، رجعنا لـ": "Break finished, back to", "خلصت مدة الاستراحة": "Break time is up", "خميس": "Thu", "خُد استراحة دلوقتي": "Take a break now", "دقيقة": "minute", "دقيقة بس وشوف": "minute and see", "دقيقة بينهم راحة": "minute sessions with a break of", "دقيقة راحة": "minute break", "دقيقة في": "minutes in", "دقيقة، وانت ذاكرت": "minutes, and you studied", "دوس": "tap", "دوس على أي ساعة تشوف إجمالي وقتها": "Tap any hour to see its total time", "دوس على أي سجل عشان تعدّله أو تمسحه": "Tap any record to edit or delete it", "دوس على أي عمود تشوف مدة اليوم بالظبط": "Tap any bar to see that day's exact duration", "ديسمبر": "December", "ذاكر": "Study", "ذاكرت": "Studied", "ذاكرت قد ايه الاسبوع ده": "How much did I study this week?", "ذاكرت قد ايه النهارده": "How much did I study today?", "راجع الأوقات": "Check the times", "راجع الوقت": "Check the time", "راحة": "rest", "رجعت": "Resumed", "رجعت البيانات": "Data restored", "رجعت تاني": "Back again", "رجعت للمذاكرة": "Back to studying", "رجوع للرئيسية": "Back to Home", "رجّع": "Restore", "رياضيات": "Math", "زي الفترة": "Same as the period", "زي الفترة اللي فاتت": "Same as the previous period", "زيادة": "more", "ساعات": "hours", "ساعات في الأسبوع": "hours per week", "ساعة": "hour", "سبت": "Sat", "سبتمبر": "September", "سجّل استراحة فاتت": "Log a past break", "سجّل جلسة فاتت": "Log a past session", "سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل": "Log study time for each subject and your breaks, and see your detailed stats", "سلسلة الأيام": "Day streak", "سيبه فاضي من غير هدف": "Leave it empty with no goal", "شغالة": "running", "شغالة دلوقتي": "running now", "شغّال": "Running", "شلت الأهداف": "Goals removed", "شلت هدف الاستراحة": "Break goal removed", "شلت هدف الجلسة": "Session goal removed", "صباح": "morning", "صوت التنبيه": "Alert sound", "ضيف أول مادة": "Add your first subject", "ضيف المواد اللي بتذاكرها مرة واحدة": "Add the subjects you study, all at once", "ضيف المواد اللي بتذاكرها، لكل مادة اسم ولون": "Add the subjects you study, each with a name and color", "ضيف مادة الأول": "Add a subject first", "ضيف مادة الاول وانا اظبطلك خطة": "Add a subject first and I'll build you a plan", "ضيف مادة من الرئيسية": "Add a subject from Home", "ظهر": "noon", "عداد": "Timer", "عدد الجلسات": "Session count", "عدّت": "passed", "عدّت نص الليل": "passed midnight", "عدّل الأوقات، أو دوس حفظ تاني لو ده صح": "Adjust the times, or tap save again if this is right", "عدّل وقت النهاية": "Edit the end time", "عدّل وقت النهاية لو وقفت قبل كده": "Edit the end time if you stopped earlier", "عشان الجلسات تفضل محفوظة": "so sessions stay saved", "على": "on", "على مدى": "over", "عن اللي فات": "about the past", "عندك": "You have", "فبراير": "February", "فجر": "dawn", "في": "in", "فيزياء": "Physics", "فيه": "has", "فيه تداخل مع": "overlaps with", "فيه مادة بنفس الاسم": "A subject with the same name exists", "قد ايه": "how much", "قراءة سريعة": "Quick read", "قفلت": "You closed", "كل الوقت": "All time", "كل دقيقة بتسجلها بتفرق": "Every minute you log counts", "كل دورة بتقرّبك من الخروج بالنتيجة": "Every round brings you closer to the result", "كمّل التاريخ والوقت": "Fill in the date and time", "كمّل التاريخ والوقتين": "Fill in the date and both times", "كمّل لو حابب": "Continue if you'd like", "كيميا": "Chemistry", "لسه شغالة": "Still running", "لسه شغالة، سيبها زي ما هي": "Still running, leave it as is", "لسه ما ذاكرتش": "You haven't studied yet", "لسه ما ضفتش مواد": "You haven't added subjects yet", "لسه مبدأتش": "Not started yet", "لسه مفيش بيانات اقدر اقرأها": "No data to read yet", "لسه مفيش بيانات كفاية ترسم خريطة الساعات": "Not enough data to draw the hours map yet", "لسه مفيش جلسات": "No sessions yet", "لسه مفيش مواد": "No subjects yet", "لـ": "to", "لو قفلت من غير ما توقف، الوقت هيتحسب لحد دلوقتي": "If you close without stopping, time counts up to now", "لون": "color", "ليل": "night", "ما حددتش هدف يومي لسه": "You haven't set a daily goal yet", "ما ذاكرتهاش": "You haven't studied it", "مادة": "subject", "مادة جديدة": "New subject", "مادة قديمة": "Old subject", "مارس": "March", "مايو": "May", "متأكد": "Are you sure?", "متسجلة من آخر نسخة احتياطية": "logged since the last backup", "متوسط": "average", "متوسط الجلسة": "Average session", "متوسط يومي": "Daily average", "مثلاً": "e.g.", "محاضرة": "Lecture", "مدة مخصصة بالدقايق": "Custom length in minutes", "مذاكرة": "Study", "مذاكرة الأسبوع": "This week's study", "مذاكرة النهاردة": "Today's study", "مذاكرتي": "Mzakerati", "مراجعة": "Review", "مراجعة الفصل": "Chapter review", "مساعد مذاكرتي": "Mzakerati assistant", "مسح الاستراحة": "Delete break", "مسح الجلسة": "Delete session", "مسح المادة": "Delete subject", "مسح الملاحظة": "Delete note", "مسح الهدف": "Delete goal", "مسح مادة عندها جلسات بيأرشفها بدل ما يمسح الجلسات، عشان الإحصائيات تفضل صح": "Deleting a subject with sessions archives it instead, so the stats stay correct", "مش قادر أنسخ هنا، جرّب من المتصفح": "Can't copy here, try from the browser", "مش لازم تذاكر كتير، لازم تبدأ": "You don't need to study a lot, you need to start", "مش هيتستورد": "won't be imported", "مصروفي": "My allowance", "مفيش أهداف أسبوعية لسه": "No weekly goals yet", "مفيش بيانات": "No data", "مفيش جلسات": "No sessions", "مفيش جلسات لسه": "No sessions yet", "مفيش جلسات متسجلة للمادة دي": "No sessions logged for this subject", "مفيش جلسة شغالة دلوقتي": "No session is running right now", "مفيش مذاكرة": "No study", "مفيش مذاكرة متسجلة في الفترة دي": "No study logged in this period", "مفيش مذاكرة مسجلة": "No study logged", "مكتوم": "Muted", "ملاحظة": "Note", "ملف": "File", "من": "from", "من أول جلسة سجلتها": "since your first logged session", "من غير هدف": "No goal", "منذ": "since", "مواد": "subjects", "مواد مؤرشفة": "Archived subjects", "موادك": "Your subjects", "موافق": "OK", "نتيجة البحث": "Search result", "نسبة الراحة": "Break ratio", "نسبة المذاكرة": "Study ratio", "نسخ ملخص الأرقام": "Copy numbers summary", "نسخة احتياطية": "Backup", "نصيب كل مادة": "Share by subject", "نفس الفترة اللي فاتت": "same as the previous period", "نكمل": "Continue?", "نوفمبر": "November", "هدف": "Goal", "هدف أسبوعي بالدقايق": "Weekly goal in minutes", "هدف الأسبوع": "Week goal", "هدف الأسبوع الكلي": "Total week goal", "هدف الأسبوع الكلي بالدقايق": "Total week goal in minutes", "هدف الأسبوع من": "Week goal from", "هدف الاستراحة": "Break goal", "هدف الجلسة": "Session goal", "هدف النهاردة": "Today's goal", "هدف اليوم": "Day goal", "هدف اليوم الكلي": "Total day goal", "هدف مذاكرة كلي لليوم، جانب أهداف المواد": "A total study goal for the day, next to subject goals", "هدف يومي بالدقايق": "Daily goal in minutes", "هي الاقل عندك": "is your lowest", "والاستيراد موجودين في الاعدادات": "and import are in Settings", "والراحة": "and rest", "وانا اشغّلها": "and I'll start it", "وبدأت": "and started", "وشغالة من": "and running since", "وصلت هدف الـ": "You reached the goal of", "وقت": "Time", "وقت الراحة": "Break time", "وقت المذاكرة والمواد والاهداف": "study time, subjects and goals", "وقت النهاية": "End time", "وقت النهاية في المستقبل": "End time is in the future", "وقت النهاية لازم يكون بعد بداية الجلسة": "End time must be after the session start", "وقفت الساعة": "stopped at", "وقّف الجلسة الشغالة على المادة دي الأول": "Stop the session running on this subject first", "وقّف المؤقت الأول، أو دوس حفظ تاني لو ده صح": "Stop the timer first, or tap save again if this is right", "يتشال من النسخة": "will be removed from the backup", "يلا نرجع نكمل مذاكرة": "Let's get back to studying", "يناير": "January", "يوليو": "July", "يوم": "day", "يومي": "Daily", "يومي أو أسبوعي": "Daily or weekly", "يومين": "two days", "يونيو": "June"},AR='\\u0621-\\u063A\\u0640-\\u064A',AL=/[\u0600-\u06FF]/;
+  var keys=Object.keys(D).sort(function(a,b){return b.length-a.length;});
+  var re=new RegExp('(?<!['+AR+'])(?:'+keys.map(function(k){return k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('|')+')(?!['+AR+'])','g');
+  var U={'\u062B':'s','\u062F':'m','\u0633':'h','\u0635':'AM','\u0645':'PM'};
+  function conv(t){
+    if(!AL.test(t)) return t;
+    t=t.replace(re,function(m){return D[m];});
+    t=t.replace(/(\d)\s*([\u062B\u062F\u0633])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+U[u];});
+    t=t.replace(/(\d)\s*([\u0635\u0645])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+' '+U[u];});
+    t=t.replace(/^(\s*)([\u062B\u062F\u0633\u0635\u0645])(\s*)$/,function(m,a,u,b){return a+U[u]+b;});
+    t=t.replace(/\u060C/g,',').replace(/\u061F/g,'?').replace(/[\u0660-\u0669]/g,function(c){return c.charCodeAt(0)-1632;});
+    return t.replace(/(\d[\d,.]*) (session|minute|day|hour|subject)(?!s)\b/g,function(m,n,w){return parseFloat(n)===1?m:m+'s';});
+  }
+  function fixText(n){var p=n.parentNode;if(!p||/^(SCRIPT|STYLE|TEXTAREA)$/.test(p.nodeName)||(p.closest&&p.closest('.bm.me')))return;var v=n.nodeValue,c=conv(v);if(c!==v)n.nodeValue=c;}
+  var AT=['placeholder','aria-label','title','alt'];
+  function attrs(e){if(!e.getAttribute)return;AT.forEach(function(a){var v=e.getAttribute(a);if(v){var c=conv(v);if(c!==v)e.setAttribute(a,c);}});}
+  function walk(r){
+    if(r.nodeType===3){fixText(r);return;}
+    if(r.nodeType!==1)return;
+    attrs(r);var tw=document.createTreeWalker(r,5),n;
+    while((n=tw.nextNode())){if(n.nodeType===3)fixText(n);else attrs(n);}
+  }
+  walk(document.documentElement);document.title=conv(document.title);
+  new MutationObserver(function(ms){ms.forEach(function(m){
+    if(m.type==='childList')m.addedNodes.forEach(walk);
+    else if(m.type==='characterData')fixText(m.target);
+    else attrs(m.target);});}).observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:AT});
 })();
 </script>
 </body>
