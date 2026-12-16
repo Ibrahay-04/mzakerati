@@ -130,12 +130,12 @@
            --bars-h:150px; --heat-gap:6px; --subj-cols:3; --kv-cols:4;
            --fs-xl:38px; --fs-dial:50px; }
   }
-  @media (min-width:1024px){
+  @media (min-width:1000px){
     :root{ --col-max:680px; --dial:288px; --dial-live:190px; --bars-h:165px;
            --fs-xl:40px; --fs-dial:54px; --fs-clock:41px; }
   }
-  @media (min-width:1440px){
-    :root{ --gutter:28px; --col-max:760px; --dial:316px; --dial-live:200px;
+  @media (min-width:1360px){
+    :root{ --gutter:28px; --col-max:clamp(700px,52vw,820px); --dial:316px; --dial-live:200px;
            --bars-h:180px; --subj-cols:4; --fs-xl:44px; --fs-dial:60px; --fs-clock:45px; }
   }
   @media (min-width:1920px){
@@ -196,20 +196,12 @@
   .body{flex:1;display:flex;flex-direction:column;padding-top:12px}
 
   /* ---------- iOS navigation bar ---------- */
-  /* v23 (D-18): from a tablet up the sticky band runs edge to edge instead of
-     stopping at the column, which made a 524px blurred bar float in the middle of
-     a 1440 window. The brand, date, streak and assistant keep their positions. */
-  @media (min-width:768px){
-    header::before{
-      content:'';position:absolute;top:0;bottom:0;width:100vw;background:inherit;
-      z-index:-1;pointer-events:none;
-      -webkit-backdrop-filter:inherit;backdrop-filter:inherit;border-bottom:1px solid var(--line);
-      /* centred on the column with physical values on purpose: the band is
-         symmetric, so there is no start or end to flip, and inset-inline-start
-         plus translateX overflows the document by a full 100vw in RTL. */
-      left:50%;margin-left:-50vw;
-    }
-  }
+  /* v23.2 (D1): the full-bleed band is gone. 100vw is the initial containing block
+     width, which includes the classic vertical scrollbar in a desktop browser, so
+     any vw-wide layer centred on the column spills half a scrollbar past the visible
+     edge and gives the page a horizontal scrollbar. The header paints its own
+     background at column width, which cannot exceed the visible area in any engine,
+     in either direction. This is the alternative 8.1 of the v23 brief allowed. */
   header{
     position:sticky;top:0;z-index:30;
     display:flex;align-items:center;justify-content:space-between;gap:12px;
@@ -305,7 +297,12 @@
   .warnBox button.ghost{background:transparent;border-color:var(--line-2);color:var(--muted)}
 
   /* ---------- hero ---------- */
-  .hero{margin-top:24px}
+  .hero{margin-top:clamp(18px,2.4vw,30px);padding-block:clamp(4px,1.2vw,10px)}
+  /* v23.2 (D4): the idle hero is tied to the ring it carries, not to the whole
+     column, so the air either side of the dial is a margin and not leftover space. */
+  @media (min-width:768px){
+    .hero{max-width:min(100%, calc(var(--dial) + 220px));margin-inline:auto}
+  }
   .hero .label{font-size:12.5px;color:var(--muted);font-weight:500}
   .hero .cur{font-size:16px;font-weight:600;color:var(--muted);margin-top:10px}
   .hero .sub{font-size:12.5px;color:var(--muted);margin-top:10px;font-variant-numeric:tabular-nums}
@@ -349,13 +346,16 @@
   /* v19 (item 43): the only dashed border in the app was this paragraph, which
      is the universal signal for a drop target. Solid hairline, like everything. */
   .empty{
-    font-size:var(--fs-sm);color:var(--muted);line-height:1.8;margin-top:14px;
+    font-size:var(--fs-sm);color:var(--muted);line-height:1.8;margin-top:clamp(12px,1.8vw,20px);
     background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:clamp(14px,3.6vw,20px);
   }
   .empty.plain{border:0;background:none;padding:0}
+  /* v23.2 (D3): a card cannot be shrunk by a measure, and it cannot float. */
+  .empty{align-self:stretch;max-width:none}
   .empty .lead{display:block;font-size:var(--fs-md);color:var(--text);font-weight:600;line-height:1.6;margin-bottom:4px}
-  /* v23 (8.6): a wide column must not turn a note into a 90-character line. */
-  .empty,.goalHint,.dNote,.sNote,.sheetNote{max-width:62ch}
+  /* v23.2 (D3): the measure belongs to paragraphs, not to a bordered card. .empty
+     is a card in the column and must share the column's edges. */
+  .goalHint,.dNote,.sNote,.sheetNote{max-width:62ch}
 
   /* ---------- goals ---------- */
   .goal{padding:12px 0;border-top:1px solid var(--line)}
@@ -650,7 +650,7 @@
 
   /* ---------- buttons ---------- */
   .reportBtn{
-    margin-top:20px;width:100%;height:48px;border-radius:var(--r-pill);cursor:pointer;
+    margin-top:clamp(16px,2.4vw,24px);width:100%;height:48px;border-radius:var(--r-pill);cursor:pointer;
     background:linear-gradient(180deg,rgba(210,174,98,.22),rgba(210,174,98,.07));
     border:1px solid var(--accent-line);color:var(--gold-ink);font-size:var(--fs-md);font-weight:700;
     display:flex;align-items:center;justify-content:center;gap:8px;
@@ -974,7 +974,7 @@
 
   .twin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,2.4vw,16px);margin-top:12px}
   .live .twin{margin-top:28px}
-  .hero + .twin{margin-top:16px}
+  .hero + .twin{margin-top:clamp(16px,2vw,24px)}
   .twinCard{
     display:flex;flex-direction:column;gap:8px;align-items:flex-start;text-align:start;
     background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:var(--r-card);
@@ -1652,7 +1652,7 @@
     });
   }
 
-  var APP_VERSION = 'v23.1';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v23.2';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
