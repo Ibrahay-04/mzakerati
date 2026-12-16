@@ -1,4 +1,9 @@
-/* مذاكرتي — offline shell (v17).
+/* مذاكرتي — offline shell (v17; CACHE name now carries the app version).
+
+   v24 added ./assistant.js to the shell and narrowed the non-navigate
+   fallback so a script request is never answered with the HTML shell;
+   v24.1 changed answers only, but every cached asset change still needs
+   the bump below.
    Bump CACHE on every change.
 
    v15 rules:
@@ -17,10 +22,11 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v23.5';
+var CACHE = 'mzakerati-v24.1';
 var ASSETS = [
   './',
   './index.html',
+  './assistant.js',
   './manifest.webmanifest',
   './icon.svg',
   './icon-180.png',
@@ -152,7 +158,10 @@ self.addEventListener('fetch', function(e){
       }).catch(function(){ return null; });
       if (hit) return hit;
       return net.then(function(res){
-        return res || caches.match('./index.html');
+        // v24: a script request is never answered with the HTML shell. The
+        // shell would parse as JavaScript and throw; Response.error() lets the
+        // page's own guard deal with a module that did not arrive.
+        return res || (req.destination === 'script' ? Response.error() : caches.match('./index.html'));
       });
     })
   );

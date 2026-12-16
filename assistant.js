@@ -1,0 +1,2086 @@
+/* مذاكرتي — the assistant, split out of index.html in v24.
+
+   Why this file exists: the assistant is the largest block in index.html
+(121,793 bytes at v23.5) and the only part that is a pure function of the
+state snapshot. It reads nothing from the DOM, writes nothing to storage and
+calls nothing on the network. Everything it needs from the app arrives through
+the `deps` object below, and everything the app needs back is on the object
+this factory returns.
+
+   The seam: window.MZK_ASSIST_FACTORY(deps) -> { answer, knowledge, html,
+plain, corpus, fx, methods, period, markNames }. index.html calls it once,
+right where the block used to sit, and keeps the result in a local. If this
+file is missing the app still boots and still tracks; only the assistant is
+gone, and the `assistant-module` diagnostics check says so.
+
+   ES5 only: var, function, no arrow functions, no let/const, no template
+literals, no Array.prototype.includes, no Object.assign. Same rule as the app. */
+window.MZK_ASSIST_FACTORY = function(deps){
+  'use strict';
+  /* ==========================================================================
+     v16 · The assistant — offline, deterministic, and built on this device's
+     own numbers. Three stages: normalise, extract, score. Nothing here calls
+     the network, and every answer is assembled from structured parts so the
+     Arabic and the English sentence share one data path.
+     ========================================================================== */
+
+  // The method library: what the assistant knows about studying itself, with
+  // the data point each entry ties its advice to.
+  var BOT_METHODS = [
+    { id: 'pomodoro', names: ['بومودورو', 'pomodoro'],
+      steps: [['اقعد 25 دقيقة مذاكرة مركزة', 'Sit for 25 minutes of focused study'],
+              ['خد 5 دقايق راحة بعيد عن الموبايل', 'Take 5 minutes away from the phone'],
+              ['كل 4 دورات خد راحة 20 دقيقة', 'After 4 rounds take a 20-minute break']],
+      why: ['الدورات القصيرة بتقلل التسويف وبتخليك تعرف تبدأ', 'Short rounds cut procrastination and make starting easy'],
+      tie: 'session' },
+    { id: 'spaced', names: ['التكرار المتباعد', 'تكرار متباعد', 'spaced', 'مراجعة متباعدة', 'تكرار'],
+      steps: [['راجع بعد يوم', 'Review after 1 day'], ['بعد 3 أيام', 'then 3 days'],
+              ['بعد أسبوع', 'then a week'], ['بعد أسبوعين', 'then two weeks'], ['بعد شهر', 'then a month']],
+      why: ['النسيان بيحصل أسرع في أول 24 ساعة، والمراجعة على فترات بتثبّت', 'Forgetting is fastest in the first 24 hours; spaced reviews fix it'],
+      tie: 'week' },
+    { id: 'recall', names: ['استدعاء', 'active recall', 'اختبر نفسك'],
+      steps: [['اقفل الكتاب واكتب اللي فاكره', 'Close the book and write what you remember'],
+              ['قارن بالكتاب وعلّم اللي نسيته', 'Compare with the book and mark the gaps'],
+              ['راجع الفجوات بس', 'Review only the gaps']],
+      why: ['الاستدعاء بيقوّي الذاكرة أكتر من إعادة القراءة', 'Retrieval strengthens memory more than re-reading'],
+      tie: 'session' },
+    { id: 'feynman', names: ['فاينمان', 'feynman', 'اشرح'],
+      steps: [['اشرح الموضوع بصوت عالي كأنك بتشرح لطفل', 'Explain it out loud as if to a child'],
+              ['لما تتلخبط، ارجع للجزء ده بس', 'Where you stumble, go back to that part only'],
+              ['بسّط وكرر', 'Simplify and repeat']],
+      why: ['الشرح بيكشف الفهم الوهمي', 'Explaining exposes fake understanding'],
+      tie: 'subject' },
+    { id: 'interleave', names: ['تبديل', 'interleaving', 'خلط'],
+      steps: [['بدّل بين مادتين في نفس الجلسة', 'Alternate between two subjects in one session'],
+              ['كل 20-30 دقيقة غيّر', 'Switch every 20-30 minutes']],
+      why: ['التبديل بيمنع الاعتماد على سياق واحد', 'Interleaving stops reliance on one context'],
+      tie: 'least' },
+    { id: 'leitner', names: ['لايتنر', 'leitner', 'صناديق'],
+      steps: [['حط كل كارت في صندوق 1', 'Put every card in box 1'],
+              ['اللي تعرفه ينقل لصندوق أعلى', 'Known cards move up a box'],
+              ['اللي تنساه يرجع لأول صندوق', 'Missed cards go back to box 1'],
+              ['راجع كل صندوق على فترات أطول', 'Review higher boxes less often']],
+      why: ['بيركّز وقتك على اللي لسه مش ثابت', 'It focuses your time on what is not solid yet'],
+      tie: 'session' },
+    { id: 'sleep', names: ['نوم', 'sleep', 'ارتاح'],
+      steps: [['نام 7-8 ساعات', 'Sleep 7-8 hours'],
+              ['راجع أصعب حاجة قبل النوم بنص ساعة', 'Review the hardest thing half an hour before bed'],
+              ['متسحرش ليلة الامتحان', 'Do not pull an all-nighter']],
+      why: ['الذاكرة بتثبت أثناء النوم', 'Memory consolidates during sleep'],
+      tie: 'peak' },
+    { id: 'triage', names: ['امتحان', 'exam', 'ترياج'],
+      steps: [['رتّب المواضيع بالأهم والأصعب', 'Rank topics by weight and difficulty'],
+              ['ابدأ باللي عليه درجات أكتر', 'Start with what carries the most marks'],
+              ['سيب آخر يوم للمراجعة السريعة بس', 'Keep the last day for quick review only']],
+      why: ['وقت الامتحان محدود، والتوزيع أهم من الكمال', 'Exam time is finite; allocation beats perfection'],
+      tie: 'deadline' },
+    { id: 'focused', names: ['تركيز', 'focus', 'موبايل'],
+      steps: [['سيب الموبايل في أوضة تانية', 'Leave the phone in another room'],
+              ['اكتب أول خطوة صغيرة', 'Write the first small step'],
+              ['اشتغل 15 دقيقة وخلاص', 'Work 15 minutes, that is all']],
+      why: ['البداية هي الصعبة، مش الاستمرار', 'Starting is the hard part, not continuing'],
+      tie: 'peak' },
+    { id: 'notes', names: ['تلخيص', 'notes', 'ملخص'],
+      steps: [['لخّص بأسلوبك مش بالنقل', 'Summarise in your own words'],
+              ['حط سؤال لكل جزء', 'Write one question per part'],
+              ['راجع الأسئلة قبل المذاكرة الجديدة', 'Review the questions before the next session']],
+      why: ['التلخيص بالنقل مش بيثبت حاجة', 'Copying does not fix anything in memory'],
+      tie: 'subject' }
+  ];
+
+  function botNorm(t){
+    return String(t === null || t === undefined ? '' : t).toLowerCase()
+      .replace(/[\u064B-\u0652\u0640]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0649/g, '\u064a')
+      .replace(/\u0629/g, '\u0647')
+      .replace(/\u0624/g, '\u0648')
+      .replace(/\u0626/g, '\u064a')
+      .replace(/[\u0660-\u0669]/g, function(c){ return String(c.charCodeAt(0) - 1632); })
+      .replace(/[؟?!.,،:;'"()\[\]{}]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+  function botTokens(q){ return botNorm(q).split(' ').filter(function(x){ return x.length > 0; }); }
+  function botLev(a, b){
+    a = String(a); b = String(b);
+    if(a === b) return 0;
+    var n = a.length, m = b.length;
+    if(Math.abs(n - m) > 2) return 3;
+    var prev = [], cur = [], i, j;
+    for(j = 0; j <= m; j++) prev[j] = j;
+    for(i = 1; i <= n; i++){
+      cur[0] = i;
+      for(j = 1; j <= m; j++){
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+      }
+      for(j = 0; j <= m; j++) prev[j] = cur[j];
+    }
+    return prev[m];
+  }
+  // A word matches exactly, or within one edit for 4+ letters and two for 7+.
+  function botWordHit(tokens, word){
+    var w = botNorm(word);
+    if(!w) return false;
+    var tol = w.length >= 7 ? 2 : (w.length >= 4 ? 1 : 0);
+    for(var i = 0; i < tokens.length; i++){
+      if(tokens[i] === w) return true;
+      if(tol && botLev(tokens[i], w) <= tol) return true;
+    }
+    return false;
+  }
+  // v16 (C-01): a keyword is either one token (matched with a boundary and one
+  // edit of tolerance) or a phrase (matched against the normalised question).
+  // The old code tested every keyword as a single token, so no multi-word key
+  // could ever match.
+  function botAnyHit(q, tokens, words){
+    for(var i = 0; i < words.length; i++){
+      var w = botNorm(words[i]);
+      if(!w) continue;
+      if(w.indexOf(' ') > -1){ if(q.indexOf(w) > -1) return true; }
+      else if(botWordHit(tokens, w)) return true;
+    }
+    return false;
+  }
+  function botHasPhrase(t, list){
+    for(var i = 0; i < list.length; i++) if(t.indexOf(list[i]) > -1) return true;
+    return false;
+  }
+  // A subject name only matches on a token boundary, never as a substring, and
+  // never when it is shorter than three characters ("ع" matched everything).
+  function botFindSubject(st, tokens, raw){
+    var best = null, ties = [];
+    var q = ' ' + botNorm(raw) + ' ';
+    var list = (st && st.subjects ? st.subjects : []);
+    for(var i = 0; i < list.length; i++){
+      var nm = botNorm(list[i].name);
+      if(!nm) continue;
+      var hit = false;
+      if(nm.length >= 3){
+        if(q.indexOf(' ' + nm + ' ') > -1) hit = true;
+        else{
+          var parts = nm.split(' '), all = parts.length > 0;
+          for(var p = 0; p < parts.length; p++){
+            if(parts[p].length >= 3 && !botWordHit(tokens, parts[p])){ all = false; break; }
+          }
+          if(all) hit = true;
+        }
+      }
+      if(hit){
+        if(!best || nm.length > botNorm(best.name).length){ best = list[i]; ties = [list[i]]; }
+        else if(nm.length === botNorm(best.name).length){ ties.push(list[i]); }
+      }
+    }
+    return { sub: best, ties: ties };
+  }
+
+  // ---- period extraction -------------------------------------------------
+  function botPeriod(q, st, now){
+    var t = botNorm(q);
+    var t0 = deps.midnight(now);
+    var out = null;
+    var hasLast = botHasPhrase(t, ['اللي فات', 'اللي فاتت', 'الماضي', 'السابق', 'قبل']) || /\b(last|previous)\b/.test(t);
+    if(botHasPhrase(t, ['النهارده', 'اليوم', 'دلوقتي']) || /\btoday\b/.test(t)) out = { kind: 'day', offset: 0 };
+    else if(botHasPhrase(t, ['امبارح', 'امس']) || /\byesterday\b/.test(t)) out = { kind: 'day', offset: -1 };
+    else if(/(الشهر|شهر|month)/.test(t)) out = { kind: 'month', offset: hasLast ? -1 : 0 };
+    else if(/(الاسبوع|اسبوع|week)/.test(t)) out = { kind: 'week', offset: hasLast ? -1 : 0 };
+    else if(/(كل الوقت|من الاول|اجمالي عام|all time|ever)/.test(t)) out = { kind: 'all', offset: 0 };
+    // "آخر 7 أيام" / "آخر أسبوعين"
+    var mN = /اخر\s+(\d{1,3})\s*(يوم|ايام|day|days)/.exec(t);
+    if(mN){
+      var n = Math.min(365, parseInt(mN[1], 10) || 7);
+      var from = deps.addDays(t0, -(n - 1));
+      return { kind: 'lastN', n: n, from: from, to: deps.addDays(t0, 1), pFrom: deps.addDays(from, -n), pTo: from,
+        label: 'آخر ' + n + ' يوم', labelEn: 'the last ' + n + ' days', rel: true };
+    }
+    if(/اخر\s+(اسبوعين|اسبوع|شهرين|شهر)/.test(t)){
+      var mm = /اخر\s+(اسبوعين|اسبوع|شهرين|شهر)/.exec(t)[1];
+      var days = mm === 'اسبوع' ? 7 : (mm === 'اسبوعين' ? 14 : (mm === 'شهر' ? 30 : 60));
+      var f2 = deps.addDays(t0, -(days - 1));
+      return { kind: 'lastN', n: days, from: f2, to: deps.addDays(t0, 1), pFrom: deps.addDays(f2, -days), pTo: f2,
+        label: 'آخر ' + deps.dayCount(days), labelEn: 'the last ' + days + ' days', rel: true };
+    }
+    // an explicit range: "من 1/12 لـ 10/12"
+    var rng = /(\d{1,2})[\/\-](\d{1,2}).*?(\d{1,2})[\/\-](\d{1,2})/.exec(t);
+    if(rng){
+      var y = new Date(now).getFullYear();
+      var a = new Date(y, (+rng[2]) - 1, +rng[1]).getTime();
+      var b = new Date(y, (+rng[4]) - 1, +rng[3]).getTime();
+      if(b < a){ var sw = a; a = b; b = sw; }
+      return { kind: 'range', from: a, to: deps.addDays(b, 1), pFrom: null, pTo: null,
+        label: deps.fmtDayShort(a) + ' – ' + deps.fmtDayShort(b), labelEn: enDate(a) + ' – ' + enDate(b) };
+    }
+    if(!out) out = { kind: null, offset: 0 };
+    if(out.kind === 'all'){
+      var ra = deps.rangeOf('all', st, now, 0);
+      return { kind: 'all', from: ra.from, to: ra.to, pFrom: null, pTo: null, label: 'كل الوقت', labelEn: 'all time' };
+    }
+    if(!out.kind) return null;
+    var r = deps.rangeOf(out.kind, st, now, out.offset);
+    return { kind: out.kind, offset: out.offset, from: r.from, to: r.to, pFrom: r.pFrom, pTo: r.pTo,
+      label: r.label, labelEn: botPeriodEn(out.kind, out.offset, r, now) };
+  }
+  function botPeriodEn(kind, offset, r, now){
+    if(kind === 'day') return offset === 0 ? 'today' : (offset === -1 ? 'yesterday' : deps.fmtDayShort(r.from));
+    if(kind === 'week') return offset === 0 ? 'this week' : (offset === -1 ? 'last week' : 'the week of ' + deps.fmtDayShort(r.from));
+    if(kind === 'month') return offset === 0 ? 'this month' : (offset === -1 ? 'last month' : deps.MONTHS[new Date(r.from).getMonth()] + ' ' + new Date(r.from).getFullYear());
+    return 'all time';
+  }
+
+  // ---- the knowledge snapshot: built once per question -------------------
+  function botKnowledge(st, now){
+    var t0 = deps.midnight(now), ws = deps.startOfWeek(now);
+    var today = deps.periodStats(st, t0, deps.addDays(t0, 1), now);
+    var week = deps.periodStats(st, ws, deps.addDays(ws, 7), now);
+    var monthR = deps.rangeOf('month', st, now, 0);
+    var month = deps.periodStats(st, monthR.from, monthR.to, now);
+    var all = deps.accAll(st, 'study', now);
+    var stk = deps.streaks(st, now);
+    var bestKey = null, bestMs = 0;
+    for(var k in all.byDay){ if(all.byDay[k] > bestMs){ bestMs = all.byDay[k]; bestKey = k; } }
+    var peak = -1;
+    for(var h = 0; h < 24; h++){ if(peak < 0 || all.byHour[h] > all.byHour[peak]) peak = h; }
+    var subs = [], list = st.subjects.filter(function(x){ return !x.archived; });
+    for(var i = 0; i < list.length; i++){
+      var s = list[i];
+      var wk = deps.accStudy(st, ws, deps.addDays(ws, 7), now).bySubj[s.id] || 0;
+      var al = all.bySubj[s.id] || 0;
+      var last = null;
+      for(var j = st.sessions.length - 1; j >= 0; j--){
+        if(st.sessions[j].sid === s.id){ last = st.sessions[j].e; break; }
+      }
+      var lens = [];
+      for(var j2 = 0; j2 < st.sessions.length; j2++){
+        if(st.sessions[j2].sid === s.id && st.sessions[j2].e > st.sessions[j2].s) lens.push(st.sessions[j2].e - st.sessions[j2].s);
+      }
+      lens.sort(function(a, b){ return a - b; });
+      subs.push({ id: s.id, name: s.name, goal: s.goal || null, weeklyGoal: s.weeklyGoal || null,
+        weekMs: wk, allMs: al, last: last,
+        medianMs: lens.length ? lens[Math.floor((lens.length - 1) / 2)] : 0 });
+    }
+    subs.sort(function(a, b){ return b.allMs - a.allMs; });
+    var breaksAll = deps.accAll(st, 'break', now);
+    return {
+      now: now, st: st, today: today, week: week, month: month, all: all, brkAll: breaksAll,
+      streak: stk, bestDay: bestKey ? { key: bestKey, ms: bestMs } : null,
+      peak: peak, peakMs: peak >= 0 ? all.byHour[peak] : 0,
+      // activityBreakdown and restPerHourMs both read a period shape ({study, brk}),
+      // so the all-time fallback is wrapped in one instead of passing the raw
+      // accumulator through.
+      acts: deps.activityBreakdown(week.study.ms ? week : { study: all, brk: breaksAll }),
+      dayGoal: deps.dayGoal(), weekGoal: deps.weekGoal(), subs: subs,
+      lastExport: deps.lastExport(), overlaps: deps.findOverlaps(st),
+      sessions: st.sessions.length, breaks: st.breaks.length, subjects: st.subjects.length,
+      restPerHour: deps.restPerHourMs(week.study.ms ? week : { study: all, brk: breaksAll })
+    };
+  }
+
+  // ---- reply parts and small bilingual formatters -------------------------
+  function S(ar, en){ return { ar: ar, en: en }; }
+  // A reply part that is the user's own text (a subject name he chose): it is
+  // never translated and the coverage check skips it.
+  function SR(name){ return { ar: name, en: name, raw: true }; }
+  var EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function hourLabelEn(h){ var ap = h < 12 ? 'AM' : 'PM'; var hh = h % 12; return (hh === 0 ? 12 : hh) + ' ' + ap; }
+  function enDate(ms){ var d = new Date(ms); return d.getDate() + ' ' + EN_MONTHS[d.getMonth()]; }
+  function enDur(ms){
+    if(ms > 0 && ms < 60000) return Math.max(1, Math.round(ms / 1000)) + 's';
+    var m = Math.floor(ms / 60000);
+    if(m <= 0) return '0m';
+    var h = Math.floor(m / 60), mm = m % 60;
+    if(h && mm) return h + 'h ' + mm + 'm';
+    return h ? h + 'h' : mm + 'm';
+  }
+  function dur2(ms, en){ return en ? enDur(ms) : deps.fmtDur(ms); }
+  function ses2(n, en){ return en ? (n + (n === 1 ? ' session' : ' sessions')) : deps.sesCount(n); }
+  function day2(n, en){ return en ? (n + (n === 1 ? ' day' : ' days')) : deps.dayCount(n); }
+  function min2(n, en){ return en ? (n + (n === 1 ? ' minute' : ' minutes')) : deps.minCount(n); }
+  // v16 (D-01): the user's own words inside a label are wrapped in data-raw so
+  // the translator and the coverage check both skip them. One helper, used by
+  // the chip renderer and by the diagnostics.
+  function botMarkNames(text, names){
+    var h = deps.esc(String(text));
+    for(var i = 0; i < (names || []).length; i++){
+      var nm = deps.esc(names[i]);
+      if(nm && h.indexOf(nm) > -1) h = h.split(nm).join('<span data-raw>' + nm + '</span>');
+    }
+    return h;
+  }
+  function botReply(intent, shape){
+    return { intent: intent, shape: shape || 'stat', head: null, lines: [], steps: [], note: null, chips: [], slots: {} };
+  }
+  function botPlain(r, en){
+    var out = [];
+    function put(x){ if(!x) return; var v = (typeof x === 'string') ? x : (en ? x.en : x.ar); if(v) out.push(v); }
+    if(r.head){ put(r.head.label); put(r.head.value); put(r.head.unit); }
+    for(var i = 0; i < r.lines.length; i++){ put(r.lines[i].k); put(r.lines[i].v); }
+    for(var j = 0; j < r.steps.length; j++) put(r.steps[j]);
+    put(r.note);
+    return out.join(' · ');
+  }
+
+  // ---- intent table: weighted keyword groups, most specific first ---------
+  var BOT_INTENTS = [
+    { id: 'best-streak', kw: [[6, ['اطول سلسله', 'اطول سلسلة', 'best streak', 'longest streak']], [3, ['سلسله', 'سلسلة', 'streak']]] },
+    { id: 'current-streak', kw: [[4, ['سلسله', 'سلسلة', 'streak']], [2, ['كام', 'how']]] },
+    { id: 'best-day', kw: [[5, ['افضل يوم', 'احسن يوم', 'اعلي يوم', 'best day']], [2, ['يوم', 'day']]] },
+    { id: 'peak-hours', kw: [[5, ['امتي', 'وقت بذاكر', 'اكتر وقت', 'best time', 'peak']], [3, ['ساعه', 'ساعات', 'hour']]] },
+    { id: 'top-subject', kw: [[5, ['اكتر ماده', 'اكتر مادة', 'اكتر ماده ذاكرتها', 'top subject', 'most studied']]] },
+    { id: 'least-subject', kw: [[5, ['اقل ماده', 'اقل مادة', 'least subject', 'least studied', 'مهمله', 'مهملة']]] },
+    { id: 'last-studied', kw: [[7, ['اخر مره', 'اخر مرة', 'امتي اخر', 'اخر مرة ذاكرت', 'last studied', 'when did i']]] },
+    { id: 'rest-ratio', kw: [[5, ['نسبه الراحه', 'راحه', 'راحة', 'rest ratio', 'break ratio']]] },
+    { id: 'goal', kw: [[6, ['هدف اليوم', 'هدف النهارده', 'day goal', 'daily goal']], [3, ['هدف', 'goal']]] },
+    { id: 'week-goal', kw: [[6, ['هدف الاسبوع', 'هدف اسبوعي', 'week goal', 'weekly goal']]] },
+    { id: 'backup-status', kw: [[6, ['نسخه احتياطيه', 'نسخة احتياطية', 'باك اب', 'backup', 'اخر نسخه']], [3, ['نسختي', 'احتياطي', 'احتياطيه', 'نسخه']]] },
+    { id: 'records', kw: [[5, ['عدد السجلات', 'كام سجل', 'records', 'how many records']]] },
+    { id: 'tags', kw: [[5, ['الانشطه', 'الأنشطة', 'وسوم', 'tags', 'activities']]] },
+    { id: 'compare', kw: [[6, ['مقارنه', 'مقارنة', 'compare', 'قارن']], [2, ['افضل من', 'احسن من', 'better than']]] },
+    { id: 'plan', kw: [[6, ['خطه', 'خطة', 'plan', 'اقترح', 'اعمل ايه', 'اعمل إيه', 'انظم', 'نظملي']], [3, ['امتحان', 'exam', 'بعد اسبوع', 'بعد يوم']]] },
+    { id: 'stop', kw: [[6, ['وقف', 'اقفل الجلسه', 'انهي', 'stop', 'end session']]] },
+    { id: 'break', kw: [[5, ['استراحه', 'استراحة', 'break'], [3, ['خد', 'عايز', 'take']]]] },
+    { id: 'start', kw: [[5, ['ابدا', 'ابدأ', 'شغل', 'start'], [2, ['جلسه', 'جلسة', 'session']]]] },
+    { id: 'method', kw: [[4, ['ازاي', 'إزاي', 'how do i', 'how to']], [4, ['طريقه', 'طريقة', 'method', 'فاينمان', 'بومودورو', 'لايتنر', 'تكرار متباعد', 'التكرار المتباعد', 'تكرار', 'spaced', 'leitner', 'feynman']], [3, ['احفظ', 'مذاكره صح', 'study better', 'انسي', 'forget', 'تركيز', 'focus', 'مراجعه', 'review']]] },
+    { id: 'motivate', kw: [[5, ['مش قادر', 'مش عارف اذاكر', 'زهقت', 'كسل', 'تعبان', 'motivate', 'حمسني', 'حمّسني', 'نسيت اذاكر', 'مليش نفس', 'تعبت']]] },
+    { id: 'total', kw: [[4, ['ذاكرت', 'درست', 'studied', 'study time']], [2, ['قد ايه', 'كام', 'how much', 'total']]] }
+  ];
+
+  function botScore(q, tokens, sub){
+    var best = null;
+    for(var i = 0; i < BOT_INTENTS.length; i++){
+      var it = BOT_INTENTS[i], score = 0, groups = 0;
+      for(var g = 0; g < it.kw.length; g++){
+        if(botAnyHit(q, tokens, it.kw[g][1])){ score += it.kw[g][0]; groups++; }
+      }
+      if(score > 0 && (!best || score > best.score)) best = { id: it.id, score: score, groups: groups };
+    }
+    // a bare subject name plus a period is a question about that subject
+    if(sub && (!best || best.score < 4) && sub.sub) best = { id: 'subject-total', score: 4, groups: 1 };
+    return best;
+  }
+
+  function botMedianSession(kn){
+    var lens = [];
+    for(var i = 0; i < kn.st.sessions.length; i++){
+      var s = kn.st.sessions[i];
+      if(s.e > s.s) lens.push(s.e - s.s);
+    }
+    lens.sort(function(a, b){ return a - b; });
+    return lens.length ? lens[Math.floor((lens.length - 1) / 2)] : 0;
+  }
+  // v24.1: a window is measured, never implied. The two-hour window is the pair
+  // of consecutive hour buckets holding the most minutes. Ties go to the window
+  // that starts at the peak hour, then to the earlier start (the loop ascends,
+  // so the first of two equal scores is already the earlier one).
+  //
+  // The answer has three honest states, and this function names all three:
+  //   ok:true            the pair is wider than the peak hour alone
+  //   why:'thin'         not enough history to pick a window (sessions < 3 or
+  //                      fewer than 3 hours that hold any minutes)
+  //   why:'flat'         the neighbours are empty, so the peak is all there is
+  function botWindow(kn){
+    if(!kn || kn.peak < 0 || kn.peakMs <= 0) return { ok: false, why: 'none' };
+    var hours = 0, i;
+    for(i = 0; i < 24; i++){ if(kn.all.byHour[i] > 0) hours++; }
+    if(kn.sessions < 3 || hours < 3) return { ok: false, why: 'thin' };
+    var best = -1, bestMs = 0;
+    for(i = 0; i < 24; i++){
+      var ms = (kn.all.byHour[i] || 0) + (kn.all.byHour[(i + 1) % 24] || 0);
+      if(ms <= 0) continue;
+      if(best < 0 || ms > bestMs){ best = i; bestMs = ms; }
+      else if(ms === bestMs && i === kn.peak && best !== kn.peak){ best = i; }
+    }
+    if(best < 0) return { ok: false, why: 'thin' };
+    if(bestMs <= kn.peakMs) return { ok: false, why: 'flat', start: kn.peak, ms: bestMs };
+    return { ok: true, start: best, end: (best + 2) % 24, ms: bestMs };
+  }
+  function botWindowLabel(win, en){
+    if(!win || !win.ok) return '';
+    var a = en ? hourLabelEn(win.start) : deps.hourLabel(win.start);
+    var b = en ? hourLabelEn(win.end) : deps.hourLabel(win.end);
+    return a + ' – ' + b;
+  }
+  // The two callers that only need a phrase: the plan step and the method note.
+  // With a window it names the window; without one it names the peak hour and
+  // claims nothing more.
+  function botPeakLabel(kn, en){
+    if(!kn || kn.peak < 0) return en ? 'no data yet' : 'لسه مفيش بيانات';
+    var win = botWindow(kn);
+    if(win.ok) return botWindowLabel(win, en);
+    return en ? hourLabelEn(kn.peak) : deps.hourLabel(kn.peak);
+  }
+  // ---- the numbers the plan is allowed to derive ---------------------------
+  function botSessionCount(kn, sub){
+    if(!sub) return kn.sessions;
+    var n = 0;
+    for(var i = 0; i < kn.st.sessions.length; i++){ if(kn.st.sessions[i].sid === sub.id) n++; }
+    return n;
+  }
+  function botMedianDay(kn){
+    var v = [], k;
+    for(k in kn.all.byDay){ if(kn.all.byDay[k] > 0) v.push(kn.all.byDay[k]); }
+    if(v.length < 5) return 0;
+    v.sort(function(a, b){ return a - b; });
+    return v[Math.floor((v.length - 1) / 2)];
+  }
+  function botMedianBreak(kn){
+    var v = [], i, b;
+    for(i = 0; i < kn.st.breaks.length; i++){
+      b = kn.st.breaks[i];
+      if(b.e > b.s) v.push(b.e - b.s);
+    }
+    if(v.length < 3) return 0;
+    v.sort(function(x, y){ return x - y; });
+    return v[Math.floor((v.length - 1) / 2)];
+  }
+  // The subject furthest behind: lowest share of its weekly goal when goals
+  // exist, otherwise the least time this week. Only when there is something to
+  // compare, and never when the question already named a subject.
+  function botBehind(kn, sub){
+    if(sub || kn.subs.length < 2) return null;
+    var i, withGoal = false, pool = [];
+    for(i = 0; i < kn.subs.length; i++){ if(kn.subs[i].weeklyGoal) withGoal = true; }
+    for(i = 0; i < kn.subs.length; i++){ if(!withGoal || kn.subs[i].weeklyGoal) pool.push(kn.subs[i]); }
+    if(!pool.length) return null;
+    pool.sort(function(a, b){
+      if(withGoal){
+        var ra = a.weekMs / (a.weeklyGoal * 60000), rb = b.weekMs / (b.weeklyGoal * 60000);
+        if(ra !== rb) return ra - rb;
+      }
+      return a.weekMs - b.weekMs;
+    });
+    return pool[0];
+  }
+
+  // ---- the plan: every number it uses is named in the reply ---------------
+  function botPlan(kn, sub, deadlineDays, en){
+    var r = botReply('plan', 'steps');
+
+    // ---- the daily target. A per-day source is never divided by the deadline:
+    // the day goal, the subject's daily goal and his median day are already
+    // daily. The only quantity that may be spread over the days left is a
+    // weekly total, and when it is, the reply prints the spread it used.
+    var perDay = 0, targetWhyAr = 'مفيش هدف متحدد', targetWhyEn = 'no goal set', spreadAr = '', spreadEn = '';
+    var weekLeft = (sub && sub.weeklyGoal) ? Math.max(0, sub.weeklyGoal * 60000 - sub.weekMs) : 0;
+    var subDayLeft = (sub && sub.goal) ? Math.max(0, sub.goal * 60000 - (kn.today.study.bySubj[sub.id] || 0)) : 0;
+    var medDay = botMedianDay(kn);
+    if(weekLeft > 0){
+      var daysLeft = deadlineDays > 0 ? deadlineDays : (7 - new Date(kn.now).getDay());
+      if(daysLeft < 1) daysLeft = 1;
+      perDay = Math.ceil(weekLeft / daysLeft);
+      targetWhyAr = 'باقي هدف ' + sub.name + ' الأسبوعي';
+      targetWhyEn = 'the rest of ' + sub.name + "'s weekly goal";
+      spreadAr = ' (' + dur2(weekLeft, false) + ' على ' + day2(daysLeft, false) + ')';
+      spreadEn = ' (' + dur2(weekLeft, true) + ' over ' + day2(daysLeft, true) + ')';
+    }else if(subDayLeft > 0){
+      perDay = subDayLeft;
+      targetWhyAr = 'باقي هدف ' + sub.name + ' النهاردة';
+      targetWhyEn = 'what is left of ' + sub.name + "'s goal today";
+    }else if(kn.dayGoal){
+      perDay = Math.max(0, kn.dayGoal * 60000 - kn.today.study.ms);
+      targetWhyAr = 'باقي هدف النهاردة';
+      targetWhyEn = "what is left of today's goal";
+    }else if(medDay > 0){
+      perDay = medDay;
+      targetWhyAr = 'من متوسط أيامك';
+      targetWhyEn = 'from your average day';
+    }
+
+    // ---- the session length: his median, or a default that says it is one.
+    // A clamp is printed next to his real median, never instead of it.
+    var rawLen = (sub && sub.medianMs) ? sub.medianMs : botMedianSession(kn);
+    var len, lenTagAr, lenTagEn;
+    if(rawLen > 0){
+      var rounded = Math.round(rawLen / 300000) * 300000;
+      len = Math.max(20 * 60000, Math.min(90 * 60000, rounded));
+      if(len !== rounded){
+        lenTagAr = '(مقترح — متوسطك ' + dur2(rawLen, false) + ')';
+        lenTagEn = '(suggested — your median is ' + dur2(rawLen, true) + ')';
+      }else{
+        lenTagAr = '(من بياناتك: ' + ses2(botSessionCount(kn, sub), false) + ')';
+        lenTagEn = '(from your data: ' + ses2(botSessionCount(kn, sub), true) + ')';
+      }
+    }else{
+      len = 25 * 60000;
+      lenTagAr = '(افتراضي)';
+      lenTagEn = '(default)';
+    }
+
+    // ---- the rest: his median break, then this week's ratio, then a default
+    var restMsPerHour = kn.restPerHour, rest, restTagAr, restTagEn;
+    var medBreak = botMedianBreak(kn);
+    if(medBreak > 0){
+      rest = Math.max(1, Math.round(medBreak / 60000));
+      restTagAr = '(من بياناتك)';
+      restTagEn = '(from your data)';
+    }else if(restMsPerHour > 0){
+      rest = Math.max(1, Math.round(restMsPerHour / 60000));
+      restTagAr = '(من بياناتك)';
+      restTagEn = '(from your data)';
+    }else{
+      rest = 5;
+      restTagAr = '(افتراضي)';
+      restTagEn = '(default)';
+    }
+    var restMs = Math.round((perDay / deps.HOUR) * (restMsPerHour || rest * 60000));
+    var count = perDay > 0 ? Math.max(1, Math.ceil(perDay / len)) : 0;
+    var avgDay = kn.all.ms && kn.streak.days ? kn.all.ms / kn.streak.days : 0;
+
+    // ---- when to study: the measured window, or the peak hour alone
+    var win = botWindow(kn), whenAr, whenEn;
+    if(win.ok){
+      whenAr = 'أحسن نافذة عندك ' + botWindowLabel(win, false);
+      whenEn = 'your best window is ' + botWindowLabel(win, true);
+    }else if(kn.peak >= 0){
+      whenAr = 'أعلى ساعة عندك ' + deps.hourLabel(kn.peak);
+      whenEn = 'your peak hour is ' + hourLabelEn(kn.peak);
+    }else{
+      whenAr = 'لسه مفيش بيانات';
+      whenEn = 'no data yet';
+    }
+
+    r.head = { label: S('الهدف', 'Target'), value: perDay > 0 ? S(dur2(perDay, false), dur2(perDay, true)) : null, unit: S('لكل يوم', 'per day') };
+    r.steps.push(S((deadlineDays > 0 ? 'فاضل ' + day2(deadlineDays, false) : 'من غير موعد') +
+      ' · ' + (count > 0 ? ses2(count, false) + ' × ' + dur2(len, false) : dur2(len, false)) +
+      ' النهاردة، راحة ' + dur2(restMs, false) + ' ' + restTagAr,
+      (deadlineDays > 0 ? deadlineDays + ' days left' : 'no deadline') +
+      ' · ' + (count > 0 ? ses2(count, true) + ' of ' + dur2(len, true) : dur2(len, true)) +
+      ', with ' + dur2(restMs, true) + ' of rest ' + restTagEn));
+    r.steps.push(S(whenAr + ' — حطّ الجزء الصعب هناك', whenEn + ' — put the hard part there'));
+    r.steps.push(S('راحة ' + rest + ' د كل ' + Math.round(len / 60000) + ' د مذاكرة ' + restTagAr,
+      rest + ' minutes of rest per ' + Math.round(len / 60000) + ' minutes of study ' + restTagEn));
+    r.lines.push({ k: S('طول الجلسة', 'Session length'), v: S(dur2(len, false) + ' ' + lenTagAr, dur2(len, true) + ' ' + lenTagEn) });
+    if(perDay > 0){
+      r.lines.push({ k: S('الهدف', 'Target'),
+        v: S(dur2(perDay, false) + ' — ' + targetWhyAr + spreadAr, dur2(perDay, true) + ' — ' + targetWhyEn + spreadEn) });
+    }
+    var behind = botBehind(kn, sub);
+    if(behind){
+      r.lines.push({ k: S('أقل مادة تقدمًا', 'Furthest behind'),
+        v: S(behind.name + ' — ' + dur2(behind.weekMs, false) + (behind.weeklyGoal ? ' من ' + dur2(behind.weeklyGoal * 60000, false) : ' الأسبوع ده'),
+          behind.name + ' — ' + dur2(behind.weekMs, true) + (behind.weeklyGoal ? ' of ' + dur2(behind.weeklyGoal * 60000, true) : ' this week')) });
+    }
+    if(deadlineDays > 0 && avgDay > 0){
+      var reachAr = perDay <= avgDay ? 'قريب' : 'أعلى من متوسطك';
+      var reachEn = perDay <= avgDay ? 'within reach' : 'above your average';
+      r.lines.push({ k: S('متوسطك اليومي', 'Your daily average'),
+        v: S(dur2(avgDay, false) + ' — ' + reachAr, dur2(avgDay, true) + ' — ' + reachEn) });
+    }
+
+    // ---- one sentence naming every default this answer used, or none
+    var defsAr = [], defsEn = [];
+    if(lenTagAr.indexOf('افتراضي') > -1){ defsAr.push('طول الجلسة ' + dur2(len, false)); defsEn.push(dur2(len, true) + ' sessions'); }
+    if(restTagAr.indexOf('افتراضي') > -1){ defsAr.push('راحة ' + rest + ' د'); defsEn.push(rest + ' minutes of rest'); }
+    if(perDay <= 0){
+      r.note = S('مفيش هدف متحدد ولسه مفيش بيانات كفاية أحسب منها هدف. حدد هدفك وأنا أحسب اليوم.',
+        'No goal is set and there is not enough history to derive one. Set a goal and I will work out the day.');
+      r.chips.push({ t: S('حدد هدفك', 'Set your goal'), op: 'goal' });
+    }else if(defsAr.length){
+      r.note = S('الافتراضيات: ' + defsAr.join('، ') + ' — مش من بياناتك.',
+        'Defaults in this plan: ' + defsEn.join(', ') + '. They are not from your data.');
+    }
+    r.chips.push({ t: S('ابدأ ' + Math.round(len / 60000) + ' د', 'Start ' + Math.round(len / 60000) + 'm'), op: 'target', mins: Math.round(len / 60000), sid: sub ? sub.id : null });
+    r.chips.push({ t: S('افتح الإحصائيات', 'Open stats'), op: 'stats' });
+    return r;
+  }
+
+
+  // ---- one question in, one structured answer out ------------------------
+  /* ---------- v24 · the reasoning layer -----------------------------------
+     A question is parsed into a metric, a window, an entity list and an
+     aggregation before any answer is written, and every figure in the reply
+     is traced back to the field that produced it. Offline, deterministic,
+     built only on the numbers this device already holds. Nothing here calls
+     the network, loads a model or keeps state of its own. */
+
+  var B_MONTHS = ['يناير','فبراير','مارس','ابريل','مايو','يونيو','يوليو','اغسطس','سبتمبر','اكتوبر','نوفمبر','ديسمبر'];
+  var B_WEEKDAYS = ['الاحد','الاتنين','الثلاثاء','الاربع','الخميس','الجمعه','السبت'];
+  var B_HOURS = [
+    { k: ['بعد الفجر', 'بالفجر', 'الفجر'], from: 3, to: 6, ar: 'بعد الفجر', en: 'after dawn' },
+    { k: ['الصبح', 'قبل الضهر', 'صباح'], from: 4, to: 12, ar: 'الصبح', en: 'the morning' },
+    { k: ['بعد الضهر', 'الضهر'], from: 12, to: 17, ar: 'بعد الضهر', en: 'the afternoon' },
+    { k: ['بعد المغرب', 'بالليل', 'الليل', 'المسا'], from: 17, to: 23, ar: 'بالليل', en: 'the evening' }
+  ];
+  var B_UNTRACKED = [
+    { k: ['امتحان', 'امتحانات', 'exam'], what: 'مواعيد الامتحانات', en: 'exam dates', chip: 'ذاكرت قد ايه الاسبوع ده؟' },
+    { k: ['صفحه', 'صفحات', 'page'], what: 'عدد الصفحات', en: 'page counts', chip: 'ذاكرت قد ايه النهارده؟' },
+    { k: ['حضور', 'غياب', 'attendance'], what: 'الحضور والغياب', en: 'attendance', chip: 'ذاكرت قد ايه الشهر ده؟' },
+    { k: ['نوم', 'بنام', 'sleep'], what: 'النوم', en: 'sleep', chip: 'امتي اكتر وقت بذاكر فيه؟' },
+    { k: ['كتاب', 'كتب', 'book'], what: 'الكتب', en: 'books', chip: 'عدد السجلات' },
+    { k: ['منهج', 'ترم', 'curriculum', 'syllabus'], what: 'المنهج والترم', en: 'the syllabus or the term', chip: 'هدف الاسبوع كام؟' },
+    { k: ['زمايلي', 'زملاي', 'زملائي', 'اصحابي', 'peers', 'classmates'], what: 'مذاكرة حد تاني', en: 'anyone else', chip: 'متوسط مذاكرتي في اليوم كام؟' }
+  ];
+
+  // every phrase below is normalised before it is looked for, so hamza,
+  // taa marbuta and alef maqsura variants all match the same entry
+  function bIn(t, list){
+    for(var i = 0; i < list.length; i++){
+      var w = botNorm(list[i]);
+      if(w && t.indexOf(w) > -1) return true;
+    }
+    return false;
+  }
+
+  // a single named day: "يوم 20 اكتوبر" or "20 اكتوبر" or "20/10"
+  function bDateWin(t, now){
+    var y = new Date(now).getFullYear(), i, mo = -1, d = -1, at, a, before, after, mb, ma;
+    for(i = 0; i < B_MONTHS.length; i++){
+      at = t.indexOf(B_MONTHS[i]);
+      if(at < 0) continue;
+      mo = i;
+      before = t.slice(Math.max(0, at - 4), at);
+      after = t.slice(at + B_MONTHS[i].length, at + B_MONTHS[i].length + 4);
+      mb = /(\d{1,2})\s*$/.exec(before);
+      ma = /^\s*(\d{1,2})/.exec(after);
+      if(mb) d = parseInt(mb[1], 10);
+      else if(ma) d = parseInt(ma[1], 10);
+      break;
+    }
+    if(mo < 0){
+      var md = /(?:^|\s)(\d{1,2})\s*\/\s*(\d{1,2})(?:\s|$)/.exec(t);
+      if(md){ d = parseInt(md[1], 10); mo = parseInt(md[2], 10) - 1; }
+    }
+    if(mo < 0 || d < 1 || d > 31) return null;
+    a = new Date(y, mo, d).getTime();
+    if(!isFinite(a) || new Date(a).getMonth() !== mo) return null;
+    return { kind: 'date', from: a, to: deps.addDays(a, 1), pFrom: deps.addDays(a, -1), pTo: a,
+      label: deps.fmtDayShort(a), labelEn: enDate(a), basis: deps.fmtDayShort(a), offset: 0 };
+  }
+
+  // the most recent named weekday strictly before today
+  function bWeekdayWin(t, now){
+    for(var i = 0; i < B_WEEKDAYS.length; i++){
+      if(t.indexOf(B_WEEKDAYS[i]) < 0) continue;
+      var cur = deps.midnight(now), k = 0;
+      do { cur = deps.addDays(cur, -1); k++; } while(new Date(cur).getDay() !== i && k < 8);
+      if(new Date(cur).getDay() !== i) return null;
+      return { kind: 'date', from: cur, to: deps.addDays(cur, 1), pFrom: deps.addDays(cur, -1), pTo: cur,
+        label: deps.fmtDayLong(cur), labelEn: enDate(cur), basis: deps.fmtDayLong(cur), offset: 0 };
+    }
+    return null;
+  }
+
+  // every window named in the question, in the order the words appear, so a
+  // two-window question can be answered as a comparison instead of as one side
+  function bWindows(t, st, now){
+    var hits = [], i, at;
+    function add(phrase, kind, offset){
+      var w = botNorm(phrase), at = t.indexOf(w);
+      if(at > -1) hits.push({ at: at, kind: kind, offset: offset });
+    }
+    add('الشهر اللي فات', 'month', -1);
+    add('الشهر ده', 'month', 0);
+    add('الشهر', 'month', 0);
+    add('الاسبوع اللي فات', 'week', -1);
+    add('الاسبوع ده', 'week', 0);
+    add('الاسبوع', 'week', 0);
+    add('النهارده', 'day', 0);
+    add('امبارح', 'day', -1);
+    add('كل الوقت', 'all', 0);
+    add('اجمالي', 'all', 0);
+    add('اخر 7 ايام', 'lastN', 7);
+    add('اخر اسبوعين', 'lastN', 14);
+    hits.sort(function(a, b){ return a.at - b.at; });
+    var out = [], seen = {};
+    for(i = 0; i < hits.length; i++){
+      var key = hits[i].kind + ':' + hits[i].offset;
+      if(seen[key]) continue;
+      seen[key] = 1;
+      if(hits[i].kind === 'lastN'){
+        var from = deps.addDays(deps.midnight(now), -(hits[i].offset - 1));
+        out.push({ kind: 'lastN', from: from, to: deps.addDays(deps.midnight(now), 1), pFrom: deps.addDays(from, -hits[i].offset), pTo: from,
+          label: 'آخر ' + deps.dayCount(hits[i].offset), labelEn: 'the last ' + hits[i].offset + ' days', basis: 'آخر ' + deps.dayCount(hits[i].offset), offset: 0 });
+      }else if(hits[i].kind === 'all'){
+        var ra = deps.rangeOf('all', st, now, 0);
+        out.push({ kind: 'all', from: ra.from, to: ra.to, pFrom: null, pTo: null, label: 'كل الوقت', labelEn: 'all time', basis: 'كل الوقت', offset: 0 });
+      }else{
+        var r = deps.rangeOf(hits[i].kind, st, now, hits[i].offset);
+        out.push({ kind: hits[i].kind, from: r.from, to: r.to, pFrom: r.pFrom, pTo: r.pTo,
+          label: r.label, labelEn: botPeriodEn(hits[i].kind, hits[i].offset, r, now), basis: r.label, offset: hits[i].offset });
+      }
+    }
+    return out;
+  }
+
+  // every live subject named in the question, left to right
+  function bSubs(st, t){
+    var out = [], list = (st && st.subjects) || [];
+    for(var i = 0; i < list.length; i++){
+      var nm = botNorm(list[i].name);
+      if(nm.length < 3) continue;
+      var at = t.indexOf(nm);
+      if(at > -1) out.push({ sub: list[i], at: at });
+    }
+    out.sort(function(a, b){ return a.at - b.at; });
+    return out;
+  }
+
+  function bHourMs(kn, from, to){
+    var ms = 0;
+    for(var h = from; h < to; h++) ms += kn.all.byHour[h] || 0;
+    return ms;
+  }
+
+  function bHead(id, la, le, va, ve, ua, ue){
+    var r = botReply(id, 'stat');
+    r.head = { label: S(la, le), value: S(va, ve), unit: (ua || ue) ? S(ua, ue) : null };
+    return r;
+  }
+  function bRow(r, ka, ke, va, ve){ r.lines.push({ k: S(ka, ke), v: S(va, ve) }); return r; }
+  function bNote(r, a, e){ r.note = S(a, e); return r; }
+  function bAll(st, now){ var ra = deps.rangeOf('all', st, now, 0); return { kind: 'all', from: ra.from, to: ra.to, pFrom: null, pTo: null, label: 'كل الوقت', labelEn: 'all time', basis: 'كل الوقت', offset: 0 }; }
+  function bRefuse(u){
+    var r = botReply('honest', 'list');
+    r.head = { label: S('مش عندي بيانات عن ' + u.what, 'I have no data on ' + u.en), value: null, unit: null };
+    bNote(r, 'بسجل وقت المذاكرة والجلسات والاستراحات والمواد والأهداف. مفيش حاجة مسجلة عن ' + u.what + '، ومش هخترع رقم.',
+      'This app tracks time, sessions, breaks, subjects and goals. No record of ' + u.en + ', so I will not invent a figure.');
+    r.chips.push({ t: S('اللي عندي', 'What I have'), op: 'ask', q: u.chip });
+    r.slots = { period: 'all', subject: null };
+    return r;
+  }
+  function bDayKeysBetween(st, from, to, now){
+    var ps = deps.periodStats(st, from, to, now), out = [];
+    for(var k in ps.study.byDay){ if(ps.study.byDay[k] > 0) out.push({ key: k, ms: ps.study.byDay[k] }); }
+    out.sort(function(a, b){ return a.key < b.key ? -1 : (a.key > b.key ? 1 : 0); });
+    return out;
+  }
+  function bDaysInWindow(w, now){
+    var end = Math.min(w.to, now + 1);
+    if(end <= w.from) return 1;
+    return Math.max(1, deps.calendarDays(deps.midnight(w.from), deps.midnight(end)) + (deps.midnight(end) === end ? 0 : 1));
+  }
+
+  // one question in, one reasoned answer out, or null when the legacy path
+  // already answers it correctly
+  function bNewAnswer(raw, st, now, ctx){
+    var t = botNorm(raw + ' ' + botEn2Ar(raw));
+    if(!t) return null;
+    var toks = botTokens(t);
+    var kn = botKnowledge(st, now);
+    var subs = bSubs(st, t);
+    var sub = subs.length ? subs[0].sub : null;
+    var per = botPeriod(raw, st, now) || bDateWin(t, now) || bWeekdayWin(t, now);
+    var short = toks.length <= 3 || /^و/.test(botNorm(raw));
+    var inheritedSub = false;
+    if(!sub && ctx && ctx.subject && short){
+      var cs = st.subjects.filter(function(x){ return x.id === ctx.subject; })[0];
+      if(cs){ sub = cs; inheritedSub = true; }
+    }
+    var ellip = false;
+    if(!per && ctx && ctx.period && short){
+      if(bIn(t, ['اللي فات', 'الماضي', 'اللي فاتت']) && ctx.period.kind){
+        var pv = deps.rangeOf(ctx.period.kind, st, now, (ctx.period.offset || 0) - 1);
+        per = { kind: ctx.period.kind, offset: (ctx.period.offset || 0) - 1, from: pv.from, to: pv.to,
+          pFrom: pv.pFrom, pTo: pv.pTo, label: pv.label, labelEn: pv.label, basis: pv.label };
+      }else{
+        per = ctx.period;
+      }
+      ellip = true;
+    }
+    var W = per || bAll(st, now);
+    if(!W.basis) W.basis = W.label;
+    var ps = deps.periodStats(st, W.from, W.to, now);
+    var r;
+
+    // ---- 1. what this app does not track -------------------------------
+    var planVerb = bIn(t, ['اعمل', 'خطه', 'خطة', 'اقترح', 'انظم', 'نظملي', 'ازاي اذاكر', 'plan', 'ساعدني', 'عايز خطة']);
+    if(!planVerb){
+      for(var ui = 0; ui < B_UNTRACKED.length; ui++){
+        if(bIn(t, B_UNTRACKED[ui].k)) return bRefuse(B_UNTRACKED[ui]);
+      }
+    }
+
+    // ---- 2. counts ------------------------------------------------------
+    if(!bIn(t, ['عدد السجلات', 'كام سجل']) && bIn(t, ['كام استراحه', 'كام استراحة', 'عدد الاستراحات'])){
+      var bc = 0, bi;
+      for(bi = 0; bi < st.breaks.length; bi++){ if(st.breaks[bi].s >= W.from && st.breaks[bi].s < W.to) bc++; }
+      r = bHead('count', 'الاستراحات', 'Breaks', deps.brkCount(bc), bc + (bc === 1 ? ' break' : ' breaks'), W.label, W.labelEn);
+      bRow(r, 'وقت الراحة', 'Rest time', deps.fmtDur(deps.periodStats(st, W.from, W.to, now).brk.ms), enDur(deps.periodStats(st, W.from, W.to, now).brk.ms));
+      bNote(r, deps.brkCount(bc) + ' مسجلة في ' + W.basis + '.', bc + ' recorded in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+    if(bIn(t, ['كام ماده', 'كام مادة', 'عدد المواد', 'كام مادة عندي'])){
+      var live = st.subjects.filter(function(x){ return !x.archived; }).length;
+      var arch = st.subjects.length - live;
+      r = bHead('count', 'المواد', 'Subjects', deps.subjCount(live), live + (live === 1 ? ' subject' : ' subjects'), null, null);
+      if(arch) bRow(r, 'مؤرشفة', 'Archived', deps.subjCount(arch), arch + (arch === 1 ? ' archived' : ' archived'));
+      bNote(r, deps.subjCount(live) + ' شغالة' + (arch ? ' و' + deps.subjCount(arch) + ' مؤرشفة' : '') + '.', live + ' live' + (arch ? ', ' + arch + ' archived' : '') + '.');
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+    if(sub && bIn(t, ['كام مره', 'كام مرة', 'كام مره ذاكرت', 'how many times'])){
+      var cnt = ps.study.subjCount[sub.id] || 0, sms = ps.study.bySubj[sub.id] || 0;
+      r = bHead('count', 'مرات مذاكرة ' + sub.name, 'Sessions of ' + sub.name, deps.sesCount(cnt), ses2(cnt, true), W.label, W.labelEn);
+      bRow(r, 'إجمالي الوقت', 'Total time', deps.fmtDur(sms), enDur(sms));
+      bNote(r, deps.sesCount(cnt) + ' بدأت في ' + W.basis + '.', cnt + ' session(s) started in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: sub.id };
+      return r;
+    }
+    if(!sub && bIn(t, ['عدد الجلسات', 'كام جلسه', 'كام جلسة', 'كم جلسة'])){
+      r = bHead('count', 'الجلسات', 'Sessions', deps.sesCount(ps.study.startedCount), ses2(ps.study.startedCount, true), W.label, W.labelEn);
+      bRow(r, 'إجمالي الوقت', 'Total time', deps.fmtDur(ps.study.ms), enDur(ps.study.ms));
+      bNote(r, deps.sesCount(ps.study.startedCount) + ' بدأت في ' + W.basis + '.', ps.study.startedCount + ' session(s) started in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+
+    if(!sub && bIn(t, ['كام يوم', 'عدد الايام', 'ايام بذاكر', 'كم يوم'])){
+      var wd3 = ps.days, tot3 = bDaysInWindow(W, now);
+      r = bHead('count', 'أيام فيها مذاكرة', 'Days with study', deps.dayCount(wd3), day2(wd3, true), W.label, W.labelEn);
+      bRow(r, 'أيام الفترة', 'Days in the window', deps.dayCount(tot3), day2(tot3, true));
+      bNote(r, deps.dayCount(wd3) + ' فيها مذاكرة من ' + deps.dayCount(tot3) + ' في ' + W.basis + '.',
+        wd3 + ' study days out of ' + tot3 + ' in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+    if(!sub && subs.length < 2 && !bIn(t, ['ولا']) && bIn(t, ['اجمالي', 'كل الوقت', 'الوقت كله', 'من الاول'])){
+      var aw = bAll(st, now), aps = deps.periodStats(st, aw.from, aw.to, now);
+      r = bHead('total', 'كل الوقت', 'All time', deps.fmtDur(aps.study.ms), enDur(aps.study.ms), null, null);
+      bRow(r, 'الجلسات', 'Sessions', deps.sesCount(aps.study.startedCount), ses2(aps.study.startedCount, true));
+      bRow(r, 'أيام فيها مذاكرة', 'Study days', deps.dayCount(aps.days), day2(aps.days, true));
+      bNote(r, deps.fmtDur(aps.study.ms) + ' في ' + deps.dayCount(aps.days) + ' من أول سجل عندك.',
+        enDur(aps.study.ms) + ' over ' + aps.days + ' study days since your first record.');
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    // ---- 3. goals, with an owner ---------------------------------------
+    if(sub && bIn(t, ['هدف'])){
+      var wk = bIn(t, ['اسبوعي', 'weekly', 'الاسبوع']);
+      var goalMin = wk ? sub.weeklyGoal : sub.goal;
+      var gw = wk ? deps.rangeOf('week', st, now, 0) : deps.rangeOf('day', st, now, 0);
+      var gps = deps.periodStats(st, gw.from, gw.to, now);
+      var done = gps.study.bySubj[sub.id] || 0;
+      if(!goalMin){
+        r = bHead('goal-subject', 'هدف ' + sub.name, sub.name + "'s goal", 'مفيش هدف', 'no goal', null, null);
+        bNote(r, 'مفيش هدف ' + (wk ? 'أسبوعي' : 'يومي') + ' متحدد لـ ' + sub.name + '. تحسبه من شاشة المواد.',
+          'No ' + (wk ? 'weekly' : 'daily') + ' goal is set for ' + sub.name + '.');
+        r.chips.push({ t: S('افتح المواد', 'Open subjects'), op: 'subjects' });
+      }else{
+        var left = Math.max(0, goalMin * 60000 - done);
+        var pc = goalMin ? Math.min(100, Math.round((done / (goalMin * 60000)) * 100)) : 0;
+        r = bHead('goal-subject', 'هدف ' + sub.name + (wk ? ' الأسبوعي' : ' اليومي'), sub.name + (wk ? ' weekly goal' : ' daily goal'),
+          deps.minCount(goalMin), min2(goalMin, true), deps.pctTxt(pc), deps.pctTxt(pc));
+        bRow(r, 'ذاكرت', 'Done', deps.fmtDur(done), enDur(done));
+        bRow(r, left > 0 ? 'الباقي' : 'زيادة عن الهدف', left > 0 ? 'Left' : 'Over the goal',
+          deps.fmtDur(left > 0 ? left : done - goalMin * 60000), enDur(left > 0 ? left : done - goalMin * 60000));
+        bNote(r, 'الهدف ' + deps.minCount(goalMin) + ' من شاشة المواد، وذاكرت ' + deps.fmtDur(done) + ' في ' + gw.label + '.',
+          'The goal is ' + min2(goalMin, true) + ' from the subjects screen; you did ' + enDur(done) + ' ' + gw.labelEn + '.');
+      }
+      r.slots = { period: wk ? 'week' : 'day', subject: sub.id, goal: goalMin || null };
+      return r;
+    }
+
+    // ---- 4. the streak, and the day it broke ---------------------------
+    if(bIn(t, ['كسرت السلسله', 'كسرت السلسلة', 'اتكسرت', 'السلسله اتكسرت', 'اخر يوم مذاكرته'])){
+      var probe = deps.addDays(deps.midnight(now), -kn.streak.current), broken = null, guard = 0, first = deps.parseDay(Object.keys(kn.all.byDay).sort()[0]);
+      while(probe >= deps.midnight(first) && guard++ < 400){
+        if((kn.all.byDay[deps.dayKey(probe)] || 0) < deps.STREAK_MIN){ broken = probe; break; }
+        probe = deps.addDays(probe, -1);
+      }
+      r = botReply('streak-break', 'stat');
+      if(!broken){
+        r.head = { label: S('السلسلة', 'Streak'), value: S('لسه مفيش', 'not yet'), unit: null };
+      }else{
+        r.head = { label: S('آخر يوم كسر السلسلة', 'The day the streak broke'), value: S(deps.fmtDayShort(broken), enDate(broken)),
+          unit: S('من ' + deps.dayCount(deps.calendarDays(deps.midnight(broken), deps.midnight(now))), deps.dayCount(deps.calendarDays(deps.midnight(broken), deps.midnight(now))) + ' ago') };
+        bRow(r, 'السلسلة الحالية', 'Current streak', deps.dayCount(kn.streak.current), day2(kn.streak.current, true));
+        bNote(r, 'اليوم بيتحسب في السلسلة لو فيه ' + deps.minCount(deps.STREAK_MIN / 60000) + ' مذاكرة على الأقل.',
+          'A day counts toward the streak with at least ' + min2(deps.STREAK_MIN / 60000, true) + ' of study.');
+      }
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    // ---- 5. trend ------------------------------------------------------
+    if(bIn(t, ['بتحسن', 'بتتحسن', 'اتحسن', 'زادت', 'قلت', 'تطور', 'احسن من الاول', 'مستواي'])){
+      var isN = per && per.kind === 'lastN';
+      var t7 = isN ? per.from : deps.addDays(deps.midnight(now), -6);
+      var tE = isN ? per.to : deps.addDays(deps.midnight(now), 1);
+      var p7 = isN ? per.pFrom : deps.addDays(t7, -7);
+      var pE = isN ? per.pTo : t7;
+      var cur7 = deps.periodStats(st, t7, tE, now).study.ms;
+      var prev7 = deps.periodStats(st, p7, pE, now).study.ms;
+      var dd = cur7 - prev7;
+      var labA = isN ? W.label : 'آخر 7 أيام', labE = isN ? W.labelEn : 'last 7 days';
+      r = bHead('trend', dd >= 0 ? 'مذاكرتك بتزيد' : 'مذاكرتك بتقل', dd >= 0 ? 'Your study is up' : 'Your study is down',
+        (dd >= 0 ? '+' : '−') + deps.fmtDur(Math.abs(dd)), (dd >= 0 ? '+' : '−') + enDur(Math.abs(dd)), labA, labE);
+      bRow(r, labA, labE, deps.fmtDur(cur7), enDur(cur7));
+      bRow(r, 'الفترة اللي قبلها', 'The period before', deps.fmtDur(prev7), enDur(prev7));
+      bNote(r, 'مقارنة ' + labA + ' بالفترة اللي قبلها، من إجمالي وقت المذاكرة.',
+        labE + ' against the period before.');
+      r.slots = { period: 'lastN', subject: null };
+      return r;
+    }
+
+    // ---- 6. averages ---------------------------------------------------
+    if(bIn(t, ['متوسط جلسه', 'متوسط جلسة']) && sub){
+      var all1 = deps.periodStats(st, W.from, W.to, now);
+      var cnt1 = all1.study.subjCount[sub.id] || 0, ms1 = all1.study.bySubj[sub.id] || 0;
+      var mean1 = cnt1 > 0 ? Math.round(ms1 / cnt1) : 0;
+      var med1 = 0, lens = [], si;
+      for(si = 0; si < st.sessions.length; si++){
+        if(st.sessions[si].sid === sub.id && st.sessions[si].e > st.sessions[si].s) lens.push(st.sessions[si].e - st.sessions[si].s);
+      }
+      lens.sort(function(a, b){ return a - b; });
+      if(lens.length) med1 = lens[Math.floor((lens.length - 1) / 2)];
+      r = bHead('avg', 'متوسط جلسة ' + sub.name, 'Average ' + sub.name + ' session', deps.fmtDur(mean1), enDur(mean1), W.label, W.labelEn);
+      bRow(r, 'وسيط الجلسة', 'Median session', deps.fmtDur(med1), enDur(med1));
+      bRow(r, 'عدد الجلسات', 'Sessions', deps.sesCount(cnt1), ses2(cnt1, true));
+      bNote(r, deps.fmtDur(ms1) + ' على ' + deps.sesCount(cnt1) + ' في ' + W.basis + '.', enDur(ms1) + ' over ' + cnt1 + ' session(s) in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: sub.id };
+      return r;
+    }
+    if(bIn(t, ['متوسط']) && bIn(t, ['في اليوم', 'يومي', 'لكل يوم', 'per day'])){
+      var isAll = !bIn(t, ['النهارده', 'امبارح', 'الاسبوع', 'الشهر', 'اخر', 'الفترة']);
+      var av = isAll ? bAll(st, now) : W, aps = deps.periodStats(st, av.from, av.to, now);
+      var div = isAll ? aps.days : bDaysInWindow(av, now);
+      var avg = div > 0 ? Math.round(aps.study.ms / div) : 0;
+      r = bHead('avg', 'متوسط المذاكرة في اليوم', 'Average per day', deps.fmtDur(avg), enDur(avg), av.label, av.labelEn);
+      bRow(r, 'إجمالي', 'Total', deps.fmtDur(aps.study.ms), enDur(aps.study.ms));
+      bRow(r, isAll ? 'أيام فيها مذاكرة' : 'أيام الفترة', isAll ? 'Study days' : 'Days in the period', deps.dayCount(div), day2(div, true));
+      bNote(r, deps.fmtDur(aps.study.ms) + ' على ' + deps.dayCount(div) + (isAll ? ' فيها مذاكرة' : ' من الفترة') + '.',
+        enDur(aps.study.ms) + ' over ' + div + (isAll ? ' study days' : ' days in the period') + '.');
+      r.slots = { period: av.kind, subject: null };
+      return r;
+    }
+
+    // ---- 7. longest session -------------------------------------------
+    if(bIn(t, ['اطول جلسه', 'اطول جلسة', 'اقصر جلسه', 'اقصر جلسة'])){
+      var acc = deps.accStudy(st, W.from, W.to, now);
+      var best = 0, bestId = null, ii;
+      for(ii = 0; ii < st.sessions.length; ii++){
+        var s0 = st.sessions[ii];
+        if(s0.s < W.from || s0.s >= W.to || s0.e <= s0.s) continue;
+        if(s0.e - s0.s > best){ best = s0.e - s0.s; bestId = s0; }
+      }
+      r = bHead('longest', 'أطول جلسة', 'Longest session', deps.fmtDur(best), enDur(best), W.label, W.labelEn);
+      if(bestId){
+        bRow(r, 'المادة', 'Subject', deps.subjectName(st, bestId.sid), deps.subjectName(st, bestId.sid));
+        bRow(r, 'اليوم', 'Day', deps.fmtDayShort(bestId.s), enDate(bestId.s));
+      }
+      bNote(r, 'أطول جلسة بدأت في ' + W.basis + '، من طول كل سجل.', 'The longest record that started in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+
+    // ---- 8. when the day usually starts -------------------------------
+    if(bIn(t, ['بتبدا', 'بتبدأ', 'ابدا مذاكرتي', 'اول ما ابدا', 'الساعه كام عاده', 'بتبدأ الساعة'])){
+      var firsts = {}, kk;
+      for(kk in kn.all.byDay){
+        var hr = null, jj;
+        for(jj = 0; jj < st.sessions.length; jj++){
+          var ss = st.sessions[jj];
+          if(deps.dayKey(ss.s) !== kk) continue;
+          var hh = new Date(ss.s).getHours();
+          if(hr === null || hh < hr) hr = hh;
+        }
+        if(hr !== null) firsts[kk] = hr;
+      }
+      var hv = [];
+      for(kk in firsts) hv.push(firsts[kk]);
+      hv.sort(function(a, b){ return a - b; });
+      var med = hv.length ? hv[Math.floor((hv.length - 1) / 2)] : -1;
+      var earliest = hv.length ? hv[0] : -1;
+      r = bHead('start-hour', 'بتبدأ مذاكرتك عادة', 'You usually start', med >= 0 ? deps.hourLabel(med) : 'لسه مفيش', med >= 0 ? hourLabelEn(med) : 'not yet', null, null);
+      if(earliest >= 0) bRow(r, 'أبدر بداية', 'Earliest start', deps.hourLabel(earliest), hourLabelEn(earliest));
+      bNote(r, 'وسيط أول ساعة مذاكرة في ' + deps.dayCount(hv.length) + '.', 'The median first study hour across ' + hv.length + ' days.');
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    // ---- 9. which weekday -------------------------------------------------
+    if(bIn(t, ['اكتر يوم في الاسبوع', 'افضل يوم في الاسبوع', 'يوم الاسبوع', 'اي يوم بذاكر', 'انهي يوم'])){
+      var wdsum = [0, 0, 0, 0, 0, 0, 0], wk2;
+      for(wk2 in kn.all.byDay){ wdsum[new Date(deps.parseDay(wk2)).getDay()] += kn.all.byDay[wk2]; }
+      var bw = 0, bi2;
+      for(bi2 = 1; bi2 < 7; bi2++){ if(wdsum[bi2] > wdsum[bw]) bw = bi2; }
+      var namesAr = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+      var namesEn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      r = bHead('weekday', 'أكتر يوم بتذاكر فيه', 'Your busiest weekday', namesAr[bw], namesEn[bw], deps.fmtDur(wdsum[bw]), enDur(wdsum[bw]));
+      for(bi2 = 0; bi2 < 7; bi2++){
+        if(wdsum[bi2] > 0) bRow(r, namesAr[bi2], namesEn[bi2], deps.fmtDur(wdsum[bi2]), enDur(wdsum[bi2]));
+      }
+      bNote(r, 'مجموع كل يوم في الأسبوع على كل الوقت.', 'Each weekday over all time.');
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    // ---- 10. distribution ------------------------------------------------
+    if(bIn(t, ['توزيع', 'نسبه كل ماده', 'نسبة كل مادة', 'ترتيب المواد', 'كل ماده قد ايه'])){
+      var rows = [], live2 = st.subjects.filter(function(x){ return !x.archived; }), ri;
+      for(ri = 0; ri < live2.length; ri++){
+        rows.push({ name: live2[ri].name, ms: ps.study.bySubj[live2[ri].id] || 0 });
+      }
+      rows.sort(function(a, b){ return b.ms - a.ms || (a.name < b.name ? -1 : 1); });
+      r = bHead('rank', 'توزيع المواد', 'Subjects', W.label, W.labelEn, deps.fmtDur(ps.study.ms), enDur(ps.study.ms));
+      for(ri = 0; ri < Math.min(6, rows.length); ri++){
+        bRow(r, rows[ri].name, rows[ri].name, deps.fmtDur(rows[ri].ms), enDur(rows[ri].ms));
+      }
+      bNote(r, 'كل مادة في ' + W.basis + '.', 'Each subject in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+
+    // ---- 11. empty days --------------------------------------------------
+    if(bIn(t, ['ايام فاضيه', 'مش بذاكر فيها', 'مش بذاكر خالص', 'ايام من غير مذاكره']) || (bIn(t, ['ايام']) && bIn(t, ['مش بذاكر']))){
+      var have = {}, gk;
+      for(gk in ps.study.byDay){ if(ps.study.byDay[gk] > 0) have[gk] = 1; }
+      var missing = 0, dd2 = deps.midnight(W.from), endD = Math.min(W.to, now + 1), guard2 = 0;
+      while(dd2 < endD && guard2++ < 400){
+        if(!have[deps.dayKey(dd2)]) missing++;
+        dd2 = deps.addDays(dd2, 1);
+      }
+      r = bHead('gaps', 'أيام من غير مذاكرة', 'Days without study', missing ? deps.dayCount(missing) : 'مفيش', missing ? day2(missing, true) : 'none', W.label, W.labelEn);
+      bNote(r, missing ? 'من ' + deps.dayCount(bDaysInWindow(W, now)) + ' في ' + W.basis + '.' : 'كل يوم عدى في ' + W.basis + ' فيه مذاكرة.',
+        missing ? 'out of ' + bDaysInWindow(W, now) + ' days in ' + W.labelEn + '.' : 'Every elapsed day in ' + W.labelEn + ' has study.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+
+    // ---- 12. regularity --------------------------------------------------
+    if(bIn(t, ['منتظم', 'بانتظام', 'منظم في مذاكرتي'])){
+      var firstKey = Object.keys(kn.all.byDay).sort()[0];
+      var span = deps.calendarDays(deps.midnight(deps.parseDay(firstKey)), deps.midnight(now)) + 1;
+      var studied = kn.streak.days;
+      var pctReg = span > 0 ? Math.round((studied / span) * 100) : 0;
+      r = bHead('regular', 'انتظامك', 'Your regularity', deps.pctTxt(pctReg), deps.pctTxt(pctReg), deps.dayCount(studied) + ' من ' + deps.dayCount(span), studied + ' of ' + span + ' days');
+      bRow(r, 'أيام فيها مذاكرة', 'Days with study', deps.dayCount(studied), day2(studied, true));
+      bRow(r, 'السلسلة الحالية', 'Current streak', deps.dayCount(kn.streak.current), day2(kn.streak.current, true));
+      bNote(r, deps.dayCount(studied) + ' فيها مذاكرة من ' + deps.dayCount(span) + ' من أول سجل عندك.',
+        studied + ' study days out of ' + span + ' since your first record.');
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    // ---- 13. two subjects, one window ----------------------------------
+    var twoWins = bWindows(t, st, now);
+    if(twoWins.length === 1 && bIn(t, ['اللي فات', 'الماضي', 'اللي فاتت'])){
+      var pw = deps.rangeOf(twoWins[0].kind, st, now, -1);
+      twoWins.push({ kind: twoWins[0].kind, from: pw.from, to: pw.to, pFrom: pw.pFrom, pTo: pw.pTo,
+        label: pw.label, labelEn: botPeriodEn(twoWins[0].kind, -1, pw, now), basis: pw.label, offset: -1 });
+    }
+    if(subs.length > 1 && (bIn(t, ['ولا', 'احسن من', 'مقارنه', 'مقارنة', 'اكتر من', 'vs']) || twoWins.length >= 2)){
+      var cw = twoWins.length ? twoWins[0] : W;
+      var cps = deps.periodStats(st, cw.from, cw.to, now);
+      var ea = subs[0].sub, eb = subs[1].sub;
+      var am = cps.study.bySubj[ea.id] || 0, bm = cps.study.bySubj[eb.id] || 0;
+      var bigger = am >= bm ? ea : eb, biggerMs = am >= bm ? am : bm;
+      r = bHead('compare', cw.label, cw.labelEn, bigger.name, bigger.name, deps.fmtDur(biggerMs), enDur(biggerMs));
+      bRow(r, ea.name, ea.name, deps.fmtDur(am), enDur(am));
+      bRow(r, eb.name, eb.name, deps.fmtDur(bm), enDur(bm));
+      bNote(r, 'المادتين على نفس الفترة ' + cw.basis + '، من إجمالي وقت كل مادة.',
+        'Both subjects over ' + cw.labelEn + '.');
+      r.slots = { period: cw.kind, subject: ea.id };
+      return r;
+    }
+
+    // ---- 14. two windows, one comparison -------------------------------
+    if(twoWins.length >= 2 && bIn(t, ['قارن', 'مقارنه', 'مقارنة', 'ولا', 'باللي فات', 'اكتر', 'احسن', 'افضل', 'compare'])){
+      var w1 = twoWins[0], w2 = twoWins[1];
+      var m1 = deps.periodStats(st, w1.from, w1.to, now).study.ms;
+      var m2 = deps.periodStats(st, w2.from, w2.to, now).study.ms;
+      var dl = m1 - m2;
+      r = bHead('compare', w1.label, w1.labelEn, deps.fmtDur(m1), enDur(m1),
+        (dl >= 0 ? '+' : '−') + deps.fmtDur(Math.abs(dl)), (dl >= 0 ? '+' : '−') + enDur(Math.abs(dl)));
+      bRow(r, w2.label, w2.labelEn, deps.fmtDur(m2), enDur(m2));
+      bNote(r, (dl >= 0 ? 'أكتر بـ ' : 'أقل بـ ') + deps.fmtDur(Math.abs(dl)) + ' من ' + w2.basis + '.',
+        (dl >= 0 ? 'Up ' : 'Down ') + enDur(Math.abs(dl)) + ' on ' + w2.labelEn + '.');
+      r.slots = { period: w1.kind, subject: sub ? sub.id : null };
+      return r;
+    }
+
+    // ---- 15. best and worst day inside a window ------------------------
+    if(bIn(t, ['اكتر يوم', 'افضل يوم', 'اطول يوم', 'اعلي يوم', 'احسن يوم'])){
+      var bd = bDayKeysBetween(st, W.from, W.to, now);
+      r = botReply('best-day', 'stat');
+      if(!bd.length){
+        r.head = { label: S('أفضل يوم', 'Best day'), value: S('لسه مفيش', 'not yet'), unit: null };
+        bNote(r, 'مفيش مذاكرة مسجلة في ' + W.basis + '.', 'Nothing logged in ' + W.labelEn + '.');
+      }else{
+        var top = bd[0], ti;
+        for(ti = 1; ti < bd.length; ti++){ if(bd[ti].ms > top.ms) top = bd[ti]; }
+        r.head = { label: S('أفضل يوم', 'Best day'), value: S(deps.fmtDur(top.ms), enDur(top.ms)), unit: S(deps.fmtDayShort(deps.parseDay(top.key)), enDate(deps.parseDay(top.key))) };
+        bNote(r, 'أعلى يوم في ' + W.basis + ' من ' + deps.dayCount(bd.length) + ' فيها مذاكرة.',
+          'The highest day in ' + W.labelEn + '.');
+      }
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+    if(bIn(t, ['اقل يوم', 'اضعف يوم'])){
+      var sd = bDayKeysBetween(st, W.from, W.to, now);
+      r = botReply('worst-day', 'stat');
+      if(!sd.length){
+        r.head = { label: S('أقل يوم', 'Smallest day'), value: S('لسه مفيش', 'not yet'), unit: null };
+      }else{
+        var low = sd[0], si2;
+        for(si2 = 1; si2 < sd.length; si2++){ if(sd[si2].ms < low.ms) low = sd[si2]; }
+        r.head = { label: S('أقل يوم', 'Smallest day'), value: S(deps.fmtDur(low.ms), enDur(low.ms)), unit: S(deps.fmtDayShort(deps.parseDay(low.key)), enDate(deps.parseDay(low.key))) };
+        bNote(r, 'أقل يوم فيه مذاكرة في ' + W.basis + '.', 'The smallest day in ' + W.labelEn + '.');
+      }
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+
+    // ---- 16. projection to the week goal -------------------------------
+    if(bIn(t, ['هيتحقق', 'هوصل', 'لو كملت', 'بالمعدل', 'هخلص الهدف'])){
+      var wgv = deps.weekGoal(), wr = deps.rangeOf('week', st, now, 0);
+      var wps2 = deps.periodStats(st, wr.from, wr.to, now);
+      var leftMs = wgv * 60000 - wps2.study.ms;
+      var elapsed = bDaysInWindow({ from: wr.from, to: Math.min(wr.to, now + 1) }, now);
+      var remain = Math.max(1, 7 - elapsed);
+      r = botReply('projection', 'stat');
+      if(!wgv){
+        r.head = { label: S('هدف الأسبوع', 'Week goal'), value: S('مفيش هدف', 'no goal'), unit: null };
+        bNote(r, 'حدد هدف أسبوعي الأول وأنا أحسبلك إمتى تخلصه.', 'Set a weekly goal first.');
+      }else if(leftMs <= 0){
+        r.head = { label: S('هدف الأسبوع', 'Week goal'), value: S('خلصته', 'already done'), unit: null };
+      }else{
+        var perDay2 = Math.round(leftMs / remain / 60000);
+        r.head = { label: S('محتاج في اليوم', 'You need per day'), value: S(deps.fmtDur(perDay2 * 60000), enDur(perDay2 * 60000)), unit: S('على ' + deps.dayCount(remain), 'over ' + remain + ' day(s)') };
+        bRow(r, 'الباقي من الهدف', 'Left of the goal', deps.fmtDur(leftMs), enDur(leftMs));
+        bRow(r, 'ذاكرت الأسبوع ده', 'This week', deps.fmtDur(wps2.study.ms), enDur(wps2.study.ms));
+        bNote(r, 'باقي ' + deps.fmtDur(leftMs) + ' على ' + deps.dayCount(remain) + ' فاضلين في الأسبوع.',
+          enDur(leftMs) + ' left over ' + remain + ' remaining day(s) this week.');
+      }
+      r.slots = { period: 'week', subject: null };
+      return r;
+    }
+
+    // ---- 17. morning against evening -----------------------------------
+    if(bIn(t, ['الصبح ولا', 'بالليل ولا', 'الصبح ولا بالليل', 'صباح ولا ليل'])){
+      var mMs = bHourMs(kn, 4, 12), eMs = bHourMs(kn, 17, 23);
+      var ev = eMs >= mMs;
+      r = bHead('daypart', ev ? 'بتذاكر أكتر بالليل' : 'بتذاكر أكتر الصبح', ev ? 'You study more in the evening' : 'You study more in the morning',
+        ev ? 'بالليل' : 'الصبح', ev ? 'the evening' : 'the morning', deps.fmtDur(ev ? eMs : mMs), enDur(ev ? eMs : mMs));
+      bRow(r, 'الصبح (4 لـ 12)', 'Morning (4 to 12)', deps.fmtDur(mMs), enDur(mMs));
+      bRow(r, 'بالليل (5 لـ 11)', 'Evening (5 to 11)', deps.fmtDur(eMs), enDur(eMs));
+      bNote(r, 'مجموع كل الوقت في النافذتين، من خريطة الساعات.', 'All-time totals in both windows.');
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    // ---- 18. one daypart, on its own -----------------------------------
+    for(var hi = 0; hi < B_HOURS.length; hi++){
+      if(!bIn(t, B_HOURS[hi].k)) continue;
+      var hms = bHourMs(kn, B_HOURS[hi].from, B_HOURS[hi].to);
+      r = bHead('daypart', 'مذاكرة ' + B_HOURS[hi].ar, 'Study ' + B_HOURS[hi].en,
+        hms > 0 ? deps.fmtDur(hms) : 'مفيش', hms > 0 ? enDur(hms) : 'none', 'كل الوقت', 'all time');
+      if(hms > 0){
+        bRow(r, 'الساعات', 'Hours', deps.hourLabel(B_HOURS[hi].from) + ' – ' + deps.hourLabel(B_HOURS[hi].to - 1), hourLabelEn(B_HOURS[hi].from) + ' – ' + hourLabelEn(B_HOURS[hi].to - 1));
+        bNote(r, deps.fmtDur(hms) + ' في النافذة دي على كل الوقت.', enDur(hms) + ' in that window over all time.');
+      }else{
+        bNote(r, 'مفيش ولا دقيقة مسجلة في النافذة دي على كل الوقت.', 'Not one minute is logged in that window.');
+      }
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    // ---- 19. a single named day ----------------------------------------
+    if(W.kind === 'date'){
+      var dps = deps.periodStats(st, W.from, W.to, now);
+      r = bHead('total', W.label, W.labelEn, deps.fmtDur(dps.study.ms), enDur(dps.study.ms), null, null);
+      if(dps.study.ms > 0){
+        bRow(r, 'الجلسات', 'Sessions', deps.sesCount(dps.study.startedCount), ses2(dps.study.startedCount, true));
+        bNote(r, deps.fmtDur(dps.study.ms) + ' في ' + W.basis + '.', enDur(dps.study.ms) + ' on ' + W.labelEn + '.');
+      }else{
+        var keys3 = Object.keys(kn.all.byDay).sort();
+        var firstRec = keys3.length ? deps.parseDay(keys3[0]) : now;
+        bNote(r, 'مفيش مذاكرة مسجلة في ' + W.basis + '.' + (W.from < firstRec ? ' ومفيش بيانات قبل ' + deps.fmtDayShort(firstRec) + '.' : ''),
+          'Nothing logged on ' + W.labelEn + '.' + (W.from < firstRec ? ' Your first record is ' + enDate(firstRec) + '.' : ''));
+      }
+      r.slots = { period: 'date', subject: null };
+      return r;
+    }
+
+    // ---- 20. a duration about an inherited subject ---------------------
+    if(inheritedSub && bIn(t, ['كام ساعه', 'كام ساعة', 'قد ايه', 'قد إيه', 'وقت', 'كام دقيقه'])){
+      var ims = ps.study.bySubj[sub.id] || 0;
+      r = bHead('subject-total', W.label, W.labelEn, deps.fmtDur(ims), enDur(ims), sub.name, sub.name);
+      if(ims > 0){
+        bRow(r, 'الجلسات', 'Sessions', deps.sesCount(ps.study.subjCount[sub.id] || 0), ses2(ps.study.subjCount[sub.id] || 0, true));
+        bNote(r, deps.fmtDur(ims) + ' لـ ' + sub.name + ' في ' + W.basis + '.', enDur(ims) + ' for ' + sub.name + ' in ' + W.labelEn + '.');
+      }else{
+        bNote(r, 'مفيش مذاكرة مسجلة لـ ' + sub.name + ' في ' + W.basis + '.', 'Nothing logged for ' + sub.name + ' in ' + W.labelEn + '.');
+      }
+      r.slots = { period: W.kind, subject: sub.id };
+      return r;
+    }
+
+
+    // ---- 21. the subject with nothing, counted honestly ----------------
+    if(bIn(t, ['اقل ماده', 'اقل مادة', 'مهمله', 'مهملة', 'مش بذاكرها'])){
+      var live3 = st.subjects.filter(function(x){ return !x.archived; }), low2 = null, li;
+      for(li = 0; li < live3.length; li++){
+        var m2 = ps.study.bySubj[live3[li].id] || 0;
+        if(!low2 || m2 < low2.ms) low2 = { sub: live3[li], ms: m2 };
+      }
+      r = botReply('least-subject', 'list');
+      if(!low2){
+        r.head = { label: S('مفيش مواد متسجلة', 'No subjects logged'), value: null, unit: null };
+        r.chips.push({ t: S('ضيف مادة', 'Add a subject'), op: 'subjects' });
+      }else{
+        var zeros = 0, zi;
+        for(zi = 0; zi < live3.length; zi++){ if((ps.study.bySubj[live3[zi].id] || 0) === 0) zeros++; }
+        r.head = { label: S('أقل مادة', 'Least studied'), value: SR(low2.sub.name), unit: S(W.label, W.labelEn) };
+        bRow(r, 'إجمالي', 'Total', deps.fmtDur(low2.ms), enDur(low2.ms));
+        bRow(r, 'الأسبوع ده', 'This week', deps.fmtDur(deps.periodStats(st, deps.rangeOf('week', st, now, 0).from, deps.rangeOf('week', st, now, 0).to, now).study.bySubj[low2.sub.id] || 0), enDur(deps.periodStats(st, deps.rangeOf('week', st, now, 0).from, deps.rangeOf('week', st, now, 0).to, now).study.bySubj[low2.sub.id] || 0));
+        if(low2.ms === 0) bNote(r, 'عندك ' + deps.subjCount(zeros) + ' من غير جلسة في ' + W.basis + '.', zeros + ' subject(s) with no session at all in ' + W.labelEn + '.');
+        else bNote(r, 'أقل مادة في ' + W.basis + ' من إجمالي وقت كل مادة.', 'The smallest subject total in ' + W.labelEn + '.');
+      }
+      r.slots = { period: W.kind, subject: low2 ? low2.sub.id : null };
+      return r;
+    }
+
+    // ---- 22. an elliptical follow-up about the previous window ----------
+    if(ellip && !sub && !bIn(t, ['هدف', 'سلسله', 'سلسلة'])){
+      var eps = deps.periodStats(st, W.from, W.to, now);
+      r = bHead('total', W.label, W.labelEn, deps.fmtDur(eps.study.ms), enDur(eps.study.ms), null, null);
+      bRow(r, 'الجلسات', 'Sessions', deps.sesCount(eps.study.startedCount), ses2(eps.study.startedCount, true));
+      bNote(r, deps.fmtDur(eps.study.ms) + ' في ' + W.basis + '.', enDur(eps.study.ms) + ' in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
+
+    return null;
+  }
+
+  /* ---------- v24 · provenance -------------------------------------------
+     Every figure a reply prints is traced to the field it came from. The
+     ledger is built from the state in the same turn, so a number that no
+     field produces shows up as an empty source instead of passing as data. */
+  function bProvAdd(map, v, src){
+    var s = String(v === null || v === undefined ? '' : v), re = /\d+/g, m;
+    while((m = re.exec(s))){ if(!(m[0] in map)) map[m[0]] = src; }
+  }
+  function bProvMap(st, now, kn){
+    var map = {}, i, k, w, ps;
+    function win(kind, off, tag){
+      w = deps.rangeOf(kind, st, now, off);
+      ps = deps.periodStats(st, w.from, w.to, now);
+      bProvAdd(map, deps.fmtDur(ps.study.ms), 'periodStats(' + tag + ').study.ms');
+      bProvAdd(map, enDur(ps.study.ms), 'periodStats(' + tag + ').study.ms');
+      bProvAdd(map, deps.fmtDur(ps.brk.ms), 'periodStats(' + tag + ').brk.ms');
+      bProvAdd(map, ps.study.startedCount, 'periodStats(' + tag + ').study.startedCount');
+      bProvAdd(map, deps.sesCount(ps.study.startedCount), 'periodStats(' + tag + ').study.startedCount');
+      bProvAdd(map, ps.days, 'periodStats(' + tag + ').days');
+      bProvAdd(map, deps.dayCount(ps.days), 'periodStats(' + tag + ').days');
+      bProvAdd(map, deps.fmtDur(ps.avg), 'periodStats(' + tag + ').avg');
+      bProvAdd(map, ps.breakPct, 'periodStats(' + tag + ').breakPct');
+      bProvAdd(map, deps.pctTxt(ps.breakPct), 'periodStats(' + tag + ').breakPct');
+      for(k in ps.study.bySubj){
+        bProvAdd(map, deps.fmtDur(ps.study.bySubj[k]), 'bySubj(' + k + ')');
+        bProvAdd(map, enDur(ps.study.bySubj[k]), 'bySubj(' + k + ')');
+      }
+      for(k in ps.study.subjCount){
+        bProvAdd(map, ps.study.subjCount[k], 'subjCount(' + k + ')');
+        bProvAdd(map, deps.sesCount(ps.study.subjCount[k] || 0), 'subjCount(' + k + ')');
+      }
+    }
+    win('day', 0, 'day');
+    win('day', -1, 'yesterday');
+    win('week', 0, 'week');
+    win('week', -1, 'lastWeek');
+    win('month', 0, 'month');
+    win('month', -1, 'lastMonth');
+    win('all', 0, 'all');
+    // every day the history holds, with its date in both languages
+    for(k in kn.all.byDay){
+      bProvAdd(map, deps.fmtDur(kn.all.byDay[k]), 'byDay(' + k + ')');
+      bProvAdd(map, enDur(kn.all.byDay[k]), 'byDay(' + k + ')');
+      bProvAdd(map, deps.fmtDayShort(deps.parseDay(k)), 'byDay.key');
+      bProvAdd(map, enDate(deps.parseDay(k)), 'byDay.key');
+      bProvAdd(map, deps.fmtDayLong(deps.parseDay(k)), 'byDay.key');
+    }
+    // the hours map, both labels for every hour
+    for(i = 0; i < 24; i++){
+      bProvAdd(map, deps.fmtDur(kn.all.byHour[i] || 0), 'byHour(' + i + ')');
+      bProvAdd(map, deps.hourLabel(i), 'byHour.hour');
+    }
+    // streaks, goals, subjects, records
+    bProvAdd(map, kn.streak.current, 'streaks().current');
+    bProvAdd(map, deps.dayCount(kn.streak.current), 'streaks().current');
+    bProvAdd(map, day2(kn.streak.current, true), 'streaks().current');
+    bProvAdd(map, kn.streak.best, 'streaks().best');
+    bProvAdd(map, deps.dayCount(kn.streak.best), 'streaks().best');
+    bProvAdd(map, day2(kn.streak.best, true), 'streaks().best');
+    bProvAdd(map, kn.streak.days, 'streaks().days');
+    bProvAdd(map, deps.dayCount(kn.streak.days), 'streaks().days');
+    bProvAdd(map, day2(kn.streak.days, true), 'streaks().days');
+    bProvAdd(map, kn.dayGoal, 'dayGoal()');
+    bProvAdd(map, deps.minCount(kn.dayGoal), 'dayGoal()');
+    bProvAdd(map, min2(kn.dayGoal, true), 'dayGoal()');
+    bProvAdd(map, kn.weekGoal, 'weekGoal()');
+    bProvAdd(map, deps.minCount(kn.weekGoal), 'weekGoal()');
+    bProvAdd(map, min2(kn.weekGoal, true), 'weekGoal()');
+    bProvAdd(map, st.subjects.length, 'subjects.length');
+    bProvAdd(map, st.sessions.length, 'sessions.length');
+    bProvAdd(map, deps.sesCount(st.sessions.length), 'sessions.length');
+    bProvAdd(map, st.breaks.length, 'breaks.length');
+    bProvAdd(map, deps.brkCount(st.breaks.length), 'breaks.length');
+    bProvAdd(map, kn.overlaps.recs, 'findOverlaps().recs');
+    bProvAdd(map, deps.subjCount(kn.subs.length), 'subjects(live).length');
+    for(i = 0; i < kn.subs.length; i++){
+      bProvAdd(map, deps.fmtDur(kn.subs[i].allMs), 'subs.allMs');
+      bProvAdd(map, enDur(kn.subs[i].allMs), 'subs.allMs');
+      bProvAdd(map, deps.fmtDur(kn.subs[i].weekMs), 'subs.weekMs');
+      bProvAdd(map, enDur(kn.subs[i].weekMs), 'subs.weekMs');
+      bProvAdd(map, deps.fmtDur(kn.subs[i].medianMs), 'subs.medianMs');
+      bProvAdd(map, kn.subs[i].goal || 0, 'subjects.goal');
+      bProvAdd(map, kn.subs[i].weeklyGoal || 0, 'subjects.weeklyGoal');
+      bProvAdd(map, deps.minCount(kn.subs[i].goal || 0), 'subjects.goal');
+      bProvAdd(map, deps.minCount(kn.subs[i].weeklyGoal || 0), 'subjects.weeklyGoal');
+      bProvAdd(map, min2(kn.subs[i].goal || 0, true), 'subjects.goal');
+      bProvAdd(map, min2(kn.subs[i].weeklyGoal || 0, true), 'subjects.weeklyGoal');
+      if(kn.subs[i].last){
+        bProvAdd(map, deps.fmtDayShort(kn.subs[i].last), 'subs.last');
+        bProvAdd(map, enDate(kn.subs[i].last), 'subs.last');
+      }
+    }
+    // the best day, the peak hour, the longest and the median session
+    if(kn.bestDay){
+      bProvAdd(map, deps.fmtDur(kn.bestDay.ms), 'byDay.max');
+      bProvAdd(map, enDur(kn.bestDay.ms), 'byDay.max');
+      bProvAdd(map, deps.fmtDayShort(deps.parseDay(kn.bestDay.key)), 'byDay.max.key');
+      bProvAdd(map, enDate(deps.parseDay(kn.bestDay.key)), 'byDay.max.key');
+    }
+    bProvAdd(map, kn.peakMs, 'byHour.max');
+    // v24.1: the window total is summed from two buckets, so it is registered
+    // against the pair that produced it rather than against a single bucket.
+    // v24.1: the plan prints medians and defaults of its own, so they are
+    // registered here too; a default says it is a default.
+    var pMedDay = botMedianDay(kn), pMedBreak = botMedianBreak(kn);
+    if(pMedDay > 0){ bProvAdd(map, fmtDur(pMedDay), 'medianDay()'); bProvAdd(map, enDur(pMedDay), 'medianDay()'); }
+    if(pMedBreak > 0){ bProvAdd(map, fmtDur(pMedBreak), 'medianBreak()'); bProvAdd(map, enDur(pMedBreak), 'medianBreak()'); }
+    bProvAdd(map, 25, 'default: session length');
+    bProvAdd(map, 5, 'default: rest');
+    var pwin = botWindow(kn);
+    if(pwin.ok){
+      bProvAdd(map, pwin.ms, 'byHour.window(' + pwin.start + ')');
+      bProvAdd(map, fmtDur(pwin.ms), 'byHour.window(' + pwin.start + ')');
+      bProvAdd(map, enDur(pwin.ms), 'byHour.window(' + pwin.start + ')');
+    }
+    bProvAdd(map, deps.fmtDur(kn.peakMs), 'byHour.max');
+    bProvAdd(map, enDur(kn.peakMs), 'byHour.max');
+    bProvAdd(map, deps.fmtDur(botMedianSession(kn)), 'medianSession()');
+    bProvAdd(map, enDur(botMedianSession(kn)), 'medianSession()');
+    bProvAdd(map, deps.fmtDur(kn.restPerHour), 'restPerHourMs()');
+    var kA = Object.keys(kn.all.byDay).sort(), spanA = kA.length ? deps.calendarDays(deps.midnight(deps.parseDay(kA[0])), deps.midnight(now)) + 1 : 1, i2;
+    var dAvg = Math.round(kn.all.ms / Math.max(1, kn.streak.days));
+    bProvAdd(map, deps.fmtDur(dAvg), 'all.ms/streaks().days');
+    bProvAdd(map, enDur(dAvg), 'all.ms/streaks().days');
+    bProvAdd(map, spanA, 'calendarDays(first, now)');
+    bProvAdd(map, deps.dayCount(spanA), 'calendarDays(first, now)');
+    bProvAdd(map, day2(spanA, true), 'calendarDays(first, now)');
+    bProvAdd(map, deps.pctTxt(Math.round((kn.streak.days / spanA) * 100)), 'streaks().days/span');
+    if(kn.dayGoal) bProvAdd(map, deps.pctTxt(Math.min(100, Math.round(kn.today.study.ms / (kn.dayGoal * 60000) * 100))), 'dayGoal()/today');
+    if(kn.weekGoal) bProvAdd(map, deps.pctTxt(Math.min(100, Math.round(kn.week.study.ms / (kn.weekGoal * 60000) * 100))), 'weekGoal()/week');
+    for(i2 = 0; i2 < kn.subs.length; i2++){
+      if(kn.subs[i2].goal) bProvAdd(map, deps.pctTxt(Math.min(100, Math.round((kn.today.study.bySubj[kn.subs[i2].id] || 0) / (kn.subs[i2].goal * 60000) * 100))), 'subjects.goal/today');
+      if(kn.subs[i2].weeklyGoal) bProvAdd(map, deps.pctTxt(Math.min(100, Math.round((kn.week.study.bySubj[kn.subs[i2].id] || 0) / (kn.subs[i2].weeklyGoal * 60000) * 100))), 'subjects.weeklyGoal/week');
+      if(kn.subs[i2].last) bProvAdd(map, deps.fmtTime(kn.subs[i2].last), 'subs.last');
+    }
+    for(i2 = 0; i2 < st.sessions.length; i2++) bProvAdd(map, deps.fmtTime(st.sessions[i2].s), 'sessions[i].s');
+    // every session length, so a longest or an average traces to a record
+    for(i = 0; i < st.sessions.length; i++){
+      var L = st.sessions[i].e - st.sessions[i].s;
+      if(L > 0){ bProvAdd(map, deps.fmtDur(L), 'sessions[' + i + ']'); bProvAdd(map, enDur(L), 'sessions[' + i + ']'); }
+    }
+    for(i = 0; i < st.breaks.length; i++){
+      var B = st.breaks[i].e - st.breaks[i].s;
+      if(B > 0){ bProvAdd(map, deps.fmtDur(B), 'breaks[' + i + ']'); bProvAdd(map, enDur(B), 'breaks[' + i + ']'); }
+    }
+    // weekday sums, day counts and percentages that answers derive from them
+    var wd = [0, 0, 0, 0, 0, 0, 0];
+    for(k in kn.all.byDay){ wd[new Date(deps.parseDay(k)).getDay()] += kn.all.byDay[k]; }
+    for(i = 0; i < 7; i++){
+      bProvAdd(map, deps.fmtDur(wd[i]), 'byDay(weekday ' + i + ')');
+      bProvAdd(map, enDur(wd[i]), 'byDay(weekday ' + i + ')');
+    }
+    return map;
+  }
+  function bProvList(r, st, now, kn){
+    var map = bProvMap(st, now, kn), out = [], seen = {}, txt, re, m;
+    try{ txt = botPlain(r, false); }catch(e){ txt = ''; }
+    re = /\d+/g;
+    while((m = re.exec(txt))){
+      if(seen[m[0]]) continue;
+      seen[m[0]] = 1;
+      out.push({ value: m[0], src: map[m[0]] || null });
+    }
+    return out;
+  }
+
+  function botAnswerLegacy(raw, st, now, ctx){
+    ctx = ctx || {};
+    var q = botNorm(raw + ' ' + botEn2Ar(raw));
+    var tokens = botTokens(q);
+    var subHit = botFindSubject(st, tokens, raw);
+    var per = botPeriod(raw, st, now);
+    var kn = botKnowledge(st, now);
+    var scored = botScore(q, tokens, subHit);
+
+    // C-05: an elliptical follow-up inherits the last period and subject.
+    var inherited = false;
+    if(!per && ctx.period && (tokens.length <= 3 || botWordHit(tokens, 'و') || /^و/.test(botNorm(raw)))){
+      per = ctx.period; inherited = true;
+    }
+    if(!per) per = { kind: 'day', offset: 0, from: deps.midnight(now), to: deps.addDays(deps.midnight(now), 1),
+      pFrom: deps.addDays(deps.midnight(now), -1), pTo: deps.midnight(now), label: 'النهاردة', labelEn: 'today' };
+    var sub = subHit.sub ? kn.subs.filter(function(x){ return x.id === subHit.sub.id; })[0] : null;
+    if(!sub && ctx.subject && (!subHit.sub || inherited)) sub = kn.subs.filter(function(x){ return x.id === ctx.subject; })[0] || null;
+    var subSt = sub ? st.subjects.filter(function(x){ return x.id === sub.id; })[0] : null;
+    if(subHit.ties.length > 1){
+      var amb = botReply('ambiguous', 'list');
+      amb.head = { label: S('تقصد أنهي مادة؟', 'Which subject do you mean?'), value: null, unit: null };
+      for(var t = 0; t < subHit.ties.length; t++){
+        var tn = subHit.ties[t];
+        amb.chips.push({ t: S(tn.name, tn.name), op: 'ask', q: (raw + ' ' + tn.name) });
+      }
+      amb.slots = { period: per.kind, subject: null };
+      return amb;
+    }
+
+    var cur = deps.periodStats(st, per.from, per.to, now);
+    var prev = per.pFrom === null ? null : deps.periodStats(st, per.pFrom, per.pTo, now);
+    var en = false;
+    var id = scored ? scored.id : null;
+
+    // a subject named with a period and nothing else is a subject total, and a
+    // bare period ("الأسبوع اللي فات") is a question about that period
+    if(!id && sub) id = 'subject-total';
+    if(!id && per && per.kind && (botPeriod(raw, st, now) || inherited)) id = 'total';
+    if(!id){
+      var unk = botReply('unknown', 'list');
+      unk.head = { label: S('مش فاهم السؤال ده', "I didn't get that"), value: null, unit: null };
+      unk.note = S('جرّب تسأل عن وقتك أو عن خطة.', 'Try asking about your time or for a plan.');
+      unk.chips.push({ t: S('ذاكرت قد إيه النهاردة؟', 'How much did I study today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' });
+      unk.chips.push({ t: S('اقترح خطة', 'Suggest a plan'), op: 'ask', q: 'اقترح خطة' });
+      unk.slots = { period: per.kind, subject: sub ? sub.id : null };
+      return unk;
+    }
+
+    var r;
+
+    if(id === 'goal'){
+      r = botReply('goal', 'stat');
+      if(!kn.dayGoal){
+        r.head = { label: S('هدف اليوم', "Today's goal"), value: S('مفيش هدف', 'no goal'), unit: null };
+        r.note = S('تقدر تحدده من كارت الأهداف، وأنا أحسبلك الباقي بعدها.', 'Set one from the goals card and I will track what is left.');
+        r.chips.push({ t: S('حدّد هدف', 'Set a goal'), op: 'goal' });
+      }else{
+        var goalMs = kn.dayGoal * 60000, doneMs = kn.today.study.ms;
+        var left = Math.max(0, goalMs - doneMs);
+        var pc = Math.min(100, Math.round((doneMs / goalMs) * 100));
+        r.head = { label: S('هدف اليوم', "Today's goal"), value: S(String(kn.dayGoal) + ' د', kn.dayGoal + 'm'),
+          unit: S(deps.pctTxt(pc), deps.pctTxt(pc)) };
+        r.lines.push({ k: S('ذاكرت', 'Studied'), v: S(dur2(doneMs, false), dur2(doneMs, true)) });
+        r.lines.push({ k: S(left > 0 ? 'الباقي' : 'خلصت الهدف وزيادة', left > 0 ? 'Left' : 'Goal passed'),
+          v: S(left > 0 ? dur2(left, false) : dur2(doneMs - goalMs, false), left > 0 ? dur2(left, true) : dur2(doneMs - goalMs, true)) });
+        r.chips.push({ t: S('افتح الإحصائيات', 'Open stats'), op: 'stats' });
+        if(left > 0) r.chips.push({ t: S('ابدأ ' + Math.max(10, Math.round(left / 60000)), 'Start ' + Math.max(10, Math.round(left / 60000)) + 'm'), op: 'target', mins: Math.max(10, Math.round(left / 60000)) });
+      }
+      r.slots = { period: 'day', subject: null, goal: kn.dayGoal };
+      return r;
+    }
+
+    if(id === 'week-goal'){
+      r = botReply('week-goal', 'stat');
+      var wg = kn.weekGoal;
+      if(!wg){
+        r.head = { label: S('هدف الأسبوع', 'Week goal'), value: S('مفيش هدف', 'no goal'), unit: null };
+        r.chips.push({ t: S('حدّد هدف أسبوعي', 'Set a week goal'), op: 'goal' });
+      }else{
+        var wgMs = wg * 60000, wd = kn.week.study.ms, wl = Math.max(0, wgMs - wd);
+        var wpc = Math.min(100, Math.round((wd / wgMs) * 100));
+        r.head = { label: S('هدف الأسبوع', 'Week goal'), value: S(String(wg) + ' د', wg + 'm'), unit: S(deps.pctTxt(wpc), deps.pctTxt(wpc)) };
+        r.lines.push({ k: S('مذاكرة الأسبوع', 'This week'), v: S(dur2(wd, false), dur2(wd, true)) });
+        r.lines.push({ k: S('الباقي', 'Left'), v: S(dur2(wl, false), dur2(wl, true)) });
+      }
+      r.slots = { period: 'week', subject: null };
+      return r;
+    }
+
+    if(id === 'best-streak' || id === 'current-streak'){
+      r = botReply(id, 'stat');
+      var n = id === 'best-streak' ? kn.streak.best : kn.streak.current;
+      r.head = { label: S(id === 'best-streak' ? 'أطول سلسلة' : 'السلسلة الحالية', id === 'best-streak' ? 'Longest streak' : 'Current streak'),
+        value: S(day2(n, false), day2(n, true)), unit: null };
+      r.lines.push({ k: S('أطول سلسلة', 'Longest'), v: S(day2(kn.streak.best, false), day2(kn.streak.best, true)) });
+      r.lines.push({ k: S('السلسلة الحالية', 'Current'), v: S(day2(kn.streak.current, false), day2(kn.streak.current, true)) });
+      r.note = S('اليوم بيتحسب لو فيه ' + min2(deps.STREAK_MIN / 60000, false) + ' مذاكرة على الأقل.',
+        'A day counts with at least ' + min2(deps.STREAK_MIN / 60000, true) + ' of study.');
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    if(id === 'best-day'){
+      r = botReply('best-day', 'stat');
+      if(!kn.bestDay){
+        r.head = { label: S('أفضل يوم', 'Best day'), value: S('لسه مفيش', 'not yet'), unit: null };
+      }else{
+        r.head = { label: S('أفضل يوم', 'Best day'), value: S(deps.fmtDur(kn.bestDay.ms), enDur(kn.bestDay.ms)),
+          unit: S(deps.fmtDayShort(deps.parseDay(kn.bestDay.key)), enDate(deps.parseDay(kn.bestDay.key))) };
+      }
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    if(id === 'peak-hours'){
+      r = botReply('peak-hours', 'stat');
+      if(kn.peak < 0){
+        r.head = { label: S('أكتر ساعة', 'Peak hour'), value: S('لسه مفيش', 'not yet'), unit: null };
+        r.note = S('سجّل شوية جلسات وأنا أقولك أحسن وقت.', 'Log a few sessions and I will tell you.');
+      }else{
+        var pw = botWindow(kn);
+        r.head = { label: S('أكتر ساعة بتذاكر فيها', 'Your peak hour'), value: S(deps.hourLabel(kn.peak), hourLabelEn(kn.peak)), unit: null };
+        r.lines.push({ k: S('إجمالي الساعة دي', 'Total in that hour'), v: S(dur2(kn.peakMs, false), dur2(kn.peakMs, true)) });
+        if(pw.ok){
+          r.lines.push({ k: S('أحسن ساعتين متصلتين', 'Best two-hour window'), v: S(botWindowLabel(pw, false), botWindowLabel(pw, true)) });
+          r.lines.push({ k: S('إجمالي الساعتين', 'Total in that window'), v: S(dur2(pw.ms, false), dur2(pw.ms, true)) });
+          // the window need not contain the peak hour; when it does not, say both
+          var hasPeak = (pw.start === kn.peak) || (((pw.start + 1) % 24) === kn.peak);
+          if(!hasPeak){
+            r.note = S('أعلى ساعة لوحدها ' + deps.hourLabel(kn.peak) + '، وأحسن نافذة ' + botWindowLabel(pw, false) + '.',
+              'Your peak hour on its own is ' + hourLabelEn(kn.peak) + ', and the best window is ' + botWindowLabel(pw, true) + '.');
+          }
+        }else if(pw.why === 'flat'){
+          r.note = S('الساعات اللي حواليها فاضية، فمفيش نافذة أوسع.', 'The hours around it are empty, so there is no wider window.');
+        }else{
+          r.note = S('لسه البيانات قليلة تحدد أحسن نافذة. سجّل شوية جلسات كمان وأنا أحسبها.',
+            'Not enough data yet to pick a window. Log a few more sessions and I will work it out.');
+        }
+      }
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    if(id === 'top-subject' || id === 'least-subject'){
+      r = botReply(id, 'list');
+      var withData = kn.subs.filter(function(x){ return x.allMs > 0; });
+      var pickSub = null;
+      if(withData.length){
+        pickSub = id === 'top-subject' ? withData[0] : withData[withData.length - 1];
+      }
+      if(!pickSub){
+        r.head = { label: S('مفيش مواد متسجلة', 'No subjects logged'), value: null, unit: null };
+        r.chips.push({ t: S('ضيف مادة', 'Add a subject'), op: 'subjects' });
+      }else{
+        r.head = { label: S(id === 'top-subject' ? 'أكتر مادة' : 'أقل مادة', id === 'top-subject' ? 'Most studied' : 'Least studied'),
+          value: SR(pickSub.name), unit: null };
+        r.lines.push({ k: S('إجمالي', 'Total'), v: S(dur2(pickSub.allMs, false), dur2(pickSub.allMs, true)) });
+        r.lines.push({ k: S('الأسبوع ده', 'This week'), v: S(dur2(pickSub.weekMs, false), dur2(pickSub.weekMs, true)) });
+        if(pickSub.last) r.lines.push({ k: S('آخر مرة', 'Last time'), v: S(deps.fmtDayShort(pickSub.last) + ' · ' + deps.fmtTime(pickSub.last), enDate(pickSub.last)) });
+      }
+      r.slots = { period: 'all', subject: pickSub ? pickSub.id : null };
+      return r;
+    }
+
+    if(id === 'last-studied'){
+      r = botReply('last-studied', 'stat');
+      var target = sub || kn.subs.filter(function(x){ return x.last; }).sort(function(a, b){ return b.last - a.last; })[0];
+      if(!target || !target.last){
+        r.head = { label: S('آخر مرة', 'Last time'), value: S('لسه مفيش', 'not yet'), unit: null };
+      }else{
+        r.head = { label: S('آخر مرة ذاكرت', 'Last studied'), value: SR(target.name), unit: S(deps.fmtDayShort(target.last), enDate(target.last)) };
+        var dd = deps.calendarDays(deps.midnight(target.last), deps.midnight(now));
+        r.lines.push({ k: S('من', 'Since then'), v: S(day2(dd, false), day2(dd, true)) });
+      }
+      r.slots = { period: 'all', subject: target ? target.id : null };
+      return r;
+    }
+
+    if(id === 'rest-ratio'){
+      r = botReply('rest-ratio', 'stat');
+      var scope = per.kind === 'all' ? kn.all : cur.study;
+      var brk = per.kind === 'all' ? kn.brkAll : cur.brk;
+      var tot = scope.ms + brk.ms;
+      var share = tot > 0 ? Math.round((brk.ms / tot) * 100) : 0;
+      var perH = scope.ms > 0 ? Math.round(brk.ms / (scope.ms / deps.HOUR)) : 0;
+      // v18 (V18-14): every other percentage in the app goes through pct() or
+      // pctTxt(); these two hand-built the string and left the sign to the bidi
+      // algorithm. The reply is rendered as escaped text, so pctTxt() — the
+      // U+2066/2069 isolation — is the one that applies here.
+      r.head = { label: S('راحة من إجمالي الوقت', 'Rest of total time'), value: S(deps.pctTxt(share), deps.pctTxt(share)), unit: null };
+      r.lines.push({ k: S('راحة لكل ساعة مذاكرة', 'Rest per study hour'), v: S(dur2(perH, false), dur2(perH, true)) });
+      r.lines.push({ k: S('وقت الراحة', 'Rest time'), v: S(dur2(brk.ms, false), dur2(brk.ms, true)) });
+      r.slots = { period: per.kind, subject: sub ? sub.id : null };
+      return r;
+    }
+
+    if(id === 'backup-status'){
+      r = botReply('backup-status', 'list');
+      var le = kn.lastExport;
+      r.head = { label: S('آخر نسخة احتياطية', 'Last backup'),
+        value: S(le ? deps.fmtDayShort(le) : 'لسه', le ? enDate(le) : 'not yet'), unit: le ? S(deps.fmtTime(le), '') : null };
+      r.lines.push({ k: S('تغييرات من آخر نسخة', 'Changes since then'), v: S(deps.chgCount(deps.dirtyCount()), deps.dirtyCount() + ' changes') });
+      r.lines.push({ k: S('سجلات متداخلة', 'Overlapping records'), v: S(deps.sesCount(kn.overlaps.recs) + (kn.overlaps.recs ? ' · ' + deps.fmtDur(kn.overlaps.ms) : ''), kn.overlaps.recs + ' · ' + enDur(kn.overlaps.ms)) });
+      r.chips.push({ t: S('اعمل نسخة', 'Back up now'), op: 'export' });
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    if(id === 'records'){
+      r = botReply('records', 'list');
+      r.head = { label: S('السجلات', 'Records'), value: S(deps.sesCount(kn.sessions), ses2(kn.sessions, true)), unit: null };
+      r.lines.push({ k: S('استراحات', 'Breaks'), v: S(deps.brkCount(kn.breaks), kn.breaks + ' breaks') });
+      r.lines.push({ k: S('مواد', 'Subjects'), v: S(deps.subjCount(kn.subjects), kn.subjects + ' subjects') });
+      r.lines.push({ k: S('متداخلة', 'Overlapping'), v: S(kn.overlaps.recs ? deps.sesCount(kn.overlaps.recs) : 'مفيش', kn.overlaps.recs ? String(kn.overlaps.recs) : 'none') });
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+
+    if(id === 'tags'){
+      r = botReply('tags', 'list');
+      var rows = kn.acts.rows || [];
+      if(!rows.length){
+        r.head = { label: S('الأنشطة', 'Activities'), value: S('مفيش وسوم', 'no tags yet'), unit: null };
+      }else{
+        var actEn = { 'بدون تصنيف': 'Untagged', 'أنشطة أخرى': 'Other activities', 'مراجعة': 'Review', 'حل مسائل': 'Problem solving', 'محاضرة': 'Lecture', 'تلخيص': 'Summary', 'تطبيق عملي': 'Hands-on practice' };
+        r.head = { label: S('أكتر نشاط', 'Top activity'), value: S(rows[0].name, actEn[rows[0].name] || rows[0].name), unit: S(deps.pctTxt(rows[0].pct), deps.pctTxt(rows[0].pct)) };
+        for(var ai = 0; ai < Math.min(4, rows.length); ai++){
+          r.lines.push({ k: S(rows[ai].name, actEn[rows[ai].name] || rows[ai].name),
+            v: S(deps.fmtDur(rows[ai].ms) + ' · ', enDur(rows[ai].ms) + ' · ') + deps.pctTxt(rows[ai].pct) });
+        }
+      }
+      r.slots = { period: 'week', subject: null };
+      return r;
+    }
+
+    if(id === 'compare'){
+      r = botReply('compare', 'list');
+      var d = cur.study.ms - (prev ? prev.study.ms : 0);
+      r.head = { label: S(per.label, per.labelEn), value: S(dur2(cur.study.ms, false), dur2(cur.study.ms, true)),
+        unit: prev ? S((d >= 0 ? '+' : '−') + dur2(Math.abs(d), false), (d >= 0 ? '+' : '−') + dur2(Math.abs(d), true)) : null };
+      if(prev) r.lines.push({ k: S('الفترة اللي فاتت', 'Previous period'), v: S(dur2(prev.study.ms, false), dur2(prev.study.ms, true)) });
+      r.slots = { period: per.kind, subject: sub ? sub.id : null };
+      return r;
+    }
+
+    if(id === 'plan'){
+      var dl = null, mDays = /بعد\s+(\d{1,3})\s*(يوم|ايام|day|days)/.exec(botNorm(raw));
+      if(mDays) dl = parseInt(mDays[1], 10);
+      else if(/بعد\s+(اسبوع|week)/.test(botNorm(raw))) dl = 7;
+      else if(/بعد\s+(شهر|month)/.test(botNorm(raw))) dl = 30;
+      r = botPlan(kn, sub, dl, en);
+      r.slots = { period: per.kind, subject: sub ? sub.id : null, deadline: dl };
+      return r;
+    }
+
+    if(id === 'start'){
+      r = botReply('start', 'list');
+      var sTarget = sub || (kn.subs.length ? kn.subs[0] : null);
+      if(!sTarget){
+        r.head = { label: S('ضيف مادة الأول', 'Add a subject first'), value: null, unit: null };
+        r.chips.push({ t: S('ضيف مادة', 'Add a subject'), op: 'subjects' });
+      }else{
+        r.head = { label: S('هبدأ', 'Starting'), value: SR(sTarget.name), unit: null };
+        r.note = S('قولي لو عايز هدف، أو دوس ابدأ.', 'Pick a target or just start.');
+        r.chips.push({ t: S('ابدأ ' + sTarget.name, 'Start ' + sTarget.name), op: 'start', sid: sTarget.id });
+        r.chips.push({ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: sTarget.id });
+      }
+      r.slots = { period: per.kind, subject: sTarget ? sTarget.id : null };
+      return r;
+    }
+
+    if(id === 'stop'){
+      r = botReply('stop', 'list');
+      if(st.active){
+        r.head = { label: S('جلسة شغالة', 'Session running'), value: S(deps.fmtClock(now - st.active.s), deps.fmtClock(now - st.active.s)), unit: null };
+        r.chips.push({ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' });
+      }else{
+        r.head = { label: S('مفيش جلسة شغالة', 'Nothing is running'), value: null, unit: null };
+        r.chips.push({ t: S('ابدأ جلسة', 'Start a session'), op: 'start', sid: kn.subs.length ? kn.subs[0].id : null });
+      }
+      r.slots = { period: 'day', subject: null };
+      return r;
+    }
+
+    if(id === 'break'){
+      r = botReply('break', 'list');
+      r.head = { label: S('استراحة', 'Break'), value: S('5 د', '5m'), unit: null };
+      r.note = S('الراحة جزء من المذاكرة، مش ضدها.', 'Rest is part of studying, not against it.');
+      r.chips.push({ t: S('ابدأ استراحة', 'Start a break'), op: 'break' });
+      r.slots = { period: 'day', subject: null };
+      return r;
+    }
+
+    if(id === 'method'){
+      var want = null;
+      for(var mi = 0; mi < BOT_METHODS.length; mi++){
+        var M = BOT_METHODS[mi];
+        // a method's own name can be a phrase ("التكرار المتباعد"), so it goes
+        // through the same phrase-aware matcher as the intent keywords
+        if(botAnyHit(q, tokens, M.names)){ want = M; break; }
+        if(want) break;
+      }
+      if(!want){
+        // no method named: choose by this device's data
+        var least = kn.subs.filter(function(x){ return !x.archived; }).slice().sort(function(a, b){ return a.weekMs - b.weekMs; })[0];
+        var lowRest = kn.restPerHour < 5 * 60000;
+        var mid = { pomodoro: 'pomodoro', recall: 'recall', spaced: 'spaced', interleave: 'interleave', feynman: 'feynman', leitner: 'leitner' };
+        var pickId = lowRest ? mid.pomodoro : (least && least.weekMs === 0 ? mid.interleave : mid.recall);
+        want = BOT_METHODS.filter(function(m){ return m.id === pickId; })[0] || BOT_METHODS[0];
+      }
+      r = botReply('method', 'steps');
+      r.head = { label: S(want.names[0], want.id), value: null, unit: null };
+      for(var stp = 0; stp < want.steps.length; stp++) r.steps.push(S(want.steps[stp][0], want.steps[stp][1]));
+      var tie;
+      if(want.tie === 'session'){
+        var med = botMedianSession(kn);
+        tie = S('متوسط جلستك ' + dur2(med, false) + '، فخليها ' + Math.round(med / 60000) + ' + راحة ' + Math.max(5, Math.round((kn.restPerHour || 5 * 60000) / 60000)) + ' د.',
+          'Your median session is ' + dur2(med, true) + ', so keep it at ' + Math.round(med / 60000) + ' plus ' + Math.max(5, Math.round((kn.restPerHour || 5 * 60000) / 60000)) + ' minutes of rest.');
+      }else if(want.tie === 'peak'){
+        tie = S('أعلى تركيز عندك ' + botPeakLabel(kn, false) + '، حطّ الجزء الصعب هناك.', 'Your focus peaks ' + botPeakLabel(kn, true) + '; put the hard part there.');
+      }else if(want.tie === 'least'){
+        var lz = kn.subs.filter(function(x){ return !x.archived; }).slice().sort(function(a, b){ return a.weekMs - b.weekMs; })[0];
+        tie = S('أقل مادة عندك الأسبوع ده ' + (lz ? lz.name + ' (' + deps.fmtDur(lz.weekMs) + ')' : 'لسه مفيش') + '، ابدأ بيها.',
+          'Your least-studied subject this week is ' + (lz ? lz.name + ' (' + enDur(lz.weekMs) + ')' : 'none yet') + '; start there.');
+      }else if(want.tie === 'week'){
+        tie = S('ذاكرت ' + dur2(kn.week.study.ms, false) + ' الأسبوع ده في ' + ses2(kn.week.study.startedCount, false) + '.',
+          'You have studied ' + dur2(kn.week.study.ms, true) + ' this week in ' + ses2(kn.week.study.startedCount, true) + '.');
+      }else{
+        tie = S('ذاكرت ' + dur2(kn.all.ms, false) + ' في ' + day2(kn.streak.days, false) + ' لحد دلوقتي.',
+          'You have studied ' + dur2(kn.all.ms, true) + ' over ' + day2(kn.streak.days, true) + ' so far.');
+      }
+      r.note = tie;
+      r.chips.push({ t: S('ابدأ جلسة', 'Start a session'), op: 'start', sid: kn.subs.length ? kn.subs[0].id : null });
+      r.slots = { period: per.kind, subject: null, method: want.id };
+      return r;
+    }
+
+    if(id === 'motivate'){
+      r = botReply('motivate', 'steps');
+      r.head = { label: S('يلا نبدأ صغير', 'Start small'), value: null, unit: null };
+      r.steps.push(S('افتكر ليه بتحاول، مش بس إنك متأخر', "Remember why you're doing this, not just how behind you are"));
+      r.steps.push(S('10 دقايق بس، وبعدها قرر تكمل ولا لأ', 'Ten minutes only, then decide whether to continue'));
+      r.note = S('مش لازم تذاكر كتير، لازم تبدأ.', "You don't need to study a lot, you need to start.");
+      r.chips.push({ t: S('ابدأ 10 د', 'Start 10m'), op: 'target', mins: 10, sid: kn.subs.length ? kn.subs[0].id : null });
+      r.slots = { period: 'day', subject: null };
+      return r;
+    }
+
+    // total / subject-total
+    r = botReply(sub ? 'subject-total' : 'total', 'stat');
+    var ms = sub ? (cur.study.bySubj[sub.id] || 0) : cur.study.ms;
+    var cnt = sub ? (cur.study.subjCount[sub.id] || 0) : cur.study.startedCount;
+    var headLabel = S(sub ? per.label : per.label, sub ? per.labelEn : per.labelEn);
+    r.head = { label: headLabel, value: S(dur2(ms, false), dur2(ms, true)), unit: sub ? SR(sub.name) : null };
+    if(ms > 0){
+      r.lines.push({ k: S('الجلسات', 'Sessions'), v: S(ses2(cnt, false), ses2(cnt, true)) });
+      var avgSes = cnt > 0 ? Math.round(ms / cnt) : 0;
+      if(avgSes) r.lines.push({ k: S('متوسط الجلسة', 'Average session'), v: S(dur2(avgSes, false), dur2(avgSes, true)) });
+      if(!sub && cur.brk.ms > 0) r.lines.push({ k: S('راحة', 'Rest'), v: S(dur2(cur.brk.ms, false), dur2(cur.brk.ms, true)) });
+      if(prev && per.pFrom !== null){
+        var dv = ms - (sub ? (prev.study.bySubj[sub.id] || 0) : prev.study.ms);
+        r.lines.push({ k: S('مقارنة بالفترة اللي فاتت', 'vs previous period'),
+          v: S((dv >= 0 ? '+' : '−') + dur2(Math.abs(dv), false), (dv >= 0 ? '+' : '−') + dur2(Math.abs(dv), true)) });
+      }
+      r.chips.push({ t: S('افتح الإحصائيات', 'Open stats'), op: 'stats' });
+      r.chips.push({ t: S('الجلسات', 'Sessions'), op: 'sessions' });
+    }else{
+      // C-12: understood, but no data for this window — say where the data is
+      var nearest = null, keys = Object.keys(kn.all.byDay).sort();
+      for(var ki = keys.length - 1; ki >= 0; ki--){ if(deps.parseDay(keys[ki]) < per.from){ nearest = keys[ki]; break; } }
+      r.note = S('مفيش مذاكرة مسجلة ' + (sub ? 'لـ ' + sub.name + ' ' : '') + 'في ' + per.label + '.' +
+        (nearest ? ' أقرب يوم فيه مذاكرة: ' + deps.fmtDayShort(deps.parseDay(nearest)) + '.' : ''),
+        'Nothing logged ' + (sub ? 'for ' + sub.name + ' ' : '') + 'in ' + per.labelEn + '.' +
+        (nearest ? ' The nearest day with study is ' + enDate(deps.parseDay(nearest)) + '.' : ''));
+      r.chips.push({ t: S('كل الوقت', 'All time'), op: 'ask', q: (sub ? sub.name + ' ' : '') + 'كل الوقت' });
+    }
+    r.slots = { period: per.kind + (per.offset ? ':' + per.offset : ''), subject: sub ? sub.id : null, inherited: inherited };
+    r._names = kn.subs.map(function(x){ return x.name; });
+    return r;
+  }
+
+  // ---- the one entry point: the reasoning layer first, the legacy path only
+  // for what it already answers correctly, then the provenance ledger -------
+  function botAnswer(raw, st, now, ctx){
+    var r = bNewAnswer(raw, st, now, ctx || {}) || botAnswerLegacy(raw, st, now, ctx);
+    try{ r.prov = bProvList(r, st, now, botKnowledge(st, now)); }catch(e){ r.prov = []; }
+    return r;
+  }
+
+  // ---- rendering: three shapes, one data path ----------------------------
+  function botHtml(r, en){
+    var H = [];
+    function t(x){
+      if(!x) return '';
+      var v = en ? x.en : x.ar;
+      if(x.raw) return '<span data-raw>' + deps.esc(v) + '</span>';
+      var out = deps.esc(v), names = r._names || [];
+      for(var i = 0; i < names.length; i++){
+        var n = deps.esc(names[i]);
+        if(n && out.indexOf(n) > -1) out = out.split(n).join('<span data-raw>' + n + '</span>');
+      }
+      return out;
+    }
+    if(r.shape === 'stat' && r.head){
+      H.push('<div class="bStat"><div class="bK">' + t(r.head.label) + '</div>' +
+        (r.head.value ? '<div class="bV">' + t(r.head.value) + '</div>' : '') +
+        (r.head.unit ? '<div class="bU">' + t(r.head.unit) + '</div>' : '') + '</div>');
+    }else if(r.head){
+      H.push('<div class="bK">' + t(r.head.label) + '</div>');
+    }
+    if(r.lines.length){
+      H.push('<div class="bList">' + r.lines.map(function(l){
+        return '<div class="bRow"><span>' + t(l.k) + '</span><b>' + t(l.v) + '</b></div>';
+      }).join('') + '</div>');
+    }
+    if(r.steps.length){
+      H.push('<ol class="bSteps">' + r.steps.map(function(s){ return '<li>' + t(s) + '</li>'; }).join('') + '</ol>');
+    }
+    if(r.note) H.push('<div class="bNote">' + t(r.note) + '</div>');
+    return H.join('');
+  }
+
+  // English words the parser understands, mapped onto the Arabic lexicon.
+  var BOT_EN2AR = [[/\btoday\b/g, ' النهارده '], [/\byesterday\b/g, ' امبارح '], [/\bthis week\b/g, ' الاسبوع '],
+    [/\blast week\b/g, ' الاسبوع اللي فات '], [/\bthis month\b/g, ' الشهر '], [/\blast month\b/g, ' الشهر اللي فات '],
+    [/\ball time\b/g, ' كل الوقت '], [/\bstudied|study time|how much\b/g, ' ذاكرت قد ايه '],
+    [/\bstart\b/g, ' ابدا '], [/\bstop\b/g, ' وقف '], [/\bplan|suggest\b/g, ' خطة اقترح '],
+    [/\bstreak\b/g, ' سلسلة '], [/\bgoal\b/g, ' هدف '], [/\bbreak\b/g, ' استراحة '], [/\brest\b/g, ' راحة '],
+    [/\bbackup\b/g, ' نسخة احتياطية '], [/\bremember|memor/gi, ' احفظ '], [/\bmotivat\w*\b/g, ' حمسني ']];
+  function botEn2Ar(t){
+    var s = String(t).toLowerCase(), o = '';
+    var hit = false;
+    for(var i = 0; i < BOT_EN2AR.length; i++){
+      if(BOT_EN2AR[i][0].test(s)){ o += ' ' + BOT_EN2AR[i][1]; hit = true; }
+      BOT_EN2AR[i][0].lastIndex = 0;
+    }
+    return hit ? o : '';
+  }
+
+  // ---- the corpus: 60 questions with the intent and the facts they must hit --
+  function botFx(kind, now){
+    var t0 = deps.midnight(now);
+    var d = function(back, h, mins){ return { s: deps.addDays(t0, -back) + h * deps.HOUR, e: deps.addDays(t0, -back) + h * deps.HOUR + mins * 60000 }; };
+    var S1 = { id: 'q1', name: 'رياضيات', color: '#D2AE62', goal: 90, weeklyGoal: 600, archived: false };
+    var S2 = { id: 'q2', name: 'فيزياء', color: '#7FB3E8', goal: 60, weeklyGoal: 300, archived: false };
+    var S3 = { id: 'q3', name: 'كيميا', color: '#8FD6A8', goal: 45, weeklyGoal: null, archived: false };
+    var S4 = { id: 'q4', name: 'أحياء', color: '#D59FB3', goal: null, weeklyGoal: null, archived: false };
+    var rec = function(id, sid, o, note){ var x = d(o[0], o[1], o[2]); return { id: id, sid: sid, s: x.s, e: x.e, note: note }; };
+    if(kind === 'F2') return { v: 2, subjects: [], sessions: [], breaks: [], active: null };
+    if(kind === 'F3') return { v: 2, subjects: [S1], sessions: [rec('f1', 'q1', [0, 9, 25])], breaks: [], active: null };
+    // oldest first, the way the app stores them
+    if(kind === 'F4') return { v: 2, subjects: [S1, S2], sessions: [rec('g2', 'q2', [41, 11, 30]), rec('g1', 'q1', [40, 10, 40])], breaks: [], active: null };
+    return { v: 2, subjects: [S1, S2, S3, S4], active: null,
+      sessions: [rec('a1', 'q1', [0, 16, 60]), rec('a2', 'q2', [0, 18, 40]), rec('a3', 'q1', [0, 20, 20]),
+                 rec('a4', 'q1', [1, 17, 65]), rec('a5', 'q2', [2, 19, 45]), rec('a6', 'q3', [2, 21, 25]),
+                 rec('a7', 'q1', [3, 16, 55]), rec('a8', 'q4', [3, 20, 35]), rec('a9', 'q2', [4, 17, 60]),
+                 rec('b1', 'q1', [5, 18, 40]), rec('b2', 'q3', [5, 20, 30]), rec('b3', 'q4', [6, 16, 50]),
+                 rec('b4', 'q1', [7, 19, 70]), rec('b5', 'q2', [8, 17, 35]), rec('b6', 'q3', [9, 21, 45]),
+                 rec('b7', 'q1', [10, 16, 60]), rec('b8', 'q4', [10, 19, 25])],
+      breaks: [{ id: 'k1', sid: null, s: deps.addDays(t0, 0) + 17 * deps.HOUR, e: deps.addDays(t0, 0) + 17 * deps.HOUR + 10 * 60000 }] };
+  }
+  var BOT_CORPUS = [
+    // the eight measured questions, which used to be answered wrong
+    { q: 'هدف اليوم كام؟', fx: 'F1', intent: 'goal' },
+    { q: 'امتى اكتر وقت بذاكر فيه؟', fx: 'F1', intent: 'peak-hours', contains: ['ساعة', '4 م', '3س 45د', '6س 20د'], notContains: ['أحسن نافذة'] },
+    { q: 'ايه اطول سلسلة ايام عندي؟', fx: 'F1', intent: 'best-streak', contains: ['أطول سلسلة'], notContains: ['جلسة'] },
+    { q: 'الشهر اللي فات ذاكرت قد ايه؟', fx: 'F1', intent: 'total', contains: ['الشهر اللي فات'], notContains: ['الشهر ده'] },
+    { q: 'امبارح ذاكرت قد ايه؟', fx: 'F1', intent: 'total', contains: ['أمس'] },
+    { q: 'امتحان الرياضيات بعد اسبوع، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['رياضيات', 'لكل يوم', 'هدف رياضيات الأسبوعي'] },
+    { q: 'نسيت اذاكر خالص', fx: 'F1', intent: 'motivate', contains: ['10 دقايق'] },
+    { q: 'اقترح خطة', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] },
+    // periods
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F1', intent: 'total', contains: ['2س'] },
+    { q: 'ذاكرت قد ايه الاسبوع ده؟', fx: 'F1', intent: 'total', contains: ['الأسبوع'] },
+    { q: 'الأسبوع اللي فات', fx: 'F1', intent: 'total', contains: ['الأسبوع اللي فات'] },
+    { q: 'الشهر ده', fx: 'F1', intent: 'total', contains: ['الشهر'] },
+    { q: 'كل الوقت', fx: 'F1', intent: 'total', contains: ['كل الوقت'] },
+    { q: 'اخر 7 ايام', fx: 'F1', intent: 'total', contains: ['آخر 7'] },
+    { q: 'من 1/12 لـ 5/12', fx: 'F1', intent: 'total', contains: ['–'] },
+    { q: 'ذاكرت رياضيات امبارح؟', fx: 'F1', intent: 'subject-total', contains: ['رياضيات', 'أمس'] },
+    { q: 'فيزياء الاسبوع ده', fx: 'F1', intent: 'subject-total', contains: ['فيزياء'] },
+    { q: 'كيميا', fx: 'F1', intent: 'subject-total', contains: ['كيميا'] },
+    // streaks and days
+    { q: 'السلسلة كام؟', fx: 'F1', intent: 'current-streak', contains: ['السلسلة'] },
+    { q: 'افضل يوم عندي', fx: 'F1', intent: 'best-day', contains: ['أفضل يوم'] },
+    { q: 'اكتر مادة ذاكرتها', fx: 'F1', intent: 'top-subject', contains: ['رياضيات'] },
+    { q: 'اقل مادة', fx: 'F1', intent: 'least-subject', contains: ['كيميا'] },
+    { q: 'امتى اخر مرة ذاكرت كيميا؟', fx: 'F1', intent: 'last-studied', contains: ['كيميا'] },
+    { q: 'نسبة الراحة عندي كام؟', fx: 'F1', intent: 'rest-ratio', contains: ['راحة لكل ساعة'] },
+    { q: 'هدف الاسبوع كام؟', fx: 'F1', intent: 'week-goal', contains: ['هدف الأسبوع'] },
+    // data
+    { q: 'ايه حالة نسختي الاحتياطية؟', fx: 'F1', intent: 'backup-status', contains: ['نسخة'] },
+    { q: 'عدد السجلات', fx: 'F1', intent: 'records', contains: ['السجلات'] },
+    { q: 'الانشطة بتاعتي', fx: 'F1', intent: 'tags', contains: ['نشاط'] },
+    { q: 'قارن الاسبوع ده باللي فات', fx: 'F1', intent: 'compare', contains: ['الأسبوع'] },
+    // actions
+    { q: 'ابدا رياضيات', fx: 'F1', intent: 'start', contains: ['رياضيات'], chips: 1 },
+    { q: 'وقف الجلسة', fx: 'F1', intent: 'stop', contains: ['جلسة'] },
+    { q: 'عايز استراحة', fx: 'F1', intent: 'break', contains: ['استراحة'] },
+    // methods
+    { q: 'ازاي احفظ اسرع؟', fx: 'F1', intent: 'method', contains: ['دقيقة'] },
+    { q: 'اشرحلي طريقة فاينمان', fx: 'F1', intent: 'method', contains: ['اشرح'] },
+    { q: 'ايه التكرار المتباعد؟', fx: 'F1', intent: 'method', contains: ['راجع'] },
+    { q: 'ازاي اركز اكتر؟', fx: 'F1', intent: 'method', contains: ['الموبايل'] },
+    { q: 'طريقة بومودورو', fx: 'F1', intent: 'method', contains: ['25'] },
+    { q: 'ازاي اذاكر للامتحان؟', fx: 'F1', intent: 'method', contains: ['دقيقة'] },
+    // typos and boundaries
+    { q: 'اذاكرت كام النهارده', fx: 'F1', intent: 'total', contains: ['2س'] },
+    { q: 'ذاكرت قد اية انهاردة', fx: 'F1', intent: 'total', contains: ['النهاردة'] },
+    { q: 'ذكارتي', fx: 'F1', intent: 'unknown' },
+    { q: 'كلام غير مفهوم تماماً', fx: 'F1', intent: 'unknown', chips: 2, notContains: ['مساعد مذاكرتي'] },
+    // empty state
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F2', intent: 'total', contains: ['مفيش مذاكرة'] },
+    { q: 'هدف اليوم كام؟', fx: 'F2', intent: 'goal' },
+    { q: 'اقترح خطة', fx: 'F2', intent: 'plan', contains: ['راحة', 'افتراضي'], notContains: ['متوسط جلساتك'] },
+    { q: 'السلسلة كام؟', fx: 'F2', intent: 'current-streak', contains: ['السلسلة'] },
+    // one short session today
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F3', intent: 'total', contains: ['25د'] },
+    { q: 'اكتر مادة', fx: 'F3', intent: 'top-subject', contains: ['رياضيات'] },
+    { q: 'اقترح خطة', fx: 'F3', intent: 'plan', contains: ['جلسة', 'من بياناتك', 'مفيش هدف'] },
+    // stale data: everything is 40 days old
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F4', intent: 'total', contains: ['مفيش مذاكرة'] },
+    { q: 'ذاكرت قد ايه كل الوقت', fx: 'F4', intent: 'total', contains: ['1س'] },
+    { q: 'السلسلة كام؟', fx: 'F4', intent: 'current-streak', contains: ['السلسلة'] },
+    { q: 'اقترح خطة', fx: 'F4', intent: 'plan', contains: ['راحة', 'مفيش هدف'] },
+    // plurals
+    { q: 'ذاكرت قد ايه كل الوقت', fx: 'F1', intent: 'total', notContains: ['2 جلسة'] },
+    { q: 'عدد السجلات', fx: 'F3', intent: 'records', contains: ['جلسة'] },
+    { q: 'كل الوقت', fx: 'F3', intent: 'total', notContains: ['جلسة واحدة'] },
+    // English mode
+    { q: 'how much did I study today?', fx: 'F1', intent: 'total', contains: ['النهاردة'] },
+    { q: 'suggest a plan', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] },
+    { q: 'my streak', fx: 'F1', intent: 'current-streak', contains: ['السلسلة'] },
+    { q: 'start math', fx: 'F1', intent: 'start', contains: ['رياضيات'] },
+    // sequences: context carries across turns
+    { seq: ['ذاكرت رياضيات امبارح؟', 'وكم الاسبوع ده؟', 'وامبارح؟'], fx: 'F1', intents: ['subject-total', 'subject-total', 'subject-total'],
+      contains: ['رياضيات'], subjectKept: 'q1' }
+  ];
+
+  /* ---------- the assistant sheet: wiring only, the thinking is above ------- */
+  (function(){
+    var msgs = document.getElementById('botMsgs'), chips = document.getElementById('botChips'),
+        inp = document.getElementById('botIn'), sh = document.getElementById('shBot'), greeted = false;
+    var ctx = { period: null, subject: null, intent: null, turns: 0 };
+    function en(){ try{ return !!(window.MZK_LANG && window.MZK_LANG.active()); }catch(e){ return false; } }
+    // v18 (I5): the transcript is a static region too. It used to be written
+    // in whichever language was active at the time and then left there, so
+    // switching back to Arabic left an English conversation inside an Arabic
+    // sheet. Every bubble is now recorded and replayed on a language change.
+    var botLog = [], botChipsLast = [];
+    function sayTextRaw(t, who){
+      var d = document.createElement('div');
+      d.className = 'bm ' + (who || 'bot');
+      d.textContent = t;
+      msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+      return d;
+    }
+    function sayHtmlRaw(html){
+      var d = document.createElement('div');
+      d.className = 'bm bot rich';
+      d.innerHTML = html;
+      msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+      return d;
+    }
+    function sayText(t, who){ sayTextRaw(t, who); botLog.push({ kind: 'text', v: t, who: who }); }
+    function sayLang(ar, en_, who){
+      sayTextRaw(en() ? en_ : ar, who);
+      botLog.push({ kind: 'lang', ar: ar, en: en_, who: who });
+    }
+    function sayHtml(html, reply){ sayHtmlRaw(html); botLog.push({ kind: 'reply', r: reply }); }
+    function replayBot(){
+      if(!msgs) return;
+      msgs.textContent = '';
+      for(var i = 0; i < botLog.length; i++){
+        var e = botLog[i];
+        if(e.kind === 'text') sayTextRaw(e.v, e.who);
+        else if(e.kind === 'lang') sayTextRaw(en() ? e.en : e.ar, e.who);
+        else if(e.kind === 'reply' && e.r) sayHtmlRaw(botHtml(e.r, en()));
+      }
+      setChips(botChipsLast);
+    }
+    function setChips(list){
+      botChipsLast = list || [];
+      chips.textContent = '';
+      for(var i = 0; i < list.length; i++){
+        (function(c){
+          var b = document.createElement('button');
+          b.type = 'button';
+          // the label may carry the user's own subject name: mark it raw so the
+          // translator and the coverage check both leave it alone (v16 D-01)
+          b.innerHTML = botMarkNames(en() ? c.t.en : c.t.ar, (deps.load().subjects || []).map(function(x){ return x.name; }));
+          b.onclick = function(){ doChip(c); };
+          chips.appendChild(b);
+        })(list[i]);
+      }
+    }
+    function doChip(c){
+      deps.haptic(8);
+      var st = deps.load();
+      if(c.op === 'ask'){ ask(c.q); return; }
+      if(c.op === 'start'){
+        if(c.sid) deps.startSubject(c.sid);
+        sayLang('بدأت ' + (c.sid ? deps.subjectName(deps.load(), c.sid) : ''), 'Started ' + (c.sid ? deps.subjectName(deps.load(), c.sid) : ''));
+        setChips([{ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: c.sid },
+                  { t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+        return;
+      }
+      if(c.op === 'target'){
+        if(c.sid && !deps.load().active) deps.startSubject(c.sid);
+        deps.setTarget(c.mins);
+        sayLang('الهدف: ' + c.mins + ' د', 'Target: ' + c.mins + 'm');
+        return;
+      }
+      if(c.op === 'stop'){ deps.stopAll(); return; }
+      if(c.op === 'break'){ deps.toggleBreak(); return; }
+      if(c.op === 'stats'){ deps.closeSheet(); deps.openStats(); return; }
+      if(c.op === 'sessions'){ deps.closeSheet(); deps.openSessions(); return; }
+      if(c.op === 'subjects'){ deps.closeSheet(); deps.openSubjects(); return; }
+      if(c.op === 'goal'){ deps.openGoalSheet(); return; }
+      if(c.op === 'export'){ deps.doExport(); return; }
+    }
+    function ask(raw){
+      var q = String(raw || '').trim();
+      if(!q) return;
+      sayText(q, 'me');
+      inp.value = '';
+      var st = deps.load(), now = Date.now(), r = null;
+      try{ r = botAnswer(q, st, now, ctx); }catch(e){ r = null; }
+      if(!r){ sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.'); return; }
+      sayHtml(botHtml(r, en()), r);
+      // C-05: three turns of context, cleared when the sheet closes.
+      ctx.intent = r.intent;
+      ctx.turns = (ctx.turns || 0) + 1;
+      if(r.slots){
+        if(r.slots.subject) ctx.subject = r.slots.subject;
+        var pp = null;
+        try{ pp = botPeriod(q, st, now); }catch(e){}
+        if(pp) ctx.period = pp;
+      }
+      if(r.chips && r.chips.length) setChips(r.chips);
+      else setChips([]);
+    }
+    document.addEventListener('mzk-bot-open', function(){
+      deps.openSheet(sh);
+      if(!greeted){
+        greeted = true;
+        sayLang('اهلا! اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي "ابدأ [اسم المادة]".',
+                'Hi. Ask about your study time, or for a plan.');
+        setChips([{ t: S('ذاكرت قد إيه النهاردة؟', 'How much did I study today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' },
+                  { t: S('اقترح خطة', 'Suggest a plan'), op: 'ask', q: 'اقترح خطة' },
+                  { t: S('ازاي أحفظ أسرع؟', 'How do I remember faster?'), op: 'ask', q: 'ازاي احفظ اسرع؟' }]);
+      }
+      ctx.period = null; ctx.subject = null; ctx.intent = null; ctx.turns = 0;
+    });
+    document.addEventListener('mzk-lang', function(){ try{ replayBot(); }catch(e){} });
+    document.getElementById('botSend').addEventListener('click', function(){ ask(inp.value); });
+    inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); ask(inp.value); } });
+    // exposed for the diagnostics corpus, and only there
+    window.MZK_BOT = { ask: ask, answer: botAnswer, html: botHtml, plain: botPlain, knowledge: botKnowledge };
+  })();
+  // ---- the seam: everything the app is allowed to call ---------------------
+  return {
+    answer: botAnswer,
+    knowledge: botKnowledge,
+    html: botHtml,
+    plain: botPlain,
+    corpus: BOT_CORPUS,
+    fx: botFx,
+    methods: BOT_METHODS,
+    period: botPeriod,
+    markNames: botMarkNames
+  };
+};
