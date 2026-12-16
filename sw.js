@@ -1,19 +1,23 @@
-/* مذاكرتي — offline shell (v12).
+/* مذاكرتي — offline shell (v15).
    Bump CACHE on every change.
 
-   v11 rules:
-   - install caches each asset on its own, so one flaky icon can never abort
-     the whole install the way cache.addAll() does;
-   - navigation is network-first with navigation preload, so the shell opens
-     while the worker is still booting and a new build lands on the next open;
+   v15 rules:
+   - nothing is fetched from another origin any more: the font is served from
+     this same origin, so the font branch and its two hosts are gone;
+   - navigation is network-first, but the network gets 2.5 seconds. A connection
+     that hangs (captive portal, one bar, a tunnel) does not reject, it waits —
+     and the installed app showed a blank screen while a complete shell sat in
+     the cache. If the timer wins, the cached shell paints immediately and the
+     network response still lands in the cache for the next open;
+   - a response that is not a 200 is never cached;
+   - install caches each asset on its own, so one flaky icon can never abort the
+     whole install the way cache.addAll() does;
    - local static assets are stale-while-revalidate: instant from cache, then
      refreshed in the background;
-   - the Google Fonts face is cache-first and survives an offline reload;
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v14';
-var FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
+var CACHE = 'mzakerati-v15';
 var ASSETS = [
   './',
   './index.html',
@@ -23,7 +27,15 @@ var ASSETS = [
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-512.png',
-  './icon-maskable.svg'
+  './icon-maskable.svg',
+  './ibm-plex-arabic-400-arabic.woff2',
+  './ibm-plex-arabic-400-latin.woff2',
+  './ibm-plex-arabic-500-arabic.woff2',
+  './ibm-plex-arabic-500-latin.woff2',
+  './ibm-plex-arabic-600-arabic.woff2',
+  './ibm-plex-arabic-600-latin.woff2',
+  './ibm-plex-arabic-700-arabic.woff2',
+  './ibm-plex-arabic-700-latin.woff2'
 ];
 
 function putInCache(req, res){
@@ -91,47 +103,42 @@ self.addEventListener('fetch', function(e){
   var req = e.request;
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
-  var isFont = FONT_ORIGINS.indexOf(url.origin) !== -1;
-  if (url.origin !== self.location.origin && !isFont) return;
+  // v15: this worker only ever answers for its own origin. Anything else is
+  // left to the browser, because the app asks for nothing else.
+  if (url.origin !== self.location.origin) return;
 
-  // Web font stylesheet + font files: cache-first. The first online load stores
-  // them, and every later load (including offline) is served from CACHE.
-  if (isFont) {
-    e.respondWith(
-      caches.match(req).then(function(hit){
-        if (hit) return hit;
-        return fetch(req).then(function(res){
-          putInCache(req, res);
-          return res;
-        }).catch(function(){
-          return caches.match(req).then(function(hit2){ return hit2 || Response.error(); });
-        });
-      })
-    );
-    return;
-  }
-
-  // Opening the app: network first, so a new version lands on the next open
-  // instead of being pinned by the cache. With navigation preload the request
-  // already left while this worker was booting, so the shell is not delayed by
-  // the worker's own startup.
+  // Opening the app: network first, but never for longer than 2.5 seconds.
   if (req.mode === 'navigate') {
-    e.respondWith(
+    e.respondWith(new Promise(function(resolve){
+      var settled = false;
+      function use(res){
+        if(settled || !res) return;
+        settled = true;
+        resolve(res);
+      }
+      var timer = setTimeout(function(){
+        caches.match('./index.html').then(function(hit){
+          if(hit) use(hit);
+        }).catch(function(){});
+      }, 2500);
       Promise.resolve(e.preloadResponse).catch(function(){ return null; }).then(function(pre){
-        if (pre) {
-          putInCache('./index.html', pre.clone());
-          return pre;
-        }
-        return fetch(req).then(function(res){
-          if (res && res.status === 200 && res.type === 'basic') putInCache('./index.html', res.clone());
-          return res;
-        }).catch(function(){
-          return caches.match(req, { ignoreSearch: true }).then(function(hit){
-            return hit || caches.match('./index.html');
+        if(pre && pre.status === 200) putInCache('./index.html', pre.clone());
+        return pre || fetch(req);
+      }).then(function(res){
+        if(res && res.status === 200 && res.type === 'basic') putInCache('./index.html', res.clone());
+        clearTimeout(timer);
+        // The cached shell may already have won the race: the response still
+        // lands in the cache above, which is the point of letting it finish.
+        use(res);
+      }).catch(function(){
+        clearTimeout(timer);
+        return caches.match(req, { ignoreSearch: true }).then(function(hit){
+          return caches.match('./index.html').then(function(shell){
+            use(hit || shell || Response.error());
           });
-        });
-      })
-    );
+        }).catch(function(){ use(Response.error()); });
+      });
+    }));
     return;
   }
 
