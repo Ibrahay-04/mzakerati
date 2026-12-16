@@ -8664,6 +8664,11 @@
     t=t.replace(/(\d)\s*([\u062B\u062F\u0633])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+U[u];});
     t=t.replace(/(\d)\s*([\u0635\u0645])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+' '+U[u];});
     t=t.replace(/^(\s*)([\u062B\u062F\u0633\u0635\u0645])(\s*)$/,function(m,a,u,b){return a+U[u]+b;});
+    // v16.1: a unit letter that LEADS a duration ("س 15 د" is how the dial
+    // writes an hour and a quarter) kept its Arabic in English, because every
+    // other rule expects a digit in front of it. Any day with an hour plus a
+    // few minutes read "س 15m" on the dial.
+    t=t.replace(/(^|\s)([\u062B\u062F\u0633])(?=\s)/g,function(m,a,u){return a+U[u];});
     // a unit letter that is the whole of its own text node, which is how the
     // hero dial writes it. Narrow on purpose: only a node that is exactly one
     // unit letter, never a word that contains one (v16 D-04).
