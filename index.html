@@ -1343,7 +1343,7 @@
     });
   }
 
-  var APP_VERSION = 'v16';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v17';      // one source of truth, shown in the data card
   var SCHEMA = 2;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -1666,6 +1666,11 @@
   var tombstones = Object.create(null);  // record ids removed in this session
   function markGone(id){ if(id) tombstones[id] = 1; }
   var replaceNextWrite = false;          // import / restore replace, they do not merge
+  // v16.1: when this page last cleared the running timer, and the start time of
+  // the timer it last knew about. The merge on write uses them so a stopped or
+  // discarded session can never be brought back by a stored copy.
+  var activeClearedAt = 0;
+  var lastActiveS = 0;
   var persistAsked = false;
   var store = null;             // the live state object (single source of truth)
   var rev = 0;                  // bumped on every real mutation, never on a tick
@@ -1740,7 +1745,7 @@
   // had. Ids removed in this session stay removed (tombstones); the record with
   // the later end wins a collision; a live subject definition wins over an
   // archived one; the timer that started later is the one that is running.
-  function mergeStates(a, b){
+  function mergeStates(a, b, clearedAt){
     a = a || emptyState(); b = b || emptyState();
     var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], active: null };
     var byId = {}, i, r, prev;
@@ -1757,6 +1762,11 @@
     var aa = a.active, bb = b.active;
     if(aa && bb) out.active = (bb.s || 0) > (aa.s || 0) ? bb : aa;
     else out.active = aa || bb || null;
+    // v16.1: a timer this page cleared stays cleared. The merge used to read
+    // "nothing running" as "no opinion", so every stop and every discard was
+    // undone by the very next write and the session was running again on the
+    // next launch. A timer that started after the clear is a real new one.
+    if(out.active && !aa && bb && clearedAt && (bb.s || 0) <= clearedAt) out.active = null;
     return out;
   }
   function mergeRecords(x, y){
@@ -1783,8 +1793,9 @@
       if(!saved) return store || load();
       var stored = normalizeState(saved);
       if(!stored) return store || load();
-      var merged = mergeStates(store || load(), stored);
+      var merged = mergeStates(store || load(), stored, activeClearedAt);
       store = merged; mem = merged; rev++; accCacheClear();
+      lastActiveS = (merged.active && merged.active.s) || 0;
       return merged;
     }).catch(function(){ return store || load(); });
   }
@@ -1936,7 +1947,7 @@
     }
     return dbGet('state', 'main').then(function(cur){
       var stored = cur ? normalizeState(cur) : null;
-      var out = stored ? mergeStates(st, stored) : st;
+      var out = stored ? mergeStates(st, stored, activeClearedAt) : st;
       return dbPut('state', out, 'main');
     }).catch(function(){ return dbPut('state', st, 'main'); });
   }
@@ -2282,10 +2293,14 @@
         // v15: union, never replace. A remote copy that lacks a record this tab
         // already has must not delete it, and a local copy that is a superset
         // must not be thrown away for being different.
-        var merged = mergeStates(mine, norm);
+        var merged = mergeStates(mine, norm, activeClearedAt);
+        // v16.1: another tab cleared the timer, and our copy is older than the
+        // write window, so the database is right: drop it here too.
+        if(merged.active && !norm.active && (Date.now() - (merged.active.s || 0)) > 3000) merged.active = null;
         if(stateSig(merged) === stateSig(mine)) return;   // already in step
         var wasOpen = typeof sheetOpen === 'function' && sheetOpen();
         store = merged; mem = merged;
+        lastActiveS = (merged.active && merged.active.s) || 0;
         rev++; accCacheClear();
         // A sheet on screen owns the frame: repaint once it closes instead of
         // pulling the form out from under whoever is filling it.
@@ -2307,10 +2322,19 @@
   function load(){
     if(store) return store;
     store = mirrorRead() || (mem && normalize(mem)) || emptyState();
+    lastActiveS = (store.active && store.active.s) || 0;
     return store;
+  }
+  // What the timer was doing at the last moment this page knew: a transition
+  // from "running" to "nothing" is a clear, and it is stamped here because the
+  // call sites mutate the shared state object before calling save().
+  function noteActive(s){
+    if(s && s.active && s.active.s){ lastActiveS = s.active.s; }
+    else if(lastActiveS){ activeClearedAt = Date.now(); lastActiveS = 0; }
   }
   function save(s){
     if(!s) return;
+    noteActive(s);
     store = s;
     mem = s;
     rev++;
@@ -6084,18 +6108,23 @@
   // land here as ?go=..., are handled once, and the query is dropped so a
   // reload does not repeat the action.
   var goDone = false;
+  function goIntent(q){ var m = /[?&]go=(start|stats)/.exec(String(q || '')); return m ? m[1] : null; }
+  // v16.1: a launch URL never starts a timer. A home-screen icon keeps the URL
+  // it was installed from (iOS restores it on every launch, and an icon added
+  // from a shortcut keeps its query), so a ?go=start captured at install time
+  // started a session on every single open, on the last-studied subject. The
+  // query is still recognised and stripped, but it can only take the app
+  // somewhere: a session needs a tap on a subject.
   function handleGo(){
     if(goDone) return;
-    var m = /[?&]go=(start|stats)/.exec(location.search);
-    if(!m) return;
+    var kind = goIntent(location.search);
+    if(!kind) return;
     goDone = true;
     try{
-      if(window.history && history.replaceState) history.replaceState(null, '', location.pathname);
+      if(window.history && history.replaceState) history.replaceState(null, '', location.pathname + location.hash);
     }catch(e){}
-    if(m[1] === 'stats'){ statsKind = 'week'; openStats(); return; }
-    var sid = lastStudiedSid(store || load());
-    if(sid) startSubject(sid);
-    else openSubjectSheet(null);
+    if(kind === 'stats'){ statsKind = 'week'; openStats(); return; }
+    if(!(store || load()).subjects.length) openSubjectSheet(null);
   }
 
   /* ---------- go ---------- */
@@ -6119,6 +6148,7 @@
       }
       store = res.state;
       mem = res.state;
+      lastActiveS = (res.state.active && res.state.active.s) || 0;
       rev++;
       accCacheClear();
     }
@@ -7394,6 +7424,34 @@
         'one-letter subject ignored: ' + !a.slots.subject + ', typo resolved: ' + (b.intent === 'total'));
     })();
 
+    // --- v16.1: a session can neither start from a launch URL nor come back
+    // after it was cleared. Both are pure: no storage, no fake state left over.
+    (function(){
+      var intent = goIntent('?go=start'), stats = goIntent('?go=stats'), none = goIntent('?x=1');
+      var src = '', ss = document.getElementsByTagName('script');
+      for(var i = 0; i < ss.length; i++) src += ss[i].textContent || '';
+      var at = src.indexOf('function handleGo(');
+      var body = at > -1 ? src.slice(at, src.indexOf('\n  function ', at + 1)) : '';
+      add('launch-no-autostart',
+        intent === 'start' && stats === 'stats' && !none && body.length > 0 &&
+        body.indexOf('startSubject') < 0 && body.indexOf('toggleBreak') < 0,
+        body.length ? 'a launch URL cannot start a timer' : 'handleGo body not found');
+    })();
+    (function(){
+      var subj = [{ id: 'm1', name: 'x', color: '#D2AE62', archived: false }];
+      var t0 = Date.now() - 3600000;
+      var live = { type: 'study', sid: 'm1', s: t0 };
+      var cleared = { v: SCHEMA, subjects: subj, sessions: [], breaks: [], active: null };
+      var stored = { v: SCHEMA, subjects: subj, sessions: [], breaks: [], active: live };
+      var afterClear = mergeStates(cleared, stored, Date.now());     // this page cleared it just now
+      var noRecord = mergeStates(cleared, stored, 0);                // nothing on record: keep the stored copy
+      var fresh = { type: 'study', sid: 'm1', s: Date.now() };
+      var newer = mergeStates({ v: SCHEMA, subjects: subj, sessions: [], breaks: [], active: fresh }, stored, t0 + 1000);
+      add('clear-sticks', !afterClear.active && !!noRecord.active && !!newer.active && newer.active.s === fresh.s,
+        'cleared stays cleared: ' + !afterClear.active +
+        ', a newer session survives: ' + (!!newer.active && newer.active.s === fresh.s));
+    })();
+
     // --- diagnostics-pure: a full run writes nothing ---
     // (counted by the wrapper installed at the top of this function)
     var writesSeen = __writes();
@@ -8606,6 +8664,11 @@
     t=t.replace(/(\d)\s*([\u062B\u062F\u0633])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+U[u];});
     t=t.replace(/(\d)\s*([\u0635\u0645])(?![\u0621-\u063A\u0640-\u064A])/g,function(m,d,u){return d+' '+U[u];});
     t=t.replace(/^(\s*)([\u062B\u062F\u0633\u0635\u0645])(\s*)$/,function(m,a,u,b){return a+U[u]+b;});
+    // v16.1: a unit letter that LEADS a duration ("س 15 د" is how the dial
+    // writes an hour and a quarter) kept its Arabic in English, because every
+    // other rule expects a digit in front of it. Any day with an hour plus a
+    // few minutes read "س 15m" on the dial.
+    t=t.replace(/(^|\s)([\u062B\u062F\u0633])(?=\s)/g,function(m,a,u){return a+U[u];});
     // a unit letter that is the whole of its own text node, which is how the
     // hero dial writes it. Narrow on purpose: only a node that is exactly one
     // unit letter, never a word that contains one (v16 D-04).

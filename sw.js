@@ -1,4 +1,4 @@
-/* مذاكرتي — offline shell (v15).
+/* مذاكرتي — offline shell (v17).
    Bump CACHE on every change.
 
    v15 rules:
@@ -17,7 +17,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v16';
+var CACHE = 'mzakerati-v17';
 var ASSETS = [
   './',
   './index.html',

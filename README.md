@@ -17,7 +17,7 @@ python3 -m http.server 8000
 ## الملفات
 
 - `index.html` — التطبيق كله (HTML + CSS + JS في ملف واحد)
-- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v16'`)
+- `sw.js` — العمل أوفلاين (`CACHE = 'mzakerati-v17'`)
 - `manifest.webmanifest` — بيانات التثبيت، الاختصارات، وألوان الشاشة الافتتاحية
 - `ibm-plex-arabic-400-arabic.woff2` … `ibm-plex-arabic-700-latin.woff2` — 8 ملفات خط (4 أوزان × عربي/لاتيني)، بنفس الـ`unicode-range` اللي جوجل بتستخدمه
 - `screenshot-home.png` — صورة 390×844 بيستخدمها المتصفح في شاشة التثبيت
@@ -98,7 +98,7 @@ python3 -m http.server 8000
 
 `?debug=1` بيطلّع `window.APP` للاختبار. زيادة على v12 فيه:
 
-- `APP.runDiagnostics()` — **77 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
+- `APP.runDiagnostics()` — **79 اختبار** غير هدّام، بترجّع `{ pass, fail, results }`، وكل واحد فيه `detail` بالأرقام الحقيقية.
 - `APP.normalize` / `APP.normalizeFull` — الأولى بترجّع الحالة بس، والتانية `{ state, report }`.
 - `APP.mergeStates` / `APP.listSnapshots` / `APP.restoreSnapshot` / `APP.deleteSnapshot` / `APP.storageInfo` / `APP.persistTarget` / `APP.shouldDeferWrite`.
 - `APP.liveTotals` / `APP.accBase` / `APP.screenSig` / `APP.tickCanPaint` / `APP.askConfirm`.
@@ -111,7 +111,9 @@ python3 -m http.server 8000
 
 مفاتيح `localStorage`: `study.v1` (بديل IndexedDB)، `study.boot.v2` (المرآة)، `study.migrated.v2`، `study.dayGoal`، `study.weekGoal`، `study.mute`، `study.lastExport`، `study.dirtyCount`، `study.bannerDismiss`، `study.snooze`، `study.persisted`، `mzakerati.lang`. وIndexedDB `mzakerati_db` فيها `state` و`snapshots`.
 
-الاختبارات الـ77: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
+الاختبارات الـ79: `migration-fidelity`, `idb-roundtrip`, `memo-vs-bruteforce`, `all-index-vs-bruteforce`, `clash-detection`, `backup-signature`, `csv-injection`, `duration-rollover`, `week-goal-model`, `period-offset`, `activity-breakdown`, `hydration-guard`, `dst-day-split`, `normalize-report`, `normalize-dedupe`, `merge-union`, `schema-migrate`, `idb-late-open`, `duration-floor`, `streak-threshold`, `range-all-start`, `csv-agreement`, `clash-boundary`, `dirty-counting`, `discard-undo`, `error-ring`, `state-sig`, `render-memo`, `subjects-totals`, `tick-allocations`, `tick-idle`, `sessions-window`, `storage-persistence`, `snapshot-restore`, `lang-table`, `no-third-party`, `input-font-size`, `tap-targets`, `focus-visible-rule`, `layout-clearance`, `hdr-tools`, `live-ring-honest`, `bot-row-fits`, `history-guard`, `install-state`, `diagnostics-pure`.
+
+اختبارات v16.1 (2): `launch-no-autostart`, `clear-sticks`.
 
 اختبارات v16 الجديدة (33): `streak-dst`, `longest-clipped`, `session-start-count`, `avg-daily-calendar`, `best-day-in-period`, `trend-partial`, `sessions-day-header`, `hours-caption-scope`, `streak-threshold-note`, `summary-period-label`, `rest-ratio-single`, `overlap-report`, `pct-helper`, `en-coverage`, `en-raw`, `en-idempotent`, `hour-labels`, `kpi-grid`, `chart-label-gutter`, `data-card-divider`, `ses-day-filter`, `clock-centre`, `kb-safe-sheet`, `assistant-corpus`, `assistant-english`, `assistant-goal-source`, `assistant-action-chips`, `assistant-token-matching`, `en-datacard`, `en-to-ar-clean`, `en-confirm-raw`, `en-name-raw`.
 
@@ -126,6 +128,13 @@ python3 -m http.server 8000
 `en-coverage` بيمشي على الأربع شاشات، وأربع شيتات، وكوربس المساعد كله (61 سؤال + الشرائح)، وأي نص إنجليزي لسه فيه حرف عربي بيفشل. `en-datacard` بيغطي حالة الحفظ وسطر المساحة، اللي بيتكتبوا بعد ما الـpromise يرجع. `en-to-ar-clean` بيتأكد إن الرجوع لعربي مابيسيبش إنجليزي ومابيرجّعش `dir` لـltr.
 
 اسم المادة اسمه، مش كلمة في القاموس: `en-name-raw` بيتأكد إن أسماء المواد بتفضل زي ما هي في الوضع الإنجليزي، و`en-confirm-raw` بيمشي المسار كامل (ترجمة الجملة، تركيب الاسم، إعادة رسم الشيت) ويتأكد إن «رياضيات» بتفضل «رياضيات» جوه شيت تأكيد إنجليزي.
+
+### v16.1 — الجلسة اللي كانت بتشتغل لوحدها
+- **الكاش `mzakerati-v17`**، و`APP_VERSION = 'v17'`.
+- **فتح التطبيق مابقاش يبدأ جلسة**: رابط الفتح (أيقونة الشاشة الرئيسية) بيفضل شايل نفس الـ`?go=start` اللي التطبيق اتثبت بيه، فكل فتحة كانت بتعمل جلسة على آخر مادة اتذاكرت. دلوقتي الـ`go` بيتشال من الرابط ومابيبدأش أي مؤقت؛ الجلسة بتبدأ بدوسة على المادة بس. اختصار «ابدأ مذاكرة» اتشال من المانيڤست، و«إحصائياتي» فضل زي ما هو.
+- **الجلسة اللي بتتلغي مابترجعش**: كل كتابة بتدمج مع المتخزن، والدمج كان بيقرا «مفيش مؤقت شغال» على إنه «رأي مش موجود»، فكل إيقاف أو إلغاء كان بيترجع في أول كتابة بعديه والجلسة كانت ترجع شغالة مع كل فتح. دلوقتي وقت الإلغاء بيتسجل، والدمج بيحترمه: المؤقت اللي بدأ بعد الإلغاء بس هو اللي بيكسب.
+- **سطر الوحدة في دايرة الرئيسية بقى إنجليزي**: «س 15 د» (ساعة وربع) كانت بتطلع «س 15m» في الوضع الإنجليزي، لأن كل قواعد الترجمة كانت مستنية رقم قبل حرف الوحدة.
+- **`APP.runDiagnostics()` بقى 79 اختبار**: `launch-no-autostart` (الرابط مابيبدأش مؤقت) و`clear-sticks` (الإلغاء بيفضل ملغي).
 
 ### v16 — التصميم والإحصائيات والمساعد
 - **الكاش `mzakerati-v16`**، و`APP_VERSION = 'v16'`.
