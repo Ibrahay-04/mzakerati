@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.1';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2348,9 +2348,6 @@
               var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0 };
               rollupState.days[row.k] = day;
             }
-            // the stamp says how fresh the days are; without it every boot
-            // would decide the rollup was behind and rebuild it
-            rollupState.updatedAt = (rs.result && rs.result.updatedAt) || 0;
             rollupFirst = '9999-12-31';
             for(var fk in rollupState.days) if(fk < rollupFirst) rollupFirst = fk;
           };
@@ -2366,6 +2363,11 @@
             out.breaks = filterRecords(out.breaks, true);
             out.sessions.sort(function(a, b){ return a.s - b.s; });
             out.breaks.sort(function(a, b){ return a.s - b.s; });
+            // the stamp says how fresh the days are; without it every boot
+            // would decide the rollup was behind and rebuild it. It is read
+            // here, after the transaction finished: a request's result cannot
+            // be read before its own success event, and real browsers throw.
+            if(rollupState) rollupState.updatedAt = (rs.result && rs.result.updatedAt) || 0;
             res(out);
           };
           tx.onerror = function(){ res(null); };

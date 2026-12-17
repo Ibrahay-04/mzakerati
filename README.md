@@ -151,7 +151,10 @@ golden answers the corpus is compared against.
 the three numbers are written in one commit so they can never disagree. The data card prints
 `APP_VERSION` only; it does not print a cache name it cannot verify.
 
-Latest release **v24.6**.
+Latest release **v24.6.1**.
+
+### v24.6.1: The history shows again
+- Cache `mzakerati-v24.6.1`: v24.6 opened with an empty history on a real browser even though every record was still stored, because the database read asked for a result before the browser had finished the request. It reads it after the read completes, and the test database now fails the same way a browser does so this cannot hide again.
 
 ### v24.6: The infrastructure rewrite
 - Cache `mzakerati-v24.6`: one record per record in the database instead of one giant value, so a write costs what changed rather than the whole history, and the 60,000-record cap is gone (250,000, and the oldest records are the ones trimmed).
