@@ -39,6 +39,8 @@ After the first load it works with no internet at all. There is also a shortcut 
 - **A clash is caught before it is saved.** Two records cannot share minutes by accident: the app checks the interval you are entering against everything already recorded, including the running timer.
 - **Breaks are measured, not guessed.** Break minutes are tracked beside study time and reported as rest per hour of study, so a long day is not mistaken for a long day of work.
 
+![The sessions screen: the running session at the top, then each day with its total and its breaks](docs/sessions.png)
+
 ### Goals
 
 - A **daily total** and a **weekly total**, each with its own progress bar.
