@@ -151,7 +151,10 @@ golden answers the corpus is compared against.
 the three numbers are written in one commit so they can never disagree. The data card prints
 `APP_VERSION` only; it does not print a cache name it cannot verify.
 
-Latest release **v24.6.1**.
+Latest release **v24.6.2**.
+
+### v24.6.2: The longest streak and the study-day count show again
+- Cache `mzakerati-v24.6.2`: a start that read the history back from the saved daily totals reported the longest streak as 0 and the study-day count as 0 while the current streak was right. The day set is now built from the same totals.
 
 ### v24.6.1: The history shows again
 - Cache `mzakerati-v24.6.1`: v24.6 opened with an empty history on a real browser even though every record was still stored, because the database read asked for a result before the browser had finished the request. It reads it after the read completes, and the test database now fails the same way a browser does so this cannot hide again.

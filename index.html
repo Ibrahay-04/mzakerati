@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.1';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.2';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2767,6 +2767,9 @@
       }
     }
     if(!any) return false;
+    // the day set the streak walk reads comes from the same days, otherwise a
+    // boot from the rollup reports the longest streak as 0 and the day count as 0
+    fillStreakDays(study);
     allTimeAgg = { study: study, breaks: brk };
     return true;
   }
