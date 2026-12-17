@@ -2540,6 +2540,15 @@
             lastWritten = prevMap;
             lastWriteRecords = count;
             finish({ ok: true, records: count });
+            // Stopping a timer paints before the deferred delta updates the rollup.
+            // Repaint the idle home once the changed day totals have committed.
+            if(Object.keys(touched).length){
+              streakCache.rev = -1;
+              if(screen === 'home' && store && !store.active){
+                paintedSig = '';
+                render();
+              }
+            }
           };
           tx.onerror = function(){ finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
           tx.onabort = function(){ finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
