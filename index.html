@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.4';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.5';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2352,6 +2352,10 @@
             for(var i = 0; i < rows.length; i++){
               var row = rows[i];
               if(!row || !row.k) continue;
+              // R-01: a day key that is not a date describes no day. The defect
+              // this release fixes wrote one per subject record ('NaN-NaN-NaN');
+              // it is ignored here so an existing store heals on the next boot.
+              if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(row.k)) continue;
               var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0 };
               rollupState.days[row.k] = day;
             }
@@ -2479,6 +2483,17 @@
       var d = rollupState && rollupState.days[k];
       touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), sessions: d.sessions, breaks: d.breaks, longest: d.longest, longestFull: d.longestFull } : null;
     }
+    // R-01: `writes` is keyed by store name ('sessions', 'breaks', 'subjects'),
+    // while the two aggregate functions below take a record kind and test for
+    // the singular 'break'. Passing the store name sent every break down the
+    // study branch, and passed subject records - which have no s/e at all -
+    // through dayKeysOf, which invented a 'NaN-NaN-NaN' day bucket. A subject is
+    // not time; it has nothing to add to either total and is skipped.
+    function aggKind(storeName){
+      if(storeName === 'sessions') return 'study';
+      if(storeName === 'breaks') return 'break';
+      return null;
+    }
     function rollupFor(kind, rec, sign){
       var keys = dayKeysOf(rec);
       for(var t = 0; t < keys.length; t++) snapshotDay(keys[t]);
@@ -2503,7 +2518,11 @@
           function issueWrites(){
             if(issued) return;
             issued = true;
-            for(var w = 0; w < writes.length; w++){ STORAGE.state.dbPutCalls++; stores[writes[w][0]].put(writes[w][1]); rollupFor(writes[w][0], writes[w][1], 1); allTimeApply(writes[w][0], writes[w][1], 1); }
+            for(var w = 0; w < writes.length; w++){
+              var wn = writes[w][0], wk = aggKind(wn);
+              STORAGE.state.dbPutCalls++; stores[wn].put(writes[w][1]);
+              if(wk){ rollupFor(wk, writes[w][1], 1); allTimeApply(wk, writes[w][1], 1); }
+            }
             for(var d3 = 0; d3 < dels.length; d3++) stores[dels[d3][0]].delete(dels[d3][1]);
             if(metaChanged) stores.meta.put({ v: SCHEMA, active: next.active || null, clearedAt: STORAGE.numStamp(next.clearedAt, 0) }, STATE_KEY);
             // U-11: only the days this write touched are written, so the rollup
@@ -2525,7 +2544,8 @@
                 var req = stores[spec[0]].get(spec[1].id);
                 req.onsuccess = function(){
                   var old = req.result;
-                  if(old){ var keys = dayKeysOf(old); for(var t = 0; t < keys.length; t++) snapshotDay(keys[t]); rollupApply(rollupState, old, -1, spec[0]); allTimeApply(spec[0], old, -1); }
+                  var ok2 = aggKind(spec[0]);
+                  if(old && ok2){ var keys = dayKeysOf(old); for(var t = 0; t < keys.length; t++) snapshotDay(keys[t]); rollupApply(rollupState, old, -1, ok2); allTimeApply(ok2, old, -1); }
                   if(--pendingGets === 0){ rollupRecomputeLongest(rollupState, next, Object.keys(touched)); issueWrites(); }
                 };
                 req.onerror = function(){ if(--pendingGets === 0) issueWrites(); };
@@ -2967,7 +2987,15 @@
           return { source: 'v2', state: st };
         });
       });
-    }).catch(function(){ return { source: 'local', state: legacyParse() }; });
+    }).catch(function(){
+      // R-03: a chain that throws is a read that did not answer, not an empty
+      // database. Only a browser with no IndexedDB at all falls back to the
+      // legacy key, and that case never reaches here (idbOpen resolves null and
+      // returns above). Anything else is the failure D-05 describes, one level
+      // up, and is reported as one.
+      if(STORAGE.state.db) return { source: 'failed', state: null };
+      return { source: 'local', state: legacyParse() };
+    });
   }
 
   // Debounced atomic write. IndexedDB when it is there; the legacy key when it
@@ -7981,9 +8009,12 @@
     if(!bootTimes.firstFullPaint) bootTimes.firstFullPaint = bootClock() - bootTimes.start;
     if(deferredPersist){ deferredPersist = false; persist(store); }
   }).catch(function(){
-    hydrated = true;
-    if(deferredPersist){ deferredPersist = false; persist(store); }
-    handleGo();
+    // R-03: the same rule at the last line of defence. If the state never
+    // landed, this is a failed read: no hydration, no write, and the warning.
+    // A throw after hydration is not a read failure and is left as it was.
+    if(hydrated) return;
+    readFailed = true;
+    paintSaveWarning(SAVE_FAIL_MSG);
   });
 
   /* ==========================================================================

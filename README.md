@@ -146,6 +146,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 Latest release **v24.6.3**.
 
+### v24.6.5: a break counts as a break
+- Cache `mzakerati-v24.6.5`: a break's minutes go to the break total instead of the study total. Recording one used to add its length to the day's study time and to the day's session count, and to the all-time figures, until the day's totals were rebuilt; deleting one took the minutes off study instead.
+- The all-time session count no longer counts each subject as a session, and the app stops writing a day that is not a date.
+- A database that throws while being read is treated as a failed read: the app keeps the warning up and writes nothing, instead of opening as a new install.
+
 ### v24.6.4: eleven defects, fixed where they live
 - Cache `mzakerati-v24.6.4`: activating the new worker deletes only this app's own caches, so the other apps published on the same account keep their offline copy.
 - A save that fails now says so, retries, and never counts the same session twice: before, a failed write either hung forever or left the day's total with a session that was never stored.
