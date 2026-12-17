@@ -2343,13 +2343,14 @@
               out.clearedAt = STORAGE.numStamp(m.clearedAt, 0);
             }
           };
+          rs.onsuccess = function(){ rollupStoredV = (rs.result && rs.result.v) || 0; };
           rq.onsuccess = function(){
             var rows = rq.result || [];
             rollupState = emptyRollup();
             for(var i = 0; i < rows.length; i++){
               var row = rows[i];
               if(!row || !row.k) continue;
-              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0 };
+              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0 };
               rollupState.days[row.k] = day;
             }
             rollupFirst = '9999-12-31'; rollupLast = '0000-00-00';
@@ -2409,10 +2410,10 @@
           roll.clear();
           for(var dk in ru.days){
             var day = ru.days[dk];
-            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessions: day.sessions, breaks: day.breaks, longest: day.longest, longestFull: day.longestFull };
+            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, longest: day.longest, longestFull: day.longestFull };
             roll.put(row);
           }
-          meta.put({ v: 1, updatedAt: ru.updatedAt }, 'rollup');
+          meta.put({ v: ROLLUP_V, updatedAt: ru.updatedAt }, 'rollup');
           tx.oncomplete = function(){ rollupState = ru; lastWriteRecords = n; finish({ ok: true, records: n }); };
           tx.onerror = function(){ restoreDays(); finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
           tx.onabort = function(){ restoreDays(); finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
@@ -2470,7 +2471,7 @@
     function snapshotDay(k){
       if(k in touched) return;
       var d = rollupState && rollupState.days[k];
-      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessions: d.sessions, breaks: d.breaks, longest: d.longest, longestFull: d.longestFull } : null;
+      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), sessions: d.sessions, breaks: d.breaks, longest: d.longest, longestFull: d.longestFull } : null;
     }
     function rollupFor(kind, rec, sign){
       var keys = dayKeysOf(rec);
@@ -2553,12 +2554,14 @@
      is rebuilt from the records whenever it is missing or behind, and the three
      equality checks in tests/ are what keep it honest. ---- */
   var rollupState = null;
+  var rollupStoredV = 0;            // the version of the rollup as it was read from the store
   var rollupFirst = '9999-12-31';   // the earliest day the rollup holds
   var rollupLast = '0000-00-00';    // the latest day it holds: a window is "all time" only if it reaches this day
 
   function zeros24(){ var a = []; for(var i = 0; i < 24; i++) a.push(0); return a; }
-  function emptyRollup(){ return { v: 1, updatedAt: 0, days: {} }; }
-  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: {}, sessions: 0, breaks: 0, longest: 0, longestFull: 0 }; }
+  var ROLLUP_V = 2;   // 2: each day carries its own per-subject session counts
+  function emptyRollup(){ return { v: ROLLUP_V, updatedAt: 0, days: {} }; }
+  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: {}, sessBySubj: {}, sessions: 0, breaks: 0, longest: 0, longestFull: 0 }; }
   // The local day keys a record touches. A midnight crossing and a 23 or 25
   // hour day both fall out of addDays(), which is calendar arithmetic.
   function dayKeysOf(rec){
@@ -2589,7 +2592,16 @@
       addInterval(acc, rec, dayStart, dayEnd, Infinity);
       var dur = acc.ms;
       if(kind === 'break'){ d.brkMs += sign * dur; d.breaks += sign; }
-      else { d.studyMs += sign * dur; d.sessions += sign; }
+      else {
+        d.studyMs += sign * dur; d.sessions += sign;
+        // A day's session count is per subject. The day total was added to
+        // every subject that studied that day, so a day with two subjects
+        // counted each session twice (his subjects screen read 42 against 22).
+        if(!d.sessBySubj) d.sessBySubj = {};
+        var sk = rec.sid || '__none';
+        var sn = (d.sessBySubj[sk] || 0) + sign;
+        if(sn > 0) d.sessBySubj[sk] = sn; else delete d.sessBySubj[sk];
+      }
       if(kind !== 'break'){
         for(var h = 0; h < 24; h++) d.byHour[h] = (d.byHour[h] || 0) + sign * acc.byHour[h];
         for(var sid in acc.bySubj){
@@ -2657,7 +2669,7 @@
         for(var h = 0; h < 24; h++) r.byHour[h] += d.byHour[h] || 0;
         for(var sid in d.bySubj){
           r.bySubj[sid] = (r.bySubj[sid] || 0) + d.bySubj[sid];
-          r.subjCount[sid] = (r.subjCount[sid] || 0) + (d.sessions || 0);
+          r.subjCount[sid] = (r.subjCount[sid] || 0) + ((d.sessBySubj && d.sessBySubj[sid]) || 0);
         }
         if(d.longest > r.longest) r.longest = d.longest;
         if(d.longestFull > r.longestFull) r.longestFull = d.longestFull;
@@ -2678,9 +2690,9 @@
           roll.clear();
           for(var dk in rollupState.days){
             var day = rollupState.days[dk];
-            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessions: day.sessions, breaks: day.breaks, longest: day.longest, longestFull: day.longestFull });
+            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, longest: day.longest, longestFull: day.longestFull });
           }
-          tx.objectStore('meta').put({ v: 1, updatedAt: rollupState.updatedAt }, 'rollup');
+          tx.objectStore('meta').put({ v: ROLLUP_V, updatedAt: rollupState.updatedAt }, 'rollup');
           tx.oncomplete = function(){ res(true); };
           tx.onerror = function(){ res(false); };
           tx.onabort = function(){ res(false); };
@@ -2769,7 +2781,7 @@
       for(var h = 0; h < 24; h++) study.byHour[h] += d.byHour[h] || 0;
       for(var sid in d.bySubj){
         study.bySubj[sid] = (study.bySubj[sid] || 0) + d.bySubj[sid];
-        study.subjCount[sid] = (study.subjCount[sid] || 0) + (d.sessions || 0);
+        study.subjCount[sid] = (study.subjCount[sid] || 0) + ((d.sessBySubj && d.sessBySubj[sid]) || 0);
       }
     }
     if(!any) return false;
@@ -2894,7 +2906,7 @@
           var newest = 0, ii;
           for(ii = 0; ii < st.sessions.length; ii++){ var u1 = STORAGE.recStamp(st.sessions[ii]); if(u1 > newest) newest = u1; }
           for(ii = 0; ii < st.breaks.length; ii++){ var u2 = STORAGE.recStamp(st.breaks[ii]); if(u2 > newest) newest = u2; }
-          if(!rollupState || (rollupState.updatedAt || 0) < newest){
+          if(!rollupState || rollupStoredV < ROLLUP_V || (rollupState.updatedAt || 0) < newest){
             rollupState = rollupRebuild(st);
             writeAllRollup();
           }
