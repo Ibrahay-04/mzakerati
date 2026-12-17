@@ -244,18 +244,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
   }
 
   // ---- the knowledge snapshot: built once per question -------------------
-  // U-17: one build per question, and one pass over the sessions per build.
-  // The subject loop used to walk every session twice per subject (once for
-  // the last record, once for the lengths), so its cost was subjects x records
-  // and every question paid it twice: bNewAnswer built the snapshot and then
-  // botAnswer built it again for provenance. The cache is keyed on the store's
-  // revision and the minute, which is what makes it safe: a write bumps rev.
-  var knCache = { key: '', kn: null }, knBuilds = 0;
   function botKnowledge(st, now){
-    var key = (deps.getRev ? deps.getRev() : '?') + '|' + Math.floor(now / 60000) + '|' +
-      (st && st.sessions ? st.sessions.length : 0) + '|' + (st && st.subjects ? st.subjects.length : 0);
-    if(knCache.key === key && knCache.kn) return knCache.kn;
-    knBuilds++;
     var t0 = deps.midnight(now), ws = deps.startOfWeek(now);
     var today = deps.periodStats(st, t0, deps.addDays(t0, 1), now);
     var week = deps.periodStats(st, ws, deps.addDays(ws, 7), now);
@@ -268,27 +257,26 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var peak = -1;
     for(var h = 0; h < 24; h++){ if(peak < 0 || all.byHour[h] > all.byHour[peak]) peak = h; }
     var subs = [], list = st.subjects.filter(function(x){ return !x.archived; });
-    // One pass over the sessions for every subject's last record and lengths,
-    // and the week's per-subject totals asked for once instead of per subject.
-    var weekBySubj = deps.accStudy(st, ws, deps.addDays(ws, 7), now).bySubj;
-    var bySid = {}, i, j;
-    for(i = 0; i < st.sessions.length; i++){
-      var sr = st.sessions[i], b = bySid[sr.sid];
-      if(!b) b = bySid[sr.sid] = { last: null, lens: [] };
-      // the store is ascending, so the last record seen is the latest one
-      if(b.last === null || sr.e > b.last) b.last = sr.e;
-      if(sr.e > sr.s) b.lens.push(sr.e - sr.s);
-    }
-    for(i = 0; i < list.length; i++){
-      var s = list[i], got = bySid[s.id] || { last: null, lens: [] };
-      var lens = got.lens.sort(function(a, b2){ return a - b2; });
+    for(var i = 0; i < list.length; i++){
+      var s = list[i];
+      var wk = deps.accStudy(st, ws, deps.addDays(ws, 7), now).bySubj[s.id] || 0;
+      var al = all.bySubj[s.id] || 0;
+      var last = null;
+      for(var j = st.sessions.length - 1; j >= 0; j--){
+        if(st.sessions[j].sid === s.id){ last = st.sessions[j].e; break; }
+      }
+      var lens = [];
+      for(var j2 = 0; j2 < st.sessions.length; j2++){
+        if(st.sessions[j2].sid === s.id && st.sessions[j2].e > st.sessions[j2].s) lens.push(st.sessions[j2].e - st.sessions[j2].s);
+      }
+      lens.sort(function(a, b){ return a - b; });
       subs.push({ id: s.id, name: s.name, goal: s.goal || null, weeklyGoal: s.weeklyGoal || null,
-        weekMs: weekBySubj[s.id] || 0, allMs: all.bySubj[s.id] || 0, last: got.last,
+        weekMs: wk, allMs: al, last: last,
         medianMs: lens.length ? lens[Math.floor((lens.length - 1) / 2)] : 0 });
     }
     subs.sort(function(a, b){ return b.allMs - a.allMs; });
     var breaksAll = deps.accAll(st, 'break', now);
-    var out = {
+    return {
       now: now, st: st, today: today, week: week, month: month, all: all, brkAll: breaksAll,
       streak: stk, bestDay: bestKey ? { key: bestKey, ms: bestMs } : null,
       peak: peak, peakMs: peak >= 0 ? all.byHour[peak] : 0,
@@ -301,8 +289,6 @@ window.MZK_ASSIST_FACTORY = function(deps){
       sessions: st.sessions.length, breaks: st.breaks.length, subjects: st.subjects.length,
       restPerHour: deps.restPerHourMs(week.study.ms ? week : { study: all, brk: breaksAll })
     };
-    knCache = { key: key, kn: out };
-    return out;
   }
 
   // ---- reply parts and small bilingual formatters -------------------------
@@ -405,35 +391,6 @@ window.MZK_ASSIST_FACTORY = function(deps){
     'motivate': S('مش قادر اذاكر', "I can't study"),
     'total': S('ذاكرت قد ايه النهارده؟', 'How much did I study today?')
   };
-  // U-15: every keyword entry in BOT_INTENTS, and whether it can reach its own
-  // intent. A keyword that can never match looks exactly like one that can:
-  // both sit in the table and pass review, and nothing says so until a user
-  // types the sentence. This is the thing that says so.
-  function coverage(){
-    var out = [];
-    for(var i = 0; i < BOT_INTENTS.length; i++){
-      var it = BOT_INTENTS[i];
-      for(var g = 0; g < it.kw.length; g++){
-        var weight = it.kw[g][0], words = it.kw[g][1];
-        for(var w = 0; w < words.length; w++){
-          var keyword = words[w];
-          var q = botNorm(keyword);
-          var tokens = botTokens(q);
-          // Reachable means the same matcher the scorer uses can find this
-          // keyword in a question that is the keyword itself.
-          var reachable = botAnyHit(q, tokens, [keyword]);
-          var scored = botScore(q, tokens, null);
-          out.push({
-            intent: it.id, group: g, weight: weight, keyword: keyword,
-            reachable: !!reachable,
-            topIntent: scored ? scored.id : null,
-            topScore: scored ? scored.score : 0
-          });
-        }
-      }
-    }
-    return out;
-  }
   function botScore(q, tokens, sub){
     var best = null, tie = null;
     for(var i = 0; i < BOT_INTENTS.length; i++){
@@ -847,11 +804,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
   // one question in, one reasoned answer out, or null when the legacy path
   // already answers it correctly
-  function bNewAnswer(raw, st, now, ctx, knIn){
+  function bNewAnswer(raw, st, now, ctx){
     var t = botNorm(raw + ' ' + botEn2Ar(raw));
     if(!t) return null;
     var toks = botTokens(t);
-    var kn = knIn || botKnowledge(st, now);
+    var kn = botKnowledge(st, now);
     var subs = bSubs(st, t);
     var sub = subs.length ? subs[0].sub : null;
     var per = botPeriod(raw, st, now) || bDateWin(t, now) || bWeekdayWin(t, now);
@@ -1512,13 +1469,13 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return out;
   }
 
-  function botAnswerLegacy(raw, st, now, ctx, knIn){
+  function botAnswerLegacy(raw, st, now, ctx){
     ctx = ctx || {};
     var q = botNorm(raw + ' ' + botEn2Ar(raw));
     var tokens = botTokens(q);
     var subHit = botFindSubject(st, tokens, raw);
     var per = botPeriod(raw, st, now);
-    var kn = knIn || botKnowledge(st, now);
+    var kn = botKnowledge(st, now);
     var scored = botScore(q, tokens, subHit);
 
     // C-05: an elliptical follow-up inherits the last period and subject.
@@ -1906,54 +1863,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
   // ---- the one entry point: the reasoning layer first, the legacy path only
   // for what it already answers correctly, then the provenance ledger -------
-  // ---- routing: which engine owns which answer ---------------------------
-  // U-14: the two engines used to be chained with `bNewAnswer(...) || legacy(...)`,
-  // which hid the split in an expression: nothing said who answered, nothing
-  // said what was still on the old path, and a change to one engine silently
-  // moved questions between them. The ownership is declared here instead, the
-  // router looks it up, and the reply carries the engine that produced it.
-  //
-  // The key is the intent. One intent is split, so its key carries the reading:
-  // `total` is the whole-history figure when the period is 'all', and the new
-  // engine owns only that reading. `total:all` and `total` are therefore two
-  // keys, never one intent owned twice.
-  var BOT_OWNER = {
-    'goal': 'legacy', 'peak-hours': 'legacy', 'best-streak': 'legacy',
-    'total': 'legacy', 'total:all': 'new',
-    'plan': 'legacy', 'motivate': 'legacy', 'subject-total': 'legacy',
-    'current-streak': 'legacy', 'best-day': 'new', 'top-subject': 'legacy',
-    'least-subject': 'new', 'last-studied': 'legacy', 'rest-ratio': 'legacy',
-    'week-goal': 'legacy', 'backup-status': 'legacy', 'records': 'legacy',
-    'tags': 'legacy', 'compare': 'new', 'start': 'legacy', 'stop': 'legacy',
-    'break': 'legacy', 'method': 'legacy', 'unknown': 'legacy', 'honest': 'legacy'
-  };
-  // The key a reply is routed by: the intent, plus the period when the intent
-  // itself is split between the engines.
-  function botRouteKey(intent, slots){
-    if(!intent) return null;
-    if(intent === 'total' && slots && slots.period === 'all') return 'total:all';
-    return intent;
-  }
-  function botOwnerOf(key){ return (key && BOT_OWNER[key]) || 'legacy'; }
   function botAnswer(raw, st, now, ctx){
-    // U-17: one snapshot per question, shared by the router, both engines and
-    // provenance. It used to be built by whichever engine answered and then
-    // again for provenance.
-    var kn = botKnowledge(st, now);
-    var cand = bNewAnswer(raw, st, now, ctx || {}, kn);
-    var key = cand ? botRouteKey(cand.intent, cand.slots) : null;
-    var owner = botOwnerOf(key);
-    var r;
-    if(owner === 'new' && cand){
-      r = cand;
-    }else{
-      // A question the new engine does not claim, or one whose key the map does
-      // not give it: the legacy engine answers it, and says so.
-      owner = 'legacy';
-      r = botAnswerLegacy(raw, st, now, ctx, kn);
-    }
-    r.engine = owner;
-    try{ r.prov = bProvList(r, st, now, kn); }catch(e){ r.prov = []; }
+    var r = bNewAnswer(raw, st, now, ctx || {}) || botAnswerLegacy(raw, st, now, ctx);
+    try{ r.prov = bProvList(r, st, now, botKnowledge(st, now)); }catch(e){ r.prov = []; }
     return r;
   }
 
@@ -2016,112 +1928,220 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var S2 = { id: 'q2', name: 'فيزياء', color: '#7FB3E8', goal: 60, weeklyGoal: 300, archived: false };
     var S3 = { id: 'q3', name: 'كيميا', color: '#8FD6A8', goal: 45, weeklyGoal: null, archived: false };
     var S4 = { id: 'q4', name: 'أحياء', color: '#D59FB3', goal: null, weeklyGoal: null, archived: false };
-    var rec = function(id, sid, o, note, act){ var x = d(o[0], o[1], o[2]); return { id: id, sid: sid, s: x.s, e: x.e, note: note, act: act || null }; };
+    var rec = function(id, sid, o, note){ var x = d(o[0], o[1], o[2]); return { id: id, sid: sid, s: x.s, e: x.e, note: note }; };
     if(kind === 'F2') return { v: 2, subjects: [], sessions: [], breaks: [], active: null };
     if(kind === 'F3') return { v: 2, subjects: [S1], sessions: [rec('f1', 'q1', [0, 9, 25])], breaks: [], active: null };
     // oldest first, the way the app stores them
     if(kind === 'F4') return { v: 2, subjects: [S1, S2], sessions: [rec('g2', 'q2', [41, 11, 30]), rec('g1', 'q1', [40, 10, 40])], breaks: [], active: null };
-    var out = { v: 2, subjects: [S1, S2, S3, S4], active: null,
-      sessions: [rec('a1', 'q1', [0, 16, 60], 'مراجعة'), rec('a2', 'q2', [0, 18, 40]), rec('a3', 'q1', [0, 20, 20]),
-                 rec('a4', 'q1', [1, 17, 65], 'مراجعة'), rec('a5', 'q2', [2, 19, 45]), rec('a6', 'q3', [2, 21, 25]),
+    return { v: 2, subjects: [S1, S2, S3, S4], active: null,
+      sessions: [rec('a1', 'q1', [0, 16, 60]), rec('a2', 'q2', [0, 18, 40]), rec('a3', 'q1', [0, 20, 20]),
+                 rec('a4', 'q1', [1, 17, 65]), rec('a5', 'q2', [2, 19, 45]), rec('a6', 'q3', [2, 21, 25]),
                  rec('a7', 'q1', [3, 16, 55]), rec('a8', 'q4', [3, 20, 35]), rec('a9', 'q2', [4, 17, 60]),
                  rec('b1', 'q1', [5, 18, 40]), rec('b2', 'q3', [5, 20, 30]), rec('b3', 'q4', [6, 16, 50]),
                  rec('b4', 'q1', [7, 19, 70]), rec('b5', 'q2', [8, 17, 35]), rec('b6', 'q3', [9, 21, 45]),
                  rec('b7', 'q1', [10, 16, 60]), rec('b8', 'q4', [10, 19, 25])],
       breaks: [{ id: 'k1', sid: null, s: deps.addDays(t0, 0) + 17 * deps.HOUR, e: deps.addDays(t0, 0) + 17 * deps.HOUR + 10 * 60000 }] };
-    // U-16: every read path binary-searches by start, so the store is kept
-    // ascending (normalize() sorts on the way in). This fixture was newest
-    // first, which put that search past the records and made the "today" cases
-    // read 0د.
-    out.sessions.sort(function(a, b){ return a.s - b.s; });
-    out.breaks.sort(function(a, b){ return a.s - b.s; });
-    return out;
   }
   var BOT_CORPUS = [
     // the eight measured questions, which used to be answered wrong
-    { q: 'هدف اليوم كام؟', fx: 'F1', intent: 'goal' , period: 'day' },
-    { q: 'امتى اكتر وقت بذاكر فيه؟', fx: 'F1', intent: 'peak-hours', contains: ['ساعة', '4 م', '3س 45د', '6س 20د'], notContains: ['أحسن نافذة'] , period: 'all' },
-    { q: 'ايه اطول سلسلة ايام عندي؟', fx: 'F1', intent: 'best-streak', contains: ['أطول سلسلة'], notContains: ['جلسة'] , period: 'all' },
-    { q: 'الشهر اللي فات ذاكرت قد ايه؟', fx: 'F1', intent: 'total', contains: ['الشهر اللي فات'], notContains: ['الشهر ده'] , period: 'month:-1' },
-    { q: 'امبارح ذاكرت قد ايه؟', fx: 'F1', intent: 'total', contains: ['أمس'] , period: 'day:-1', notContains: ['النهاردة'] },
-    { q: 'امتحان الرياضيات بعد اسبوع، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['رياضيات', 'لكل يوم', 'هدف رياضيات الأسبوعي'] , period: 'week', subject: 'q1' },
-    { q: 'نسيت اذاكر خالص', fx: 'F1', intent: 'motivate', contains: ['10 دقايق'] , period: 'day' },
-    { q: 'اقترح خطة', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] , period: 'day' },
+    { q: 'هدف اليوم كام؟', fx: 'F1', intent: 'goal' },
+    { q: 'امتى اكتر وقت بذاكر فيه؟', fx: 'F1', intent: 'peak-hours', contains: ['ساعة', '4 م', '3س 45د', '6س 20د'], notContains: ['أحسن نافذة'] },
+    { q: 'ايه اطول سلسلة ايام عندي؟', fx: 'F1', intent: 'best-streak', contains: ['أطول سلسلة'], notContains: ['جلسة'] },
+    { q: 'الشهر اللي فات ذاكرت قد ايه؟', fx: 'F1', intent: 'total', contains: ['الشهر اللي فات'], notContains: ['الشهر ده'] },
+    { q: 'امبارح ذاكرت قد ايه؟', fx: 'F1', intent: 'total', contains: ['أمس'] },
+    { q: 'امتحان الرياضيات بعد اسبوع، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['رياضيات', 'لكل يوم', 'هدف رياضيات الأسبوعي'] },
+    { q: 'نسيت اذاكر خالص', fx: 'F1', intent: 'motivate', contains: ['10 دقايق'] },
+    { q: 'اقترح خطة', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] },
     // periods
-    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F1', intent: 'total', contains: ['2س'] , period: 'day', notContains: ['25د'] },
-    { q: 'ذاكرت قد ايه الاسبوع ده؟', fx: 'F1', intent: 'total', contains: ['الأسبوع'], period: 'week', notContains: ['4س 45د'] },
-    { q: 'الأسبوع اللي فات', fx: 'F1', intent: 'total', contains: ['الأسبوع اللي فات'] , period: 'week:-1', notContains: ['الأسبوع ده'] },
-    { q: 'الشهر ده', fx: 'F1', intent: 'total', contains: ['الشهر'] , period: 'month', notContains: ['4س 45د'] },
-    { q: 'كل الوقت', fx: 'F1', intent: 'total', contains: ['كل الوقت'] , period: 'all', notContains: ['8س 45د'] },
-    { q: 'اخر 7 ايام', fx: 'F1', intent: 'total', contains: ['آخر 7'] , period: 'lastN', notContains: ['12س 40د'] },
-    { q: 'من 1/12 لـ 5/12', fx: 'F1', intent: 'total', contains: ['–'] , period: 'range' },
-    { q: 'ذاكرت رياضيات امبارح؟', fx: 'F1', intent: 'subject-total', contains: ['رياضيات', 'أمس'] , period: 'day:-1', subject: 'q1' },
-    { q: 'فيزياء الاسبوع ده', fx: 'F1', intent: 'subject-total', contains: ['فيزياء'] , period: 'week', subject: 'q2' },
-    { q: 'كيميا', fx: 'F1', intent: 'subject-total', contains: ['كيميا'] , period: 'day', subject: 'q3' },
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F1', intent: 'total', contains: ['2س'] },
+    { q: 'ذاكرت قد ايه الاسبوع ده؟', fx: 'F1', intent: 'total', contains: ['الأسبوع'] },
+    { q: 'الأسبوع اللي فات', fx: 'F1', intent: 'total', contains: ['الأسبوع اللي فات'] },
+    { q: 'الشهر ده', fx: 'F1', intent: 'total', contains: ['الشهر'] },
+    { q: 'كل الوقت', fx: 'F1', intent: 'total', contains: ['كل الوقت'] },
+    { q: 'اخر 7 ايام', fx: 'F1', intent: 'total', contains: ['آخر 7'] },
+    { q: 'من 1/12 لـ 5/12', fx: 'F1', intent: 'total', contains: ['–'] },
+    { q: 'ذاكرت رياضيات امبارح؟', fx: 'F1', intent: 'subject-total', contains: ['رياضيات', 'أمس'] },
+    { q: 'فيزياء الاسبوع ده', fx: 'F1', intent: 'subject-total', contains: ['فيزياء'] },
+    { q: 'كيميا', fx: 'F1', intent: 'subject-total', contains: ['كيميا'] },
     // streaks and days
-    { q: 'السلسلة كام؟', fx: 'F1', intent: 'current-streak', contains: ['السلسلة'] , period: 'all' },
-    { q: 'افضل يوم عندي', fx: 'F1', intent: 'best-day', contains: ['أفضل يوم'] , period: 'all' },
-    { q: 'اكتر مادة ذاكرتها', fx: 'F1', intent: 'top-subject', contains: ['رياضيات'] , period: 'all', subject: 'q1' },
-    { q: 'اقل مادة', fx: 'F1', intent: 'least-subject', contains: ['كيميا'] , period: 'all', subject: 'q3' },
-    { q: 'امتى اخر مرة ذاكرت كيميا؟', fx: 'F1', intent: 'last-studied', contains: ['كيميا'] , period: 'all', subject: 'q3' },
-    { q: 'نسبة الراحة عندي كام؟', fx: 'F1', intent: 'rest-ratio', contains: ['راحة لكل ساعة'] , period: 'day' },
-    { q: 'هدف الاسبوع كام؟', fx: 'F1', intent: 'week-goal', contains: ['هدف الأسبوع'] , period: 'week' },
+    { q: 'السلسلة كام؟', fx: 'F1', intent: 'current-streak', contains: ['السلسلة'] },
+    { q: 'افضل يوم عندي', fx: 'F1', intent: 'best-day', contains: ['أفضل يوم'] },
+    { q: 'اكتر مادة ذاكرتها', fx: 'F1', intent: 'top-subject', contains: ['رياضيات'] },
+    { q: 'اقل مادة', fx: 'F1', intent: 'least-subject', contains: ['كيميا'] },
+    { q: 'امتى اخر مرة ذاكرت كيميا؟', fx: 'F1', intent: 'last-studied', contains: ['كيميا'] },
+    { q: 'نسبة الراحة عندي كام؟', fx: 'F1', intent: 'rest-ratio', contains: ['راحة لكل ساعة'] },
+    { q: 'هدف الاسبوع كام؟', fx: 'F1', intent: 'week-goal', contains: ['هدف الأسبوع'] },
     // data
-    { q: 'ايه حالة نسختي الاحتياطية؟', fx: 'F1', intent: 'backup-status', contains: ['نسخة'] , period: 'all' },
-    { q: 'عدد السجلات', fx: 'F1', intent: 'records', contains: ['السجلات'] , period: 'all' },
-    // The one known red. activityBreakdown() reads week.study.items, and the
-    // knowledge snapshot builds its periods without asking for items, so the
-    // tags answer is the empty state whatever the records say. The fixture
-    // carries notes on two sessions and the reply still says "no tags". Left
-    // as a marked failure rather than deleted: fixing it changes a reply's
-    // shape, which is outside U-16.
-    { q: 'الانشطة بتاعتي', fx: 'F1', intent: 'tags', contains: ['نشاط'], period: 'week',
-      xfail: 'activityBreakdown reads items the knowledge snapshot never collects, so tags always report empty; see REPORT.md U-16' },
-    { q: 'قارن الاسبوع ده باللي فات', fx: 'F1', intent: 'compare', contains: ['الأسبوع'] , period: 'week' },
+    { q: 'ايه حالة نسختي الاحتياطية؟', fx: 'F1', intent: 'backup-status', contains: ['نسخة'] },
+    { q: 'عدد السجلات', fx: 'F1', intent: 'records', contains: ['السجلات'] },
+    { q: 'الانشطة بتاعتي', fx: 'F1', intent: 'tags', contains: ['نشاط'] },
+    { q: 'قارن الاسبوع ده باللي فات', fx: 'F1', intent: 'compare', contains: ['الأسبوع'] },
     // actions
-    { q: 'ابدا رياضيات', fx: 'F1', intent: 'start', contains: ['رياضيات'], chips: 1 , period: 'day', subject: 'q1' },
-    { q: 'وقف الجلسة', fx: 'F1', intent: 'stop', contains: ['جلسة'] , period: 'day' },
-    { q: 'عايز استراحة', fx: 'F1', intent: 'break', contains: ['استراحة'] , period: 'day' },
+    { q: 'ابدا رياضيات', fx: 'F1', intent: 'start', contains: ['رياضيات'], chips: 1 },
+    { q: 'وقف الجلسة', fx: 'F1', intent: 'stop', contains: ['جلسة'] },
+    { q: 'عايز استراحة', fx: 'F1', intent: 'break', contains: ['استراحة'] },
     // methods
-    { q: 'ازاي احفظ اسرع؟', fx: 'F1', intent: 'method', contains: ['دقيقة'] , period: 'day' },
-    { q: 'اشرحلي طريقة فاينمان', fx: 'F1', intent: 'method', contains: ['اشرح'] , period: 'day' },
-    { q: 'ايه التكرار المتباعد؟', fx: 'F1', intent: 'method', contains: ['راجع'] , period: 'day' },
-    { q: 'ازاي اركز اكتر؟', fx: 'F1', intent: 'method', contains: ['الموبايل'] , period: 'day' },
-    { q: 'طريقة بومودورو', fx: 'F1', intent: 'method', contains: ['25'] , period: 'day' },
-    { q: 'ازاي اذاكر للامتحان؟', fx: 'F1', intent: 'method', contains: ['دقيقة'] , period: 'day' },
+    { q: 'ازاي احفظ اسرع؟', fx: 'F1', intent: 'method', contains: ['دقيقة'] },
+    { q: 'اشرحلي طريقة فاينمان', fx: 'F1', intent: 'method', contains: ['اشرح'] },
+    { q: 'ايه التكرار المتباعد؟', fx: 'F1', intent: 'method', contains: ['راجع'] },
+    { q: 'ازاي اركز اكتر؟', fx: 'F1', intent: 'method', contains: ['الموبايل'] },
+    { q: 'طريقة بومودورو', fx: 'F1', intent: 'method', contains: ['25'] },
+    { q: 'ازاي اذاكر للامتحان؟', fx: 'F1', intent: 'method', contains: ['دقيقة'] },
     // typos and boundaries
-    { q: 'اذاكرت كام النهارده', fx: 'F1', intent: 'total', contains: ['2س'] , period: 'day', notContains: ['25د'] },
-    { q: 'ذاكرت قد اية انهاردة', fx: 'F1', intent: 'total', contains: ['النهاردة'] , period: 'day', notContains: ['25د'] },
-    { q: 'ذكارتي', fx: 'F1', intent: 'unknown' , period: 'day' },
-    { q: 'كلام غير مفهوم تماماً', fx: 'F1', intent: 'unknown', chips: 2, notContains: ['مساعد مذاكرتي'] , period: 'day' },
+    { q: 'اذاكرت كام النهارده', fx: 'F1', intent: 'total', contains: ['2س'] },
+    { q: 'ذاكرت قد اية انهاردة', fx: 'F1', intent: 'total', contains: ['النهاردة'] },
+    { q: 'ذكارتي', fx: 'F1', intent: 'unknown' },
+    { q: 'كلام غير مفهوم تماماً', fx: 'F1', intent: 'unknown', chips: 2, notContains: ['مساعد مذاكرتي'] },
     // empty state
-    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F2', intent: 'total', contains: ['مفيش مذاكرة'] , period: 'day', notContains: ['2س'] },
-    { q: 'هدف اليوم كام؟', fx: 'F2', intent: 'goal' , period: 'day' },
-    { q: 'اقترح خطة', fx: 'F2', intent: 'plan', contains: ['راحة', 'افتراضي'], notContains: ['متوسط جلساتك'] , period: 'day' },
-    { q: 'السلسلة كام؟', fx: 'F2', intent: 'current-streak', contains: ['السلسلة'] , period: 'all' },
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F2', intent: 'total', contains: ['مفيش مذاكرة'] },
+    { q: 'هدف اليوم كام؟', fx: 'F2', intent: 'goal' },
+    { q: 'اقترح خطة', fx: 'F2', intent: 'plan', contains: ['راحة', 'افتراضي'], notContains: ['متوسط جلساتك'] },
+    { q: 'السلسلة كام؟', fx: 'F2', intent: 'current-streak', contains: ['السلسلة'] },
     // one short session today
-    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F3', intent: 'total', contains: ['25د'] , period: 'day', notContains: ['2س'] },
-    { q: 'اكتر مادة', fx: 'F3', intent: 'top-subject', contains: ['رياضيات'] , period: 'all', subject: 'q1' },
-    { q: 'اقترح خطة', fx: 'F3', intent: 'plan', contains: ['جلسة', 'من بياناتك', 'مفيش هدف'] , period: 'day' },
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F3', intent: 'total', contains: ['25د'] },
+    { q: 'اكتر مادة', fx: 'F3', intent: 'top-subject', contains: ['رياضيات'] },
+    { q: 'اقترح خطة', fx: 'F3', intent: 'plan', contains: ['جلسة', 'من بياناتك', 'مفيش هدف'] },
     // stale data: everything is 40 days old
-    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F4', intent: 'total', contains: ['مفيش مذاكرة'] , period: 'day' },
-    { q: 'ذاكرت قد ايه كل الوقت', fx: 'F4', intent: 'total', contains: ['1س'] , period: 'all', notContains: ['12س'] },
-    { q: 'السلسلة كام؟', fx: 'F4', intent: 'current-streak', contains: ['السلسلة'] , period: 'all' },
-    { q: 'اقترح خطة', fx: 'F4', intent: 'plan', contains: ['راحة', 'مفيش هدف'] , period: 'day' },
+    { q: 'ذاكرت قد ايه النهارده؟', fx: 'F4', intent: 'total', contains: ['مفيش مذاكرة'] },
+    { q: 'ذاكرت قد ايه كل الوقت', fx: 'F4', intent: 'total', contains: ['1س'] },
+    { q: 'السلسلة كام؟', fx: 'F4', intent: 'current-streak', contains: ['السلسلة'] },
+    { q: 'اقترح خطة', fx: 'F4', intent: 'plan', contains: ['راحة', 'مفيش هدف'] },
     // plurals
-    { q: 'ذاكرت قد ايه كل الوقت', fx: 'F1', intent: 'total', notContains: ['2 جلسة'] , period: 'all' },
-    { q: 'عدد السجلات', fx: 'F3', intent: 'records', contains: ['جلسة'] , period: 'all' },
-    { q: 'كل الوقت', fx: 'F3', intent: 'total', notContains: ['جلسة واحدة'] , period: 'all' },
+    { q: 'ذاكرت قد ايه كل الوقت', fx: 'F1', intent: 'total', notContains: ['2 جلسة'] },
+    { q: 'عدد السجلات', fx: 'F3', intent: 'records', contains: ['جلسة'] },
+    { q: 'كل الوقت', fx: 'F3', intent: 'total', notContains: ['جلسة واحدة'] },
     // English mode
-    { q: 'how much did I study today?', fx: 'F1', intent: 'total', contains: ['النهاردة'] , period: 'day' },
-    { q: 'suggest a plan', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] , period: 'day' },
-    { q: 'my streak', fx: 'F1', intent: 'current-streak', contains: ['السلسلة'] , period: 'all' },
-    { q: 'start math', fx: 'F1', intent: 'start', contains: ['رياضيات'] , period: 'day', subject: 'q1' },
+    { q: 'how much did I study today?', fx: 'F1', intent: 'total', contains: ['النهاردة'] },
+    { q: 'suggest a plan', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] },
+    { q: 'my streak', fx: 'F1', intent: 'current-streak', contains: ['السلسلة'] },
+    { q: 'start math', fx: 'F1', intent: 'start', contains: ['رياضيات'] },
     // sequences: context carries across turns
     { seq: ['ذاكرت رياضيات امبارح؟', 'وكم الاسبوع ده؟', 'وامبارح؟'], fx: 'F1', intents: ['subject-total', 'subject-total', 'subject-total'],
       contains: ['رياضيات'], subjectKept: 'q1' }
   ];
 
+  /* ---------- the assistant sheet: wiring only, the thinking is above ------- */
+  (function(){
+    var msgs = document.getElementById('botMsgs'), chips = document.getElementById('botChips'),
+        inp = document.getElementById('botIn'), sh = document.getElementById('shBot'), greeted = false;
+    var ctx = { period: null, subject: null, intent: null, turns: 0 };
+    function en(){ try{ return !!(window.MZK_LANG && window.MZK_LANG.active()); }catch(e){ return false; } }
+    // v18 (I5): the transcript is a static region too. It used to be written
+    // in whichever language was active at the time and then left there, so
+    // switching back to Arabic left an English conversation inside an Arabic
+    // sheet. Every bubble is now recorded and replayed on a language change.
+    var botLog = [], botChipsLast = [];
+    function sayTextRaw(t, who){
+      var d = document.createElement('div');
+      d.className = 'bm ' + (who || 'bot');
+      d.textContent = t;
+      msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+      return d;
+    }
+    function sayHtmlRaw(html){
+      var d = document.createElement('div');
+      d.className = 'bm bot rich';
+      d.innerHTML = html;
+      msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+      return d;
+    }
+    function sayText(t, who){ sayTextRaw(t, who); botLog.push({ kind: 'text', v: t, who: who }); }
+    function sayLang(ar, en_, who){
+      sayTextRaw(en() ? en_ : ar, who);
+      botLog.push({ kind: 'lang', ar: ar, en: en_, who: who });
+    }
+    function sayHtml(html, reply){ sayHtmlRaw(html); botLog.push({ kind: 'reply', r: reply }); }
+    function replayBot(){
+      if(!msgs) return;
+      msgs.textContent = '';
+      for(var i = 0; i < botLog.length; i++){
+        var e = botLog[i];
+        if(e.kind === 'text') sayTextRaw(e.v, e.who);
+        else if(e.kind === 'lang') sayTextRaw(en() ? e.en : e.ar, e.who);
+        else if(e.kind === 'reply' && e.r) sayHtmlRaw(botHtml(e.r, en()));
+      }
+      setChips(botChipsLast);
+    }
+    function setChips(list){
+      botChipsLast = list || [];
+      chips.textContent = '';
+      for(var i = 0; i < list.length; i++){
+        (function(c){
+          var b = document.createElement('button');
+          b.type = 'button';
+          // the label may carry the user's own subject name: mark it raw so the
+          // translator and the coverage check both leave it alone (v16 D-01)
+          b.innerHTML = botMarkNames(en() ? c.t.en : c.t.ar, (deps.load().subjects || []).map(function(x){ return x.name; }));
+          b.onclick = function(){ doChip(c); };
+          chips.appendChild(b);
+        })(list[i]);
+      }
+    }
+    function doChip(c){
+      deps.haptic(8);
+      var st = deps.load();
+      if(c.op === 'ask'){ ask(c.q); return; }
+      if(c.op === 'start'){
+        if(c.sid) deps.startSubject(c.sid);
+        sayLang('بدأت ' + (c.sid ? deps.subjectName(deps.load(), c.sid) : ''), 'Started ' + (c.sid ? deps.subjectName(deps.load(), c.sid) : ''));
+        setChips([{ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: c.sid },
+                  { t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+        return;
+      }
+      if(c.op === 'target'){
+        if(c.sid && !deps.load().active) deps.startSubject(c.sid);
+        deps.setTarget(c.mins);
+        sayLang('الهدف: ' + c.mins + ' د', 'Target: ' + c.mins + 'm');
+        return;
+      }
+      if(c.op === 'stop'){ deps.stopAll(); return; }
+      if(c.op === 'break'){ deps.toggleBreak(); return; }
+      if(c.op === 'stats'){ deps.closeSheet(); deps.openStats(); return; }
+      if(c.op === 'sessions'){ deps.closeSheet(); deps.openSessions(); return; }
+      if(c.op === 'subjects'){ deps.closeSheet(); deps.openSubjects(); return; }
+      if(c.op === 'goal'){ deps.openGoalSheet(); return; }
+      if(c.op === 'export'){ deps.doExport(); return; }
+    }
+    function ask(raw){
+      var q = String(raw || '').trim();
+      if(!q) return;
+      sayText(q, 'me');
+      inp.value = '';
+      var st = deps.load(), now = Date.now(), r = null;
+      try{ r = botAnswer(q, st, now, ctx); }catch(e){ r = null; }
+      if(!r){ sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.'); return; }
+      sayHtml(botHtml(r, en()), r);
+      // C-05: context carries until the sheet closes (mzk-bot-open resets it).
+      // ctx.turns counts the turns in this conversation; nothing expires them.
+      ctx.intent = r.intent;
+      ctx.turns = (ctx.turns || 0) + 1;
+      if(r.slots){
+        if(r.slots.subject) ctx.subject = r.slots.subject;
+        var pp = null;
+        try{ pp = botPeriod(q, st, now); }catch(e){}
+        if(pp) ctx.period = pp;
+      }
+      if(r.chips && r.chips.length) setChips(r.chips);
+      else setChips([]);
+    }
+    document.addEventListener('mzk-bot-open', function(){
+      deps.openSheet(sh);
+      if(!greeted){
+        greeted = true;
+        sayLang('اهلا! اسألني عن وقت مذاكرتك، او اطلب خطة، او قولي "ابدأ [اسم المادة]".',
+                'Hi. Ask about your study time, or for a plan.');
+        setChips([{ t: S('ذاكرت قد إيه النهاردة؟', 'How much did I study today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' },
+                  { t: S('اقترح خطة', 'Suggest a plan'), op: 'ask', q: 'اقترح خطة' },
+                  { t: S('ازاي أحفظ أسرع؟', 'How do I remember faster?'), op: 'ask', q: 'ازاي احفظ اسرع؟' }]);
+      }
+      ctx.period = null; ctx.subject = null; ctx.intent = null; ctx.turns = 0;
+    });
+    document.addEventListener('mzk-lang', function(){ try{ replayBot(); }catch(e){} });
+    document.getElementById('botSend').addEventListener('click', function(){ ask(inp.value); });
+    inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); ask(inp.value); } });
+    // exposed for the diagnostics corpus, and only there
+    window.MZK_BOT = { ask: ask, answer: botAnswer, html: botHtml, plain: botPlain, knowledge: botKnowledge };
+  })();
   // ---- the seam: everything the app is allowed to call ---------------------
   return {
     answer: botAnswer,
@@ -2132,18 +2152,6 @@ window.MZK_ASSIST_FACTORY = function(deps){
     fx: botFx,
     methods: BOT_METHODS,
     period: botPeriod,
-    markNames: botMarkNames,
-    // U-18: the sheet wiring that used to live below moved to ui.js and needs
-    // the bilingual helper, so the pure surface carries it.
-    S: S,
-    coverage: coverage,
-    // U-19: the shell, the assistant and the cache name are three literals
-    // that must be bumped together. The app checks this one against its own
-    // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
-    // quietly.
-    version: 'v24.6.2',
-    owner: BOT_OWNER,
-    routeKey: botRouteKey,
-    knowledgeBuilds: function(){ return knBuilds; }
+    markNames: botMarkNames
   };
 };

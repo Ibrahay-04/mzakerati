@@ -22,13 +22,11 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.6.2';
+var CACHE = 'mzakerati-v24.5';
 var ASSETS = [
   './',
   './index.html',
-  './storage.js',
   './assistant.js',
-  './ui.js',
   './manifest.webmanifest',
   './icon.svg',
   './icon-180.png',
