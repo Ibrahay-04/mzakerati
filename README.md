@@ -1,49 +1,148 @@
-# Mzakrati (مذاكرتي)
+<div align="center">
 
-An offline-first Arabic study tracker. It records time per subject, session by session, and shows where the time went. No framework, no build step, no server, and nothing leaves the device.
+# مذاكرتي · Mzakrati
 
-**[Open the app](https://ibrahay-04.github.io/mzakerati/)**
+**A study timer that keeps your own record: every session, every subject, every hour, on your phone, offline.**
 
-## Install it on your device
+Arabic, right to left, installs from the browser like an app. Sessions, breaks, goals, detailed statistics, and an assistant that answers from your own numbers.
 
-The app is a PWA, so it installs from the browser and runs from the home screen like any other app.
+[Open the app](https://ibrahay-04.github.io/mzakerati/)
 
-- **iPhone**: open the link in Safari, tap the share button, and choose "Add to Home Screen".
-- **Android**: open the link in Chrome, and from the menu choose "Install app" or "Add to Home Screen".
+</div>
 
-After that it opens from its icon like any app, and it works with no internet.
+![The home screen: a session running, today's total, the day goal and the streak](docs/home.png)
+
+## What it is
+
+Mzakrati (مذاكرتي, "my studying") records study time per subject, session by session, and shows where the hours went.
+
+It is built for a phone held in one hand. Start a session with one tap, stop it with another, and read the day's total without opening anything else. All of it is stored in the browser's own database on the device: no account, no server, no analytics, and no request to any other site.
+
+It was written for one student's real study routine and is used daily, so it favours a fast tap over a settings screen. The interface is Arabic and right to left only.
+
+## Install it
+
+The app is a PWA. It installs from the browser and then opens from its icon like any other app.
+
+- **iPhone**: open the link in Safari, tap the share button, then "Add to Home Screen".
+- **Android**: open the link in Chrome, then from the menu "Install app" or "Add to Home Screen".
+
+After the first load it works with no internet at all. There is also a shortcut from the installed icon straight to the statistics screen.
 
 ## What it does
 
-- **Sessions**: start a session from a subject, stop it and save it. A session can carry a short note and an optional target in minutes; when the target is reached the app chimes once and, if notifications are allowed, posts one. If you forget to stop it, edit the end time later.
-- **Breaks**: counted next to study time, and reported as rest per hour of study.
-- **Goals**: a daily goal, a weekly goal, and per subject a session goal and a weekly target, each with its own progress bar.
-- **Subjects**: each one has a colour, a goal and a weekly target; archiving a subject keeps its history.
-- **Stats**: day, week, month and all time, each compared with the previous period; a daily chart for the last 14 or 30 days, an hours heatmap, the day streak, the best day, and a breakdown by subject.
-- **Assistant**: answers questions about your own numbers, offline.
-- **Summary image**: 1080×1920 or 1080×1080, drawn on the device from the same numbers on screen, to save or share.
-- **Backup**: a JSON backup with a checksum, a CSV export, and snapshots you can restore.
-- **Overlap check**: the data card says when two records share minutes, because that is the one way to inflate your own history without noticing.
+### Tracking
 
-## How it is served
+- **One tap to start, one to save.** The subject you studied last is always one tap away, so the common case costs nothing.
+- **A session can carry a note and a target.** Notes have quick chips (review, problem solving, lecture, summary, practice). A target in minutes chimes once when it is reached and posts a notification if notifications are allowed. The screen is kept awake while a session runs.
+- **Forgot to stop it?** Fix the end time afterwards from the end-time sheet, or log the whole session after the fact with its start and end. Nothing is lost, and nothing is guessed.
+- **A clash is caught before it is saved.** Two records cannot share minutes by accident: the app checks the interval you are entering against everything already recorded, including the running timer.
+- **Breaks are measured, not guessed.** Break minutes are tracked beside study time and reported as rest per hour of study, so a long day is not mistaken for a long day of work.
 
-GitHub Pages serves the root of `main` at https://ibrahay-04.github.io/mzakerati/. There is no build step and no CI: the files in the repository are the files the site serves. Every path in the app is relative (`./...`), so it runs unchanged from the `/mzakerati/` subpath, and the service worker's scope is `./`.
+### Goals
 
-Open it over http(s). On `file://` the app still runs, but the service worker does not register, so there is no offline shell.
+- A **daily total** and a **weekly total**, each with its own progress bar.
+- Per subject, a **daily goal** and a **weekly target**, so a neglected subject shows up before the exam does.
+- The **streak** counts days in a row with any study, and the home screen shows the last seven days as a strip you can tap.
+- No guilt banners. A missed goal is shown as a number, not as a notification.
 
-## The five files that ship
+### Statistics
 
-- `index.html` (about 555 KB): the shell, the CSS, every screen (home, sessions, subjects, stats and the sheets), the statistics, the export and import, and the service-worker registration. It still owns the app's live state.
-- `storage.js`: `window.MZK_STORAGE(deps)`. The database handle and the schema: open, get, put, delete, get all, the record validators, the state normaliser, the migration and the stamp helpers. It does not own the live state.
-- `ui.js`: `window.MZK_UI_FACTORY()`. The assistant sheet wiring: messages, chips, the input, the transcript log and its replay, and the `window.MZK_BOT` handle the diagnostics use.
-- `assistant.js`: `window.MZK_ASSIST_FACTORY(deps)`. The assistant. A pure function of the state snapshot: no DOM, no storage, no network.
-- `sw.js`: the service worker. The precache list, network-first navigation with a 2.5 second cap, stale-while-revalidate for static assets, and a cache name that every release bumps.
+![Statistics: the week against the previous week, the streak, and the split by subject](docs/stats.png)
 
-No modules and no bundler: each script publishes one name on `window`, and the app calls the factory once and keeps the result. The code is ES5 on purpose (no arrow functions, no `let`/`const`, no template literals), because it has to run on the browsers these phones actually have.
+- **Day, week, month and all time**, each compared with the period before it.
+- A **daily chart** for the last 14 or 30 days, an **hours heatmap**, the **streak** (current and best), the **best day**, and the **share of each subject**.
+- An **activity breakdown** built from your own notes, so "review" and "problem solving" can be compared.
+- Every chart is tappable: tap a bar or a cell to see the records behind it.
 
-The rest of the repository is assets: `manifest.webmanifest` (install metadata, one shortcut to the stats screen, splash colours), eight `ibm-plex-arabic-*.woff2` files (weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin rather than another site), the icons (`icon.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable.svg`, `icon-maskable-512.png`), `screenshot-home.png` for the install prompt, and `docs/` with the screen images.
+### The assistant
 
-## Storage
+![The assistant answering from the device's own numbers](docs/assistant.png)
+
+- Ask in Arabic about your own data: today, a named period, a subject, the busiest hour, the plan for the rest of the day.
+- It is **offline and deterministic**. It reads nothing from the network and computes from the same numbers on screen.
+- It carries **ten study methods** (Pomodoro, spaced repetition, active recall, Feynman, interleaving, Leitner boxes, sleep, exam triage, focus, summarising notes), each tied to the data point that justifies it.
+- If the assistant file is missing, the app still boots and still tracks. Only the assistant is gone.
+
+### Your data
+
+- **A backup file you can check.** JSON with a SHA-256 checksum over the canonical data, so export, import and export again always agree. Import verifies the checksum first, refuses a file from a newer build, and replaces rather than merges.
+- **Snapshots before anything destructive.** A whole-state copy is taken before every delete and every import, and can be restored from the data card without reloading the page.
+- **CSV export** of sessions and breaks, guarded against spreadsheet formula injection.
+- **An overlap check.** The data card says when two records share minutes, because that is the one way to inflate your own history without noticing.
+- **Save health is visible.** A failed write is retried and reported instead of failing silently while the timer keeps running.
+
+### On the phone
+
+![Subjects with their goals and weekly progress](docs/subjects.png)
+
+- **Responsive, CSS only**: phone, tablet and desktop layouts from the same markup.
+- **Installable and offline**: a service worker precaches the shell; a navigation gets 2.5 seconds of network before the cached page paints.
+- **Updates never happen under your hands**: a new version parks in the waiting state and the page offers a bar that swaps it when you tap.
+- **Every control is at least 44×44**, with haptics and reduced-motion support.
+
+## How it was built
+
+The repository's first commit is from 15 December 2026, and v24.6.5 landed on 17 December 2026: 77 commits, and a changelog that runs from v2 to v24.6.5. In order:
+
+- **Day one: one file.** The app started as a single `index.html` PWA with a timer, subjects and sessions. No framework, no build step, no dependencies. It still ships as plain files and still has none.
+- **v2 to v4: the cases that hurt.** Live-tick sync, clash checks across sessions and the running timer, a mis-tap discard, a backup nudge, session notes and targets, the day goal and the streak badge. Then guards around switching subjects mid-session, a past-break button, and an import that always asks when a timer is running.
+- **v5 to v10: the design pass.** An iOS dark redesign and the statistics screen; IBM Plex Sans Arabic, cached for offline use; micro-interactions and haptics; then Obsidian Black and Royal Gold, squircle dials, capsule charts and the seven-day strip. The icons were redrawn to match, including maskable ones.
+- **v11: the storage rewrite.** Records moved to IndexedDB, one per key, with aggregates computed once instead of scanning the history. The service worker and a content security policy were hardened in the same pass.
+- **v12 to v16.1: the assistant and the languages.** Break targets, system notifications, weekly goals, the activity breakdown, period navigation, then the local study assistant and an English toggle. The assistant grew a corpus of cases that runs against a fixture state, v15 moved the font onto the app's own origin so nothing is fetched from another site, and v16.1 closed the last of the English coverage.
+- **v18: the correction.** A full pass against a written contract: 32 items and 108 checks, closing the gap between what the app says and what it does, and every tap target brought to 44×44.
+- **v20 to v23.5: subtraction and fit.** English was removed completely (Arabic only, right to left); the summary image arrived; the backup banner went; responsive sizes were done in CSS alone; the dial ring and its label were put on one centre; and the assistant stopped asking an API anything and computed from the device's numbers.
+- **v24 to v24.5: the split.** The assistant moved to `assistant.js` to keep `index.html` under its size ceiling, the version and the cache name started reporting the real build, and the assistant became a floating button. v24.5 was sixteen fixes, mostly around deletes that came back and answers that guessed.
+- **v24.6: the rewrite that was rolled back.** An infrastructure rewrite shipped as v24.6, and the history and the streak stopped showing. Two hotfixes did not settle it, so the whole thing was reverted to v24.5, which is what `Revert to v24.5` in the history is.
+- **v24.6.3 to v24.6.5: the same rewrite, landed properly.** Storage moved out to `storage.js` with a per-day rollup, errors were contained instead of blanking a screen, then eleven defects were fixed in v24.6.4, and two more in v24.6.5: a break's minutes no longer count as study time, and a read that throws no longer opens the app as a new install.
+
+Every release is in the [changelog](#changelog), and releases from v2 through v16.1 are in the commit messages.
+
+## For developers
+
+The whole app is four scripts and a service worker. There is no build step and no CI: the files in the repository are the files the site serves.
+
+### Start here
+
+Read these in this order and the rest follows. Line numbers are from v24.6.5.
+
+1. **`index.html:7942` `boot()`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
+2. **`index.html:4471` `render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
+3. **`index.html:3109` `persist()`, `:3128` `flushPersist()`, `:2444` `writeDelta()`**: how a tap becomes a stored record. The write is a delta, never a rewrite of the history.
+4. **`index.html:2953` `hydrateState()` and `:2328` `loadAll()`**: how the stored history becomes the live state, including what happens when the read fails.
+5. **`index.html:5191` `renderStats()` with `:3703` `periodStats()`**: how the numbers on the statistics screen are computed.
+6. **`index.html:8957` `runDiagnosticsInner()`**: the checks. If you change something, this is where you prove it still works.
+7. **`assistant.js`**, then **`storage.js`**, then **`ui.js`**, then **`sw.js`**: each has a header that states what it owns and what it deliberately does not.
+
+### The repository
+
+| File | Size | What it owns |
+| --- | --- | --- |
+| `index.html` | 10,742 lines | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
+| `storage.js` | 376 lines | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `ui.js` | 147 lines | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
+| `assistant.js` | 2,152 lines | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `sw.js` | 175 lines | The precache list, network-first navigation with a 2.5 second cap, stale-while-revalidate for assets, and the cache name. |
+| `manifest.webmanifest` | | Install metadata, the statistics shortcut, splash colours. |
+| `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
+| `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
+| `docs/` | | The screen images this page uses. |
+
+No modules and no bundler: each script publishes one name on `window`, the app calls the factory once and keeps the result. The code is ES5 on purpose (no arrow functions, no `let`/`const`, no template literals), because it has to run on the browsers these phones actually have.
+
+### How a tap becomes a stored record
+
+1. A control calls `save(state)` with the state it just changed.
+2. `save` bumps a revision, writes a small mirror to `localStorage` so the next cold start can paint before IndexedDB answers, and schedules a write.
+3. The write coalesces at 140 ms, so holding a button does not cost a transaction per frame.
+4. `writeDelta` compares the live state against a stamp map of what is already on disk, and writes only the records that changed, only the days those records touch, and the `meta` record when the timer changed.
+5. Each touched day's rollup and the all-time aggregate are updated in the same transaction as the records they describe.
+
+### How it is served
+
+GitHub Pages serves the root of `main`. Every path in the app is relative (`./...`), so it runs unchanged from the `/mzakerati/` subpath, and the service worker's scope is `./`. Open it over http(s): on `file://` the app still runs, but the service worker does not register, so there is no offline shell.
+
+### The stored state
 
 One IndexedDB database, `mzakerati_db`, at version 3. Records live one per key, so a write costs the change rather than the history.
 
@@ -52,13 +151,13 @@ Object stores:
 - `subjects`: keyPath `id`.
 - `sessions`: keyPath `id`, index `byStart` on `s`.
 - `breaks`: keyPath `id`, index `byStart` on `s`.
-- `meta`: three out-of-line keys. `main` holds `{v, active, clearedAt}`, the small object that describes the running timer and the schema number. `rollup` holds `{v, updatedAt}`, the rollup's version and freshness. `settings` holds the settings record: the two goals, mute, snooze, last export, the change counter, the backup-banner flags and the persisted flag.
+- `meta`: three out-of-line keys. `main` holds `{v, active, clearedAt}`. `rollup` holds `{v, updatedAt}`. `settings` holds the two goals, mute, snooze, last export, the change counter, the backup-banner flags and the persisted flag.
 - `rollup`: keyPath `k`, one record per local day: `{k, studyMs, brkMs, byHour[24], bySubj{sid: ms}, sessBySubj{sid: count}, sessions, breaks, longest, longestFull}`.
-- `snapshots`: autoIncrement `id`, `{label, at, state}`: a whole pre-mutation copy of the state.
-- `logs`: autoIncrement `id`: the error ring, written out so the error that blanked a screen survives a reload.
-- `state`: the v1 whole-state record, out-of-line key. Nothing writes it any more. It stays as the fallback for a build still open in another tab, and nothing deletes it.
+- `snapshots`: autoIncrement `id`, `{label, at, state}`.
+- `logs`: autoIncrement `id`, the error ring, written out so the error that blanked a screen survives a reload.
+- `state`: the v1 whole-state record. Nothing writes it any more; it stays as the fallback for a build still open in another tab.
 
-The stored state, schema 3:
+The state, schema 3:
 
 ```js
 {
@@ -73,55 +172,49 @@ The stored state, schema 3:
 }
 ```
 
-`s` and `e` are epoch milliseconds, `note` is capped at 40 characters, and `upd` is the per-record last-write stamp. `upd` is what settles a collision between two copies of the same record: the higher stamp wins, whatever the change was.
+`s` and `e` are epoch milliseconds, `note` is capped at 40 characters, and `upd` is the per-record last-write stamp, which settles a collision between two copies of the same record: the higher stamp wins.
 
 What the storage layer enforces:
 
-- **Schema 3, migrated at read time.** A v1 record becomes v2 and then v3. The v3 step adds `upd` to every record: a session or a break takes its own end time as the stamp, a subject takes 0 so any later edit beats it.
-- **A newer record is read-only.** If the stored `v` is higher than this build's `SCHEMA`, the page reads it, never writes it, and says so on screen. It does not rebuild a newer record in the older shape and stamp it with the older number.
-- **A record is kept only if it is a real interval**: end after start, no longer than 24 hours, starting after 2000, not in the future. A session whose subject is gone keeps its minutes on one archived subject called مادة قديمة (`id: 'old-subject'`). A duplicated id gets a fresh one. The caps (500 subjects, 250,000 records, newest kept) bound what a hostile file can ask for; the app itself cannot reach them.
-- **Writes are deltas.** A write compares the live state against a stamp map of what is already on disk, then writes only the records that changed, only the days those records touch, and the `meta` record when the timer changed. A save never rewrites the history.
-- **The rollup is derived data, written in the same transaction as the records it describes.** It is rebuilt from the records at boot when it is missing, when its stored version is below `ROLLUP_V` (2), or when its `updatedAt` is older than the newest record, so a crash between a record write and a rollup write cannot leave a rollup that disagrees with the records. Day and all-time answers read the rollup instead of scanning the history.
-- **The first frame comes from a small mirror.** `localStorage['study.boot.v2']` holds the running timer, the subject list, the two goals, the mute flag and a revision, which is enough for the home cards to paint before IndexedDB answers; the totals wait for the database. The old `study.v1` key is still read, and `study.migrated.v2` records that the one-time move happened. Settings have their own mirror, `study.settings.v1`, holding the three values the first paint needs.
-- **One-time v1 move.** On the first boot with the new shape, the old whole-state record is read, normalised and written into the per-record stores, and the old record is left exactly as it was.
-- **A slow database does not hold the app hostage.** If the open has not answered in 2.5 seconds, the page paints from the mirror and marks itself late; when the open lands it reads the stored history, unions it with what the page already has, writes the union once, and only then lets writes through.
-- **One write per burst of taps.** The persist timer coalesces at 140 ms, so holding a button does not cost a transaction per frame.
+- **Schema 3, migrated at read time.** A v1 record becomes v2 and then v3, which adds `upd`: a session or a break takes its own end time, a subject takes 0 so any later edit beats it.
+- **A newer record is read-only.** If the stored `v` is higher than this build's `SCHEMA`, the page reads it, never writes it, and says so on screen.
+- **A record is kept only if it is a real interval**: end after start, no longer than 24 hours, starting after 2000, not in the future. A session whose subject is gone keeps its minutes on one archived subject, مادة قديمة (`id: 'old-subject'`). A duplicated id gets a fresh one. The caps (500 subjects, 250,000 records, newest kept) bound what a hostile file can ask for.
+- **The rollup is derived data, written with the records it describes.** It is rebuilt at boot when it is missing, when its stored version is below `ROLLUP_V`, or when its `updatedAt` is older than the newest record, so a crash between a record write and a rollup write cannot leave the two disagreeing.
+- **The first frame comes from a small mirror.** `localStorage['study.boot.v2']` holds the running timer, the subject list, the two goals, the mute flag and a revision, which is enough for the home cards to paint before IndexedDB answers.
+- **A slow database does not hold the app hostage.** If the open has not answered in 2.5 seconds, the page paints from the mirror, marks itself late, and merges the stored history when the open lands.
 
-## Backup, import and snapshots
+### Backup, import and snapshots
 
-- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app: 'mzakerati', v: 1, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, active, dayGoal, weekGoal, settings, integrity}`. `integrity` is `sha256-<hex>` over a canonical form of the data (fixed field order, normalised values), not over the file bytes, so export, import and export again always agree. It is an unkeyed checksum: it catches a truncated or edited file, not a deliberate forgery. A file with no `integrity` field imports as it always did, and the v11.1 canonical form, which carries no weekly fields, is still accepted.
-- **Import** refuses a file whose `schema` is newer than the build's, verifies the checksum before it touches anything, takes an `import` snapshot of the state it is about to replace, and replaces rather than merges.
-- **CSV export** of sessions and breaks: date, kind, subject, from, to, minutes, the same duration string the app shows, and the note. A cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`, so a spreadsheet cannot run it.
-- **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once the store passes 20,000 records. They are listed, restored and deleted from the data card.
+- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, active, dayGoal, weekGoal, settings, integrity}`. `integrity` is `sha256-<hex>` over a canonical form of the data, not over the file bytes. It catches a truncated or edited file, not a deliberate forgery. A file with no `integrity` field still imports.
+- **Import** refuses a newer `schema`, verifies the checksum before touching anything, takes an `import` snapshot of the state it is about to replace, and replaces rather than merges.
+- **CSV export** of sessions and breaks: date, kind, subject, from, to, minutes and the note. A cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
+- **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once the store passes 20,000 records.
 - **The backup nudge is not assumed.** Exporting asks whether the file actually landed, and only a yes records the date.
 
-## The assistant
+### The assistant
 
-`assistant.js` is a factory. `window.MZK_ASSIST_FACTORY(deps)` returns `{answer, knowledge, html, plain, corpus, fx, methods, period, markNames, S, coverage, version, owner, routeKey, knowledgeBuilds}`. It reads nothing from the DOM, writes nothing to storage and calls nothing on the network; everything it needs from the app arrives in `deps`. If the file is missing the app still boots and still tracks; only the assistant is gone.
+`assistant.js` is a factory. `window.MZK_ASSIST_FACTORY(deps)` returns `{answer, knowledge, html, plain, corpus, fx, methods, period, markNames, S, coverage, version, owner, routeKey, knowledgeBuilds}`.
 
 A question goes through three stages: normalise, extract, score. One knowledge snapshot is built per question and shared by the router, both engines and the provenance lines.
 
 Two engines answer, and the ownership is declared rather than implied:
 
-- `BOT_OWNER` maps each intent to `new` or `legacy`. `new` is the reasoning engine; `legacy` is the older path, kept for the questions it already answers correctly.
+- `BOT_OWNER` maps each intent to `new` (the reasoning engine) or `legacy` (the older path, kept for the questions it already answers correctly).
 - One intent is split by reading: `total` over all time belongs to `new` as `total:all`, and `total` over a named period stays on `legacy`.
 - Every reply carries `r.engine`, so any answer can be traced to the engine that produced it.
 
-The assistant also carries:
+`BOT_CORPUS` holds 61 cases, 60 questions and one three-turn sequence, each with the intent, the facts the answer must contain and the fixture state it runs against. One case is recorded as a known failure: the tags answer reads items the knowledge snapshot never collects.
 
-- `BOT_METHODS`: ten study methods (Pomodoro, spaced repetition, active recall, Feynman, interleaving, Leitner boxes, sleep, exam triage, focus, summarising notes), each with its steps, the reason behind it, and the data point it ties its advice to.
-- `BOT_CORPUS`: 61 cases, 60 questions and one three-turn sequence, each with the intent, the facts the answer must contain and the fixture state it runs against. One case is recorded as a known failure: the tags answer reads items the knowledge snapshot never collects, so it reports empty.
+### When something goes wrong
 
-## When something goes wrong
-
-- `?safe=1` opens the subjects screen, and with it the data card with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
+- `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics suite ships inside `index.html` and runs from `window.APP.runDiagnostics()`. It runs in its own scratch database (`mzakerati_diag`), puts `localStorage` back to exactly what it held, and nothing it does lands in the real store.
-- Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup, instead of failing silently while the timer keeps running.
-- Errors go to an in-memory ring and to the `logs` store, so the one that blanked a screen is still readable after a reload.
-- A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap, never under the user's hands.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 102 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
+- Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
+- A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
 
-## Release rule
+### Release rule
 
 One release touches four literals in one commit, so they cannot disagree:
 
@@ -130,11 +223,11 @@ One release touches four literals in one commit, so they cannot disagree:
 - `version` in `assistant.js`
 - the release entry in this file
 
-The app compares the assistant's `version` against `APP_VERSION` at boot and logs a mismatch. The data card prints `APP_VERSION` only; it does not print a cache name it cannot verify from the page.
+The app compares the assistant's `version` against `APP_VERSION` at boot and logs a mismatch. The data card prints `APP_VERSION` only.
 
 **Log rule**: every release gets a `### vN` heading, its first bullet is always the cache name, and after it a bullet for each change the user sees or feels. No bullet without code that changes with it.
 
-## Try it locally
+### Run it locally
 
 ```sh
 python3 -m http.server 8000
@@ -144,7 +237,7 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.3**.
+Latest release **v24.6.5**.
 
 ### v24.6.5: a break counts as a break
 - Cache `mzakerati-v24.6.5`: a break's minutes go to the break total instead of the study total. Recording one used to add its length to the day's study time and to the day's session count, and to the all-time figures, until the day's totals were rebuilt; deleting one took the minutes off study instead.
