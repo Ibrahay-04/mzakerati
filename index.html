@@ -1733,7 +1733,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.4';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.5';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2176,10 +2176,14 @@
     a = a || emptyState(); b = b || emptyState();
     var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], active: null, clearedAt: 0 };
     var byId = {}, i, r, prev;
-    for(i = 0; i < b.subjects.length; i++){ r = b.subjects[i]; if(r && r.id) byId[r.id] = r; }
+    for(i = 0; i < b.subjects.length; i++){
+      r = b.subjects[i];
+      if(!r || !r.id || tombstones[r.id]) continue;
+      byId[r.id] = r;
+    }
     for(i = 0; i < a.subjects.length; i++){
       r = a.subjects[i];
-      if(!r || !r.id) continue;
+      if(!r || !r.id || tombstones[r.id]) continue;
       prev = byId[r.id];
       // `a` is the live copy, so it wins a tie: an edit made on this page is
       // at least as new as the copy it was made against.
@@ -2762,10 +2766,11 @@
   // anything land? — and the merge on write is what keeps the data safe.
   function stateSig(st){
     if(!st) return '-';
-    var a = st.active, ss = st.sessions || [], bs = st.breaks || [], sj = st.subjects || [];
-    return (ss.length ? ss[ss.length - 1].id : '') + '|' + ss.length +
-      '|' + (bs.length ? bs[bs.length - 1].id : '') + '|' + bs.length +
-      '|' + (a ? a.type + ':' + a.s : '-') + '|' + sj.length;
+    var a = st.active, ss = st.sessions || [], bs = st.breaks || [], sj = st.subjects || [], h = 0, i;
+    for(i = 0; i < ss.length; i++) h = (h * 31 + (ss[i].upd || ss[i].e || 0) + (ss[i].s || 0)) % 2147483647;
+    for(i = 0; i < bs.length; i++) h = (h * 31 + (bs[i].upd || bs[i].e || 0) + (bs[i].s || 0)) % 2147483647;
+    for(i = 0; i < sj.length; i++) h = (h * 31 + (sj[i].upd || 0) + String(sj[i].name || '').length + (sj[i].archived ? 1 : 0) + (sj[i].goal || 0) + (sj[i].weeklyGoal || 0)) % 2147483647;
+    return ss.length + '|' + bs.length + '|' + sj.length + '|' + h + '|' + (a ? a.type + ':' + a.s + ':' + (a.target || 0) : '-');
   }
   function storePull(){
     if(remoteTimer) return;
@@ -2871,8 +2876,8 @@
     // passed, so a typo can never inflate a day, a streak or a trend. `now` is
     // the clock of the caller, so a total asked for a past instant is the total
     // that instant had.
-    var cap = now || Date.now();
-    if(it.e > cap) it = { id: it.id, sid: it.sid, s: it.s, e: cap, note: it.note, running: !!it.running };
+    var capNow = now || Date.now();
+    if(it.e > capNow) it = { id: it.id, sid: it.sid, s: it.s, e: capNow, note: it.note, running: !!it.running };
     if(it.e <= from || it.s >= to) return r;
     var a = Math.max(it.s, from), b = Math.min(it.e, to);
     if(b <= a) return r;
@@ -2899,9 +2904,9 @@
     // stored across that night froze the app on every open. addDays() goes
     // through Date.setDate, which is calendar-correct across a transition, and
     // a hard iteration cap means no loop here can ever hang the tab again.
-    var spins = 0, cap = Math.ceil((b - a) / HOUR) + 4;
+    var spins = 0, spinCap = Math.ceil((b - a) / HOUR) + 4;
     var cur = a;
-    while(cur < b && spins++ < cap){
+    while(cur < b && spins++ < spinCap){
       var segEnd = Math.min(b, addDays(cur, 1));
       var k = dayKey(cur);
       r.byDay[k] = (r.byDay[k] || 0) + (segEnd - cur);
@@ -2912,7 +2917,7 @@
     // the honest reading of "what time of day was it".
     var spins2 = 0;
     var c2 = a;
-    while(c2 < b && spins2++ < cap){
+    while(c2 < b && spins2++ < spinCap){
       var hEnd = nextHour(c2);
       var hSeg = Math.min(b, hEnd);
       r.byHour[new Date(c2).getHours()] += (hSeg - c2);
@@ -4212,7 +4217,6 @@
         }
       }
 
-      var wAcc = { ms: lt.studyWeek };
       setTxt('weekMs', fmtDur(lt.studyWeek));
 
       // The weekly tab of the goals card ticks with the timer too, so the bar
@@ -5241,11 +5245,11 @@
     var dk = validDayKey(dv);
     var fm = /^(\d{1,2}):(\d{2})/.exec(fv), tm = /^(\d{1,2}):(\d{2})/.exec(tv);
     if(!dk || !fm || !tm){ el.textContent = ''; return; }
-    var base = parseDay(dk);
-    var st = base + (+fm[1]) * HOUR + (+fm[2]) * 60000;
-    var en = base + (+tm[1]) * HOUR + (+tm[2]) * 60000;
+    var y = +dk.slice(0, 4), mo = +dk.slice(5, 7) - 1, da = +dk.slice(8, 10);
+    var st = new Date(y, mo, da, +fm[1], +fm[2], 0, 0).getTime();
+    var en = new Date(y, mo, da, +tm[1], +tm[2], 0, 0).getTime();
     var crossed = false;
-    if(en <= st){ en += DAY; crossed = true; }
+    if(en <= st){ en = new Date(y, mo, da + 1, +tm[1], +tm[2], 0, 0).getTime(); crossed = true; }
     if(en - st < 60000){ setAr(el, 'المدة المحسوبة: أقل من دقيقة'); return; }
     setAr(el, 'المدة المحسوبة: ' + fmtDur(en - st) + (crossed ? ' (تعدّي منتصف الليل)' : ''));
   }
@@ -5259,11 +5263,11 @@
     if(!dk) return { err: 'التاريخ مش صحيح.' };
     var fm = /^(\d{1,2}):(\d{2})/.exec(fv), tm = /^(\d{1,2}):(\d{2})/.exec(tv);
     if(!fm || !tm) return { err: 'الوقت مش مفهوم.' };
-    var base = parseDay(dk);
-    var s = base + (+fm[1]) * HOUR + (+fm[2]) * 60000;
-    var e = base + (+tm[1]) * HOUR + (+tm[2]) * 60000;
+    var y = +dk.slice(0, 4), mo = +dk.slice(5, 7) - 1, da = +dk.slice(8, 10);
+    var s = new Date(y, mo, da, +fm[1], +fm[2], 0, 0).getTime();
+    var e = new Date(y, mo, da, +tm[1], +tm[2], 0, 0).getTime();
     var crossed = false;
-    if(e <= s){ e += DAY; crossed = true; }
+    if(e <= s){ e = new Date(y, mo, da + 1, +tm[1], +tm[2], 0, 0).getTime(); crossed = true; }
     if(e - s > MAX_SES) return { err: 'الجلسة أطول من ' + (MAX_SES / HOUR) + ' ساعة — راجع الأوقات.' };
     if(e - s < 60000) return { err: 'الجلسة أقصر من دقيقة.' };
     if(s > Date.now()) return { err: 'الجلسة دي في المستقبل.' };
@@ -5714,6 +5718,8 @@
     // would raise the keyboard) so the reading order starts inside.
     var appEl = document.getElementById('app');
     if(appEl){ appEl.inert = true; appEl.setAttribute('aria-hidden', 'true'); }
+    var fabEl = document.getElementById('botFab');
+    if(fabEl){ fabEl.inert = true; fabEl.setAttribute('aria-hidden', 'true'); }
     if(!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     try{ el.focus({ preventScroll: true }); }catch(e){}
     translateNow(el);
@@ -5728,6 +5734,8 @@
     var wasOpen = false;
     var appEl0 = document.getElementById('app');
     if(appEl0){ appEl0.inert = false; appEl0.removeAttribute('aria-hidden'); }
+    var fabEl0 = document.getElementById('botFab');
+    if(fabEl0){ fabEl0.inert = false; fabEl0.removeAttribute('aria-hidden'); }
     for(var i = 0; i < all.length; i++){
       if(all[i].classList.contains('on')) wasOpen = true;
       all[i].classList.remove('on');
@@ -6058,7 +6066,7 @@
       '</div>';
     return '<div class="card dataCard" id="dCard">' +
       '<div class="cardTitle">البيانات</div>' +
-      '<div class="dRow first"><div class="dBody"><div class="dK">الإصدار</div><div class="dV">' + APP_VERSION + ' · الكاش mzakerati-' + APP_VERSION + '</div></div></div>' +
+      '<div class="dRow first"><div class="dBody"><div class="dK">الإصدار</div><div class="dV">' + APP_VERSION + ' · بناء ' + APP_VERSION + '</div></div></div>' +
       '<div class="dRow"><div class="dBody"><div class="dK">حالة الحفظ</div><div class="dV" id="dPersist">بيتحسب…</div></div></div>' +
       '<div class="dRow"><div class="dBody"><div class="dK">المساحة</div><div class="dV" id="dSpace">—</div></div></div>' +
       '<div class="dRow"><div class="dBody"><div class="dK">السجلات</div><div class="dV"><span>' + sesCount(st.sessions.length) + '</span> · <span>' + brkCount(st.breaks.length) + '</span> · <span>' + subjCount(st.subjects.length) + '</span></div></div></div>' +
@@ -6363,7 +6371,6 @@
       localStorage.setItem('study.dirtyCount', '0');
       localStorage.removeItem('study.bannerDismiss');
     }catch(e){}
-    prefCache.lastExport = null;
     showToast('تمام — سجّلت النسخة');
     if(screen === 'home') render();
   }
@@ -6999,6 +7006,7 @@
     if(lastAction.kind === 'restore'){
       state = load();
       if(state){
+        if(lastAction.rec && lastAction.rec.id) delete tombstones[lastAction.rec.id];
         lastAction.rec.upd = updNow();
         if(lastAction.mode === 'break') state.breaks.push(lastAction.rec);
         else state.sessions.push(lastAction.rec);

@@ -117,14 +117,31 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
     return prev[m];
   }
-  // A word matches exactly, or within one edit for 4+ letters and two for 7+.
+  // A keyword is matched exactly: the token itself, or the token with its
+  // Arabic prefix removed ("ال" whole, then one letter of و ف ب ك ل), which is
+  // how the language attaches "and", "with", "the". There is no edit tolerance
+  // in either direction any more: "راح" is one letter away from "راحه" and that
+  // one letter put a rest card on a study sentence. Exact matching is the whole
+  // fix, so a stop list is not needed and must not be added back: a guard that
+  // skips a token also kills the keyword that is that same token ("يوم" is a
+  // real keyword in best-day), which is the D-08 failure mode again.
+  var BOT_PREFIX = 'اهيتنبوفلس';
+  // "ال" is two letters, so it is stripped before the one-letter prefixes: the
+  // comment above names "the" as one of the prefixes this removes, and the
+  // one-letter strip alone turned "الرياضيات" into "لرياضيات" and lost the
+  // subject. The article is removed whole or not at all.
+  function botStripPrefix(w){
+    if(w.length > 4 && w.slice(0, 2) === 'ال') return w.slice(2);
+    if(w.length > 3 && BOT_PREFIX.indexOf(w.charAt(0)) > -1) return w.slice(1);
+    return w;
+  }
   function botWordHit(tokens, word){
     var w = botNorm(word);
     if(!w) return false;
-    var tol = w.length >= 7 ? 2 : (w.length >= 4 ? 1 : 0);
+    var ws = botStripPrefix(w);
     for(var i = 0; i < tokens.length; i++){
-      if(tokens[i] === w) return true;
-      if(tol && botLev(tokens[i], w) <= tol) return true;
+      var t = tokens[i], ts = botStripPrefix(t);
+      if(t === w || ts === w || t === ws || ts === ws) return true;
     }
     return false;
   }
@@ -136,7 +153,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     for(var i = 0; i < words.length; i++){
       var w = botNorm(words[i]);
       if(!w) continue;
-      if(w.indexOf(' ') > -1){ if(q.indexOf(w) > -1) return true; }
+      if(w.indexOf(' ') > -1){ if((' ' + q + ' ').indexOf(' ' + w + ' ') > -1) return true; }
       else if(botWordHit(tokens, w)) return true;
     }
     return false;
@@ -322,12 +339,18 @@ window.MZK_ASSIST_FACTORY = function(deps){
   var BOT_INTENTS = [
     { id: 'best-streak', kw: [[6, ['اطول سلسله', 'اطول سلسلة', 'best streak', 'longest streak']], [3, ['سلسله', 'سلسلة', 'streak']]] },
     { id: 'current-streak', kw: [[4, ['سلسله', 'سلسلة', 'streak']], [2, ['كام', 'how']]] },
-    { id: 'best-day', kw: [[5, ['افضل يوم', 'احسن يوم', 'اعلي يوم', 'best day']], [2, ['يوم', 'day']]] },
+    // v24.5: a bare "يوم" used to sit in the second group at weight 2. It was
+    // unreachable while a stop-word guard skipped the token, and reviving it
+    // routes "يوم" to a second best-day path whose figure disagrees with this
+    // one (1س 30د / 14 Dec against 2س / 17 Dec on the same fixture). The
+    // intent is reachable through the first group, so the bare word is out
+    // until that disagreement is settled; see the v24.5 review notes.
+    { id: 'best-day', kw: [[5, ['افضل يوم', 'احسن يوم', 'اعلي يوم', 'best day']]] },
     { id: 'peak-hours', kw: [[5, ['امتي', 'وقت بذاكر', 'اكتر وقت', 'best time', 'peak']], [3, ['ساعه', 'ساعات', 'hour']]] },
     { id: 'top-subject', kw: [[5, ['اكتر ماده', 'اكتر مادة', 'اكتر ماده ذاكرتها', 'top subject', 'most studied']]] },
     { id: 'least-subject', kw: [[5, ['اقل ماده', 'اقل مادة', 'least subject', 'least studied', 'مهمله', 'مهملة']]] },
     { id: 'last-studied', kw: [[7, ['اخر مره', 'اخر مرة', 'امتي اخر', 'اخر مرة ذاكرت', 'last studied', 'when did i']]] },
-    { id: 'rest-ratio', kw: [[5, ['نسبه الراحه', 'راحه', 'راحة', 'rest ratio', 'break ratio']]] },
+    { id: 'rest-ratio', kw: [[5, ['نسبه الراحه', 'كام راحه', 'راحه لكل ساعه', 'عدد الاستراحات', 'rest ratio', 'break ratio']]] },
     { id: 'goal', kw: [[6, ['هدف اليوم', 'هدف النهارده', 'day goal', 'daily goal']], [3, ['هدف', 'goal']]] },
     { id: 'week-goal', kw: [[6, ['هدف الاسبوع', 'هدف اسبوعي', 'week goal', 'weekly goal']]] },
     { id: 'backup-status', kw: [[6, ['نسخه احتياطيه', 'نسخة احتياطية', 'باك اب', 'backup', 'اخر نسخه']], [3, ['نسختي', 'احتياطي', 'احتياطيه', 'نسخه']]] },
@@ -336,22 +359,53 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { id: 'compare', kw: [[6, ['مقارنه', 'مقارنة', 'compare', 'قارن']], [2, ['افضل من', 'احسن من', 'better than']]] },
     { id: 'plan', kw: [[6, ['خطه', 'خطة', 'plan', 'اقترح', 'اعمل ايه', 'اعمل إيه', 'انظم', 'نظملي']], [3, ['امتحان', 'exam', 'بعد اسبوع', 'بعد يوم']]] },
     { id: 'stop', kw: [[6, ['وقف', 'اقفل الجلسه', 'انهي', 'stop', 'end session']]] },
-    { id: 'break', kw: [[5, ['استراحه', 'استراحة', 'break'], [3, ['خد', 'عايز', 'take']]]] },
-    { id: 'start', kw: [[5, ['ابدا', 'ابدأ', 'شغل', 'start'], [2, ['جلسه', 'جلسة', 'session']]]] },
+    { id: 'break', kw: [[5, ['استراحه', 'استراحة', 'break']], [3, ['عايز استراحه', 'خد استراحه', 'عايز راحه', 'خد راحه', 'دقايق راحه', 'وقت راحه', 'take a break', 'take a rest']]] },
+    { id: 'start', kw: [[5, ['ابدا', 'ابدأ', 'شغل', 'start']], [2, ['ابدا جلسه', 'ابدأ جلسه', 'جلسه جديده', 'start a session', 'start session']]] },
     { id: 'method', kw: [[4, ['ازاي', 'إزاي', 'how do i', 'how to']], [4, ['طريقه', 'طريقة', 'method', 'فاينمان', 'بومودورو', 'لايتنر', 'تكرار متباعد', 'التكرار المتباعد', 'تكرار', 'spaced', 'leitner', 'feynman']], [3, ['احفظ', 'مذاكره صح', 'study better', 'انسي', 'forget', 'تركيز', 'focus', 'مراجعه', 'review']]] },
     { id: 'motivate', kw: [[5, ['مش قادر', 'مش عارف اذاكر', 'زهقت', 'كسل', 'تعبان', 'motivate', 'حمسني', 'حمّسني', 'نسيت اذاكر', 'مليش نفس', 'تعبت']]] },
     { id: 'total', kw: [[4, ['ذاكرت', 'درست', 'studied', 'study time']], [2, ['قد ايه', 'كام', 'how much', 'total']]] }
   ];
 
+  // The question each intent would have answered, so a tie asks instead of
+  // picking: the chips are whole questions the user can tap.
+  var BOT_TIE_Q = {
+    'best-streak': S('ايه اطول سلسلة ايام عندي؟', 'What is my longest streak?'),
+    'current-streak': S('السلسلة الحالية كام؟', 'What is my current streak?'),
+    'best-day': S('افضل يوم عندي', 'My best day'),
+    'peak-hours': S('امتى اكتر وقت بذاكر فيه؟', 'When do I study most?'),
+    'top-subject': S('اكتر مادة ذاكرتها', 'Most studied subject'),
+    'least-subject': S('اقل مادة', 'Least studied subject'),
+    'last-studied': S('امتى اخر مرة ذاكرت؟', 'When did I last study?'),
+    'rest-ratio': S('نسبة الراحة عندي كام؟', 'What is my rest ratio?'),
+    'goal': S('هدف اليوم كام؟', "What is today's goal?"),
+    'week-goal': S('هدف الاسبوع كام؟', 'What is my week goal?'),
+    'backup-status': S('ايه حالة نسختي الاحتياطية؟', 'Backup status?'),
+    'records': S('عدد السجلات', 'How many records?'),
+    'tags': S('الانشطة بتاعتي', 'My activities'),
+    'compare': S('قارن الاسبوع ده باللي فات', 'Compare this week with last'),
+    'plan': S('اقترح خطة', 'Suggest a plan'),
+    'stop': S('وقف الجلسة', 'Stop the session'),
+    'break': S('عايز استراحة', 'I want a break'),
+    'start': S('ابدا رياضيات', 'Start math'),
+    'method': S('ازاي احفظ اسرع؟', 'How do I remember faster?'),
+    'motivate': S('مش قادر اذاكر', "I can't study"),
+    'total': S('ذاكرت قد ايه النهارده؟', 'How much did I study today?')
+  };
   function botScore(q, tokens, sub){
-    var best = null;
+    var best = null, tie = null;
     for(var i = 0; i < BOT_INTENTS.length; i++){
       var it = BOT_INTENTS[i], score = 0, groups = 0;
       for(var g = 0; g < it.kw.length; g++){
         if(botAnyHit(q, tokens, it.kw[g][1])){ score += it.kw[g][0]; groups++; }
       }
-      if(score > 0 && (!best || score > best.score)) best = { id: it.id, score: score, groups: groups };
+      if(score <= 0) continue;
+      if(!best || score > best.score){ best = { id: it.id, score: score, groups: groups }; tie = null; }
+      else if(score === best.score){
+        if(!tie) tie = [{ id: best.id, score: best.score }];
+        tie.push({ id: it.id, score: score });
+      }
     }
+    if(best && tie && tie.length > 1) best.tie = tie;
     // a bare subject name plus a period is a question about that subject
     if(sub && (!best || best.score < 4) && sub.sub) best = { id: 'subject-total', score: 4, groups: 1 };
     return best;
@@ -1159,19 +1213,24 @@ window.MZK_ASSIST_FACTORY = function(deps){
       return r;
     }
 
-    // ---- 18. one daypart, on its own -----------------------------------
+    // ---- 18. one daypart, on its own, inside the window the question named --
     for(var hi = 0; hi < B_HOURS.length; hi++){
       if(!bIn(t, B_HOURS[hi].k)) continue;
-      var hms = bHourMs(kn, B_HOURS[hi].from, B_HOURS[hi].to);
-      r = bHead('daypart', 'مذاكرة ' + B_HOURS[hi].ar, 'Study ' + B_HOURS[hi].en,
-        hms > 0 ? deps.fmtDur(hms) : 'مفيش', hms > 0 ? enDur(hms) : 'none', 'كل الوقت', 'all time');
+      var hms = 0, hh, dAll = (W.kind === 'all');
+      for(hh = B_HOURS[hi].from; hh < B_HOURS[hi].to; hh++) hms += (ps.study.byHour[hh] || 0);
+      r = bHead('daypart', 'مذاكرة ' + B_HOURS[hi].ar + (dAll ? '' : ' · ' + W.label),
+        'Study ' + B_HOURS[hi].en + (dAll ? '' : ' · ' + W.labelEn),
+        hms > 0 ? deps.fmtDur(hms) : 'مفيش', hms > 0 ? enDur(hms) : 'none',
+        dAll ? 'كل الوقت' : null, dAll ? 'all time' : null);
       if(hms > 0){
         bRow(r, 'الساعات', 'Hours', deps.hourLabel(B_HOURS[hi].from) + ' – ' + deps.hourLabel(B_HOURS[hi].to - 1), hourLabelEn(B_HOURS[hi].from) + ' – ' + hourLabelEn(B_HOURS[hi].to - 1));
-        bNote(r, deps.fmtDur(hms) + ' في النافذة دي على كل الوقت.', enDur(hms) + ' in that window over all time.');
+        bNote(r, deps.fmtDur(hms) + (dAll ? ' في النافذة دي على كل الوقت.' : ' في النافذة دي في ' + W.basis + '.'),
+          enDur(hms) + (dAll ? ' in that window over all time.' : ' in that window in ' + W.labelEn + '.'));
       }else{
-        bNote(r, 'مفيش ولا دقيقة مسجلة في النافذة دي على كل الوقت.', 'Not one minute is logged in that window.');
+        bNote(r, dAll ? 'مفيش ولا دقيقة مسجلة في النافذة دي على كل الوقت.' : 'مفيش ولا دقيقة مسجلة في النافذة دي في ' + W.basis + '.',
+          dAll ? 'Not one minute is logged in that window.' : 'Not one minute is logged in that window in ' + W.labelEn + '.');
       }
-      r.slots = { period: 'all', subject: null };
+      r.slots = { period: W.kind, subject: null };
       return r;
     }
 
@@ -1349,14 +1408,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // v24.1: the plan prints medians and defaults of its own, so they are
     // registered here too; a default says it is a default.
     var pMedDay = botMedianDay(kn), pMedBreak = botMedianBreak(kn);
-    if(pMedDay > 0){ bProvAdd(map, fmtDur(pMedDay), 'medianDay()'); bProvAdd(map, enDur(pMedDay), 'medianDay()'); }
-    if(pMedBreak > 0){ bProvAdd(map, fmtDur(pMedBreak), 'medianBreak()'); bProvAdd(map, enDur(pMedBreak), 'medianBreak()'); }
+    if(pMedDay > 0){ bProvAdd(map, deps.fmtDur(pMedDay), 'medianDay()'); bProvAdd(map, enDur(pMedDay), 'medianDay()'); }
+    if(pMedBreak > 0){ bProvAdd(map, deps.fmtDur(pMedBreak), 'medianBreak()'); bProvAdd(map, enDur(pMedBreak), 'medianBreak()'); }
     bProvAdd(map, 25, 'default: session length');
     bProvAdd(map, 5, 'default: rest');
     var pwin = botWindow(kn);
     if(pwin.ok){
       bProvAdd(map, pwin.ms, 'byHour.window(' + pwin.start + ')');
-      bProvAdd(map, fmtDur(pwin.ms), 'byHour.window(' + pwin.start + ')');
+      bProvAdd(map, deps.fmtDur(pwin.ms), 'byHour.window(' + pwin.start + ')');
       bProvAdd(map, enDur(pwin.ms), 'byHour.window(' + pwin.start + ')');
     }
     bProvAdd(map, deps.fmtDur(kn.peakMs), 'byHour.max');
@@ -1444,6 +1503,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var prev = per.pFrom === null ? null : deps.periodStats(st, per.pFrom, per.pTo, now);
     var en = false;
     var id = scored ? scored.id : null;
+    if(scored && scored.tie && scored.tie.length > 1){
+      var cl = botReply('clarify', 'list'), cq, qq;
+      cl.head = { label: S('تقصد إيه؟', 'Which did you mean?'), value: null, unit: null };
+      for(cq = 0; cq < scored.tie.length && cq < 3; cq++){
+        qq = BOT_TIE_Q[scored.tie[cq].id];
+        if(qq) cl.chips.push({ t: S(qq.ar, qq.en), op: 'ask', q: qq.ar });
+      }
+      cl.slots = { period: per.kind, subject: sub ? sub.id : null };
+      if(cl.chips.length > 1) return cl;
+    }
 
     // a subject named with a period and nothing else is a subject total, and a
     // bare period ("الأسبوع اللي فات") is a question about that period
@@ -1850,7 +1919,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return hit ? o : '';
   }
 
-  // ---- the corpus: 60 questions with the intent and the facts they must hit --
+  // ---- the corpus: 61 cases (60 questions + one 3-turn sequence) with the
+  // intent and the facts they must hit -------------------------------------
   function botFx(kind, now){
     var t0 = deps.midnight(now);
     var d = function(back, h, mins){ return { s: deps.addDays(t0, -back) + h * deps.HOUR, e: deps.addDays(t0, -back) + h * deps.HOUR + mins * 60000 }; };
@@ -2041,7 +2111,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
       try{ r = botAnswer(q, st, now, ctx); }catch(e){ r = null; }
       if(!r){ sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.'); return; }
       sayHtml(botHtml(r, en()), r);
-      // C-05: three turns of context, cleared when the sheet closes.
+      // C-05: context carries until the sheet closes (mzk-bot-open resets it).
+      // ctx.turns counts the turns in this conversation; nothing expires them.
       ctx.intent = r.intent;
       ctx.turns = (ctx.turns || 0) + 1;
       if(r.slots){

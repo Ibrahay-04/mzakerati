@@ -35,7 +35,7 @@ After that it opens from its icon like any app, and it works with no internet.
 
 - `index.html`: the app shell, HTML, CSS and the interface logic.
 - `assistant.js`: the assistant in its own file, kept separate so `index.html` stays under the 620 KB ceiling.
-- `sw.js`: the service worker, and the current cache is `mzakerati-v24.4`.
+- `sw.js`: the service worker, and the current cache is `mzakerati-v24.5`.
 - `manifest.webmanifest`: install metadata, shortcuts, and splash screen colors.
 - `ibm-plex-arabic-*.woff2`: 8 font files (4 weights × Arabic/Latin), hosted with the app instead of another site.
 - `icon.svg` / `icon-180.png` / `icon-192.png` / `icon-512.png`: the app icons.
@@ -50,7 +50,19 @@ To try it locally: `python3 -m http.server 8000` and then open `http://localhost
 
 **Log rule**: every release gets a `### vN` heading, its first bullet is always the cache name, and after it a bullet for each change the user sees or feels. No bullet without code that changes with it.
 
-Latest release **v24.4**.
+**Release rule**: one release touches `APP_VERSION` (index.html), `CACHE` (sw.js) and this file, and
+the three numbers are written in one commit so they can never disagree. The data card prints
+`APP_VERSION` only; it does not print a cache name it cannot verify.
+
+Latest release **v24.5**.
+
+### v24.5: Deletes stay deleted, and the assistant stops guessing
+- Cache `mzakerati-v24.5`: a deleted subject no longer comes back on the next save or reload, and «تراجع» after deleting a session now keeps the record after a reload too.
+- The assistant answers a study sentence with a study answer: «راح اذاكر مقدمة في الحاسوب» no longer gets a rest card.
+- A daypart question («ذاكرت الصبح النهارده قد ايه؟») is answered for the period you named instead of all time.
+- A tie between two intents asks which one you meant instead of picking one silently.
+- Manual session times are correct on the two days a year the clock changes.
+- An edit made in a second tab repaints the first one, and the floating assistant button is inert while a sheet is open.
 
 ### v24.4: The assistant is a floating button
 - Cache `mzakerati-v24.4`: the assistant trigger is a round gold button at the bottom right on every screen, clear of the content and of the footer links, and it opens the same assistant sheet.
