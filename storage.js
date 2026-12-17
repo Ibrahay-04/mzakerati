@@ -1,0 +1,345 @@
+/* storage.js — the database and the shape of a record.
+
+   U-18: moved out of index.html without being rewritten. What it owns is the
+   database handle and the schema; what it does not own is the app's live state,
+   which stays where it is until the state bindings can move on their own.
+
+   A factory on the pattern assistant.js proved: it takes what it needs, returns
+   its surface, and publishes one name on window. */
+(function(){
+  'use strict';
+  window.MZK_STORAGE = function(deps){
+    // The three bindings this file owns. They are properties rather than
+    // closure variables so the app can read them where it already did
+    // (STORAGE.state.db), which is the only shape of this move that is a move.
+    var S = { db: null, dbState: 'idle', dbPutCalls: 0, dbPromise: null, normalizeCalls: 0, updSeq: 0 };
+    // The one subject id the normaliser invents, shared with the check that
+    // reads it.
+    var OLD_SID = deps.OLD_SID;
+    function idbOpen(){
+      if(S.dbPromise) return S.dbPromise;
+      S.dbState = 'pending';
+      S.dbPromise = new Promise(function(res){
+        var IDB = window.indexedDB;
+        if(!IDB){ S.dbState = 'blocked'; res(null); return; }
+        var settled = false;
+        function done(v){ if(!settled){ settled = true; res(v); } }
+        var req;
+        try{ req = IDB.open(deps.DB_NAME, deps.DB_VERSION); }catch(e){ S.dbState = 'blocked'; done(null); return; }
+        req.onupgradeneeded = function(){
+          var d = req.result;
+          try{
+            // U-08: the v1 shape stays for one version, as a fallback for a build
+            // that is still open in another tab. Nothing deletes it.
+            if(!d.objectStoreNames.contains('state')) d.createObjectStore('state');
+            if(!d.objectStoreNames.contains('snapshots')) d.createObjectStore('snapshots', { keyPath: 'id', autoIncrement: true });
+            // v2: one record per record, plus the one small object that describes
+            // the running timer and the schema.
+            if(!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
+            if(!d.objectStoreNames.contains('subjects')) d.createObjectStore('subjects', { keyPath: 'id' });
+            if(!d.objectStoreNames.contains('sessions')){
+              var ss = d.createObjectStore('sessions', { keyPath: 'id' });
+              ss.createIndex('byStart', 's');
+            }
+            if(!d.objectStoreNames.contains('breaks')){
+              var bs = d.createObjectStore('breaks', { keyPath: 'id' });
+              bs.createIndex('byStart', 's');
+            }
+            // U-11: one record per day. A write touches the days it changed, so
+            // the rollup never makes a write cost the history again.
+            if(!d.objectStoreNames.contains('rollup')) d.createObjectStore('rollup', { keyPath: 'k' });
+            // U-20: the error ring is in memory and dies with the page, so the
+            // one error that matters, the one that just blanked a screen, was
+            // gone on reload. This is where it survives.
+            if(!d.objectStoreNames.contains('logs')) d.createObjectStore('logs', { keyPath: 'id', autoIncrement: true });
+          }catch(e){}
+        };
+        req.onsuccess = function(){
+          S.db = req.result;
+          if(S.dbState === 'late'){
+            // The app already painted from the mirror. Nothing has been written
+            // to this database yet (persistNow refuses while late), so reading it
+            // now and merging is safe: the stored history wins over the mirror.
+            deps.lateReopen();
+          }else{
+            S.dbState = 'open';
+          }
+          done(S.db);
+        };
+        req.onerror = function(){ S.dbState = 'blocked'; done(null); };
+        req.onblocked = function(){ S.dbState = 'blocked'; done(null); };
+        // A wedged database must never hold the app hostage — but a late answer
+        // must not be allowed to overwrite the record it was meant to read.
+        setTimeout(function(){
+          if(S.dbState === 'pending') S.dbState = 'late';
+          done(S.db || null);
+        }, 2500);
+      });
+      return S.dbPromise;
+    }
+    function dbGet(storeName, key){
+      return idbOpen().then(function(d){
+        if(!d) return null;
+        return new Promise(function(res){
+          try{
+            var r = d.transaction(storeName, 'readonly').objectStore(storeName).get(key);
+            r.onsuccess = function(){ res(r.result === undefined ? null : r.result); };
+            r.onerror = function(){ res(null); };
+          }catch(e){ res(null); }
+        });
+      });
+    }
+    function dbPut(storeName, value, key){
+      S.dbPutCalls++;
+      return idbOpen().then(function(d){
+        if(!d) return false;
+        return new Promise(function(res){
+          try{
+            var tx = d.transaction(storeName, 'readwrite');
+            var os = tx.objectStore(storeName);
+            if(key === undefined) os.put(value); else os.put(value, key);
+            tx.oncomplete = function(){ res(true); };
+            tx.onerror = function(){ res(false); };
+            tx.onabort = function(){ res(false); };
+          }catch(e){ res(false); }
+        });
+      });
+    }
+    function dbDelete(storeName, key){
+      return idbOpen().then(function(d){
+        if(!d) return false;
+        return new Promise(function(res){
+          try{
+            var tx = d.transaction(storeName, 'readwrite');
+            tx.objectStore(storeName).delete(key);
+            tx.oncomplete = function(){ res(true); };
+            tx.onerror = function(){ res(false); };
+          }catch(e){ res(false); }
+        });
+      });
+    }
+    function dbAll(storeName){
+      return idbOpen().then(function(d){
+        if(!d) return [];
+        return new Promise(function(res){
+          try{
+            var r = d.transaction(storeName, 'readonly').objectStore(storeName).getAll();
+            r.onsuccess = function(){ res(r.result || []); };
+            r.onerror = function(){ res([]); };
+          }catch(e){ res([]); }
+        });
+      });
+    }
+    function cleanColor(c){
+      if(typeof c !== 'string') return null;
+      // U-06: the sixth palette entry used to be the literal 'var(--violet)',
+      // which the swatch picker wrote verbatim and this function then refused.
+      // The reader substituted a colour by position, so a violet subject came
+      // back a different colour after every reload. The CSS declares
+      // --violet:#C89BE0; an older record carrying the literal maps to that hex.
+      if(c === 'var(--violet)') return '#c89be0';
+      return /^#[0-9a-fA-F]{6}$/.test(c) ? c.toLowerCase() : null;
+    }
+    function numOrNull(v, min, max){
+      if(typeof v !== 'number' || !isFinite(v)) return null;
+      var n = Math.round(v);
+      if(n < min || n > max) return null;
+      return n;
+    }
+    function normalize(raw){
+      S.normalizeCalls++;
+      var report = {
+        kept: { subjects: 0, sessions: 0, breaks: 0 },
+        dropped: { badShape: 0, before2000: 0, future: 0, endBeforeStart: 0, tooLong: 0, orphanSubject: 0, capped: 0, duplicate: 0 }
+      };
+      if(!raw || typeof raw !== 'object') return null;
+      var now = Date.now();
+      var srcVer = (typeof raw.v === 'number' && isFinite(raw.v) && raw.v >= 1) ? Math.round(raw.v) : 1;
+      // U-03: a record written by a newer build is not this build's to rewrite.
+      // Rebuilding it from the fields this build recognises and stamping it with
+      // the older schema number is silent, permanent loss of whatever the newer
+      // shape added, and it happens whenever a second tab or an un-updated PWA
+      // runs the previous build against the same database.
+      if(srcVer > deps.SCHEMA) return { state: null, report: report, newer: true };
+
+      var subjects = [], seenIds = {};
+      // U-13: the cap is a guard against a hostile file, not a limit on what the
+      // app can produce. 500 subjects is far past any real timetable.
+      var srcSubj = Array.isArray(raw.subjects) ? raw.subjects.slice(0, 500) : [];
+      if(Array.isArray(raw.subjects) && raw.subjects.length > 500) report.dropped.capped += raw.subjects.length - 500;
+      for(var i = 0; i < srcSubj.length; i++){
+        var s = srcSubj[i];
+        if(!s || typeof s !== 'object'){ report.dropped.badShape++; continue; }
+        var id = String(s.id || '').slice(0, 24);
+        if(!id || seenIds[id]){ report.dropped.badShape++; continue; }
+        var name = String(s.name === null || s.name === undefined ? '' : s.name).trim().slice(0, 24);
+        if(!name){ report.dropped.badShape++; continue; }
+        seenIds[id] = 1;
+        subjects.push({
+          id: id,
+          name: name,
+          color: cleanColor(s.color) || COLORS[subjects.length % COLORS.length],
+          goal: numOrNull(s.goal, 1, 1440),
+          // v12: a weekly target per subject. A university week is not seven
+          // identical days, so the fair target for a subject is per week.
+          weeklyGoal: numOrNull(s.weeklyGoal, 1, 10080),
+          archived: s.archived === true,
+          upd: numStamp(s.upd, 0)
+        });
+      }
+      function knownSid(sid){ return sid && seenIds[sid] ? sid : null; }
+
+      // v15: a session whose subject no longer exists keeps its minutes. They land
+      // on one archived subject called مادة قديمة, created on the spot. Deleting
+      // minutes silently is never acceptable.
+      var oldSubj = null;
+      function orphanSubject(){
+        if(!oldSubj){
+          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8B8778', goal: null, weeklyGoal: null, archived: true };
+          seenIds[OLD_SID] = 1;
+          subjects.push(oldSubj);
+        }
+        return OLD_SID;
+      }
+
+      // A record is only kept when it is a real interval: end after start, and not
+      // longer than a day of study. Anything else would poison every total.
+      // v15: ids are unique across sessions and breaks together (D-04) — a
+      // duplicated id used to make edit and delete hit the wrong row.
+      var seenRec = {};
+      function cleanList(arr, allowNullSid){
+        var out = [];
+        if(!Array.isArray(arr)) return out;
+        // U-13: bound the work a hostile file can ask for, at a number the app
+        // itself cannot reach, and when a file is larger than that, keep the
+        // newest records: they are the ones the user can still act on. The old
+        // cap of 60,000 kept the OLDEST and dropped the recent months, and a
+        // heavy user reaches 60,000 in a few years.
+        var cap = Math.min(arr.length, 250000);
+        if(arr.length > cap) report.dropped.capped += arr.length - cap;
+        for(var j = arr.length - cap; j < arr.length; j++){
+          var t = arr[j];
+          if(!t || typeof t !== 'object'){ report.dropped.badShape++; continue; }
+          var st = typeof t.s === 'number' && isFinite(t.s) ? Math.round(t.s) : null;
+          var en = typeof t.e === 'number' && isFinite(t.e) ? Math.round(t.e) : null;
+          if(st === null || en === null){ report.dropped.badShape++; continue; }
+          if(st < 946684800000){ report.dropped.before2000++; continue; }   // before 2000: a broken clock
+          if(st > now + deps.DAY){ report.dropped.future++; continue; }          // in the future
+          if(en <= st){ report.dropped.endBeforeStart++; continue; }
+          if(en - st > deps.MAX_KEEP){ report.dropped.tooLong++; continue; }
+          var sid = knownSid(t.sid);
+          if(!sid){
+            if(allowNullSid) sid = null;                 // a general break has no subject
+            else { sid = orphanSubject(); report.dropped.orphanSubject++; }
+          }
+          var rid = String(t.id || ('x' + Math.random().toString(36).slice(2))).slice(0, 24);
+          if(seenRec[rid]){
+            // keep both records, give the second a fresh id, keep the order
+            do { rid = 'x' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3); } while(seenRec[rid]);
+            report.dropped.duplicate++;
+          }
+          seenRec[rid] = 1;
+          var rec = { id: rid, sid: sid, s: st, e: en, upd: numStamp(t.upd, en) };
+          if(typeof t.note === 'string' && t.note.trim()) rec.note = t.note.trim().slice(0, 40);
+          out.push(rec);
+        }
+        out.sort(function(a, b){ return a.s - b.s; });
+        return out;
+      }
+
+      var sessions = cleanList(raw.sessions, false);
+      var breaks = cleanList(raw.breaks, true);
+      report.kept.subjects = subjects.length;
+      report.kept.sessions = sessions.length;
+      report.kept.breaks = breaks.length;
+
+      var active = null;
+      if(raw.active && typeof raw.active === 'object'){
+        var a = raw.active;
+        var at = (a.type === 'break') ? 'break' : 'study';
+        var as = typeof a.s === 'number' && isFinite(a.s) ? Math.round(a.s) : null;
+        if(as !== null && as > 946684800000 && as <= now + 60000){
+          var asid = knownSid(a.sid);
+          var live = null;
+          if(at === 'study' && asid) live = { type: 'study', sid: asid, s: as };
+          if(at === 'break') live = { type: 'break', sid: asid, s: as };
+          if(live){
+            // additive only: the stored shape stays the study.v1 one, so old
+            // backups and old versions keep reading the same object
+            if(typeof a.note === 'string' && a.note.trim()) live.note = a.note.trim().slice(0, 40);
+            var tg = numOrNull(a.target, 1, 600);
+            if(tg) live.target = tg;
+            if(a.targetHit === true) live.targetHit = true;
+            active = live;
+          }
+        }
+      }
+
+      var st = { v: deps.SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, active: active,
+        clearedAt: numStamp(raw.clearedAt, 0) };
+      if(srcVer < deps.SCHEMA) st = migrateState(st, srcVer);
+      return { state: st, report: report };
+    }
+    function normalizeState(raw){
+      var r = normalize(raw);
+      return r ? r.state : null;
+    }
+    function migrateState(st, fromVersion){
+      var v = fromVersion;
+      var out = st;
+      var guard = 0;
+      while(v < deps.SCHEMA && guard++ < 16){
+        switch(v){
+          case 1:
+            out.v = 2;
+            v = 2;
+            break;
+          case 2:
+            // v18: schema 3 adds the per-record last-write stamp. A v2 record has
+            // none, so its end time stands in for it; a subject gets 0, which
+            // loses to any later edit and ties with another unstamped copy.
+            for(var mi = 0; mi < out.subjects.length; mi++){
+              if(!out.subjects[mi].upd) out.subjects[mi].upd = 0;
+            }
+            var lists = [out.sessions, out.breaks];
+            for(var mq = 0; mq < lists.length; mq++){
+              for(var mj = 0; mj < lists[mq].length; mj++){
+                if(!lists[mq][mj].upd) lists[mq][mj].upd = lists[mq][mj].e || 0;
+              }
+            }
+            out.v = 3;
+            v = 3;
+            break;
+          default:
+            v = deps.SCHEMA;
+            break;
+        }
+      }
+      out.v = deps.SCHEMA;
+      return out;
+    }
+    function emptyState(){ return { v: deps.SCHEMA, subjects: [], sessions: [], breaks: [], active: null, clearedAt: 0 }; }
+    function updNow(){
+      var t = Date.now();
+      if(t <= S.updSeq) t = S.updSeq + 1;
+      S.updSeq = t;
+      return t;
+    }
+    function numStamp(v, fb){
+      var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0;
+      return x > 0 ? x : (fb || 0);
+    }
+    function recStamp(r){ return r ? numStamp(r.upd, r.e || 0) : 0; }
+    function isBlank(st){
+      return !st || (!st.subjects.length && !st.sessions.length && !st.breaks.length && !st.active);
+    }
+    return {
+      state: S,
+      idbOpen: idbOpen, dbGet: dbGet, dbPut: dbPut, dbDelete: dbDelete, dbAll: dbAll,
+      normalize: normalize, normalizeState: normalizeState, migrateState: migrateState,
+      emptyState: emptyState, cleanColor: cleanColor, numOrNull: numOrNull,
+      OLD_SID: OLD_SID,
+      updNow: updNow, numStamp: numStamp, recStamp: recStamp, isBlank: isBlank
+    };
+  };
+})();

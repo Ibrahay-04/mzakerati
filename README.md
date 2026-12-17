@@ -31,20 +31,117 @@ After that it opens from its icon like any app, and it works with no internet.
 - A service worker caches the app itself after the first visit, so it works offline.
 - **Take a backup from «تصدير نسخة» now and then**. If you clear your browser data, the backup is what brings you back.
 
-## Files
+## The files that ship
 
-- `index.html`: the app shell, HTML, CSS and the interface logic.
-- `assistant.js`: the assistant in its own file, kept separate so `index.html` stays under the 620 KB ceiling.
-- `sw.js`: the service worker, and the current cache is `mzakerati-v24.5`.
-- `manifest.webmanifest`: install metadata, shortcuts, and splash screen colors.
-- `ibm-plex-arabic-*.woff2`: 8 font files (4 weights × Arabic/Latin), hosted with the app instead of another site.
-- `icon.svg` / `icon-180.png` / `icon-192.png` / `icon-512.png`: the app icons.
-- `icon-maskable.svg` / `icon-maskable-512.png`: the Android maskable version.
-- `screenshot-home.png`: the install image the browser uses.
-- `docs/`: screen images.
-- No framework, no build step, and no dependency on any external library.
+| File | What it owns |
+| --- | --- |
+| `index.html` | The shell: HTML, CSS, the screens, the ticker, the sheets, and the inline boot block that builds the factories in order. |
+| `storage.js` | The database layer and the shape of a record: `idbOpen`, `dbGet`, `dbPut`, `dbDelete`, `dbAll`, and the normalisers (`normalize`, `normalizeState`, `migrateState`, `emptyState`). It owns the `db` handle, `dbState` and `dbPutCalls`, exposed as `STORAGE.state.*`. |
+| `assistant.js` | The assistant, as pure functions: one entry point, the intent table, the corpus, the replies. It touches no DOM. |
+| `ui.js` | The assistant sheet's DOM wiring (`wireBot`), moved out of `assistant.js` so that file can keep its promise. |
+| `sw.js` | The service worker, the cache name and the offline `ASSETS` list. |
+| `manifest.webmanifest` | Install metadata, shortcuts, splash colours. |
+| `ibm-plex-arabic-*.woff2` | 8 font files (4 weights × Arabic/Latin), hosted with the app rather than another site. |
+| `icon*.svg` / `icon-*.png` | The app icons, including the Android maskable set. |
+| `screenshot-home.png`, `docs/` | The install image and the screen images. |
 
-To try it locally: `python3 -m http.server 8000` and then open `http://localhost:8000`.
+No framework, no build step, no bundler, and no dependency on any external
+library. The scripts load in order with plain `<script>` tags — `storage.js`,
+`assistant.js`, `ui.js` — and then one inline block builds the factories and
+boots. There is no bundler, so the order in `index.html` is the dependency
+order.
+
+The split is partial on purpose: `calc.js`, `export.js` and `diagnostics.js` are
+still inside `index.html`. The calculation functions are entangled with the
+render loop and with a diagnostics block that reads the app's own source text,
+so moving them is a separate job with its own proof.
+
+To try it locally: `python3 -m http.server 8000` and then open
+`http://localhost:8000`.
+
+## Storage
+
+- **IndexedDB** `mzakerati_db`, version **3**. Stores: `state` (the v1 fallback),
+  `snapshots` (`id`), `meta` (key/value), `subjects` (`id`), `sessions` (`id`,
+  index `byStart`), `breaks` (`id`, index `byStart`), `rollup` (`k`, one record
+  per day), `logs` (`id`, autoIncrement, the error log, capped at 50).
+- **The schema number** is `SCHEMA = 3`, and a record with a higher one puts the
+  page in read-only mode rather than migrating it backwards.
+- **Settings** are one record at `meta/'settings'`: `dayGoal`, `weekGoal`,
+  `mute`, `snooze`, `lastExport`, `dirtyCount`, `bannerDismiss`, `persisted`.
+  One adapter reads and writes it, and nothing else touches `localStorage`
+  except the mirror below.
+- **The mirror** is `study.boot.v2` (the whole state, for the first paint) plus
+  `study.settings.v1` (the two goals and mute, the three settings the first
+  paint needs before IndexedDB answers). `study.v1` is the v1 record, kept as a
+  fallback for one version; `study.migrated.v2` stamps the migration.
+
+### Migration rules
+
+- A v1 record is read, normalised, written into the per-record stores, and left
+  in place: a downgrade still finds it.
+- Settings migrate once, after hydration, from the eight old keys into the one
+  record. The old keys stay for one version.
+- A page that opened a record from a newer build writes nothing at all,
+  migration included.
+- Two tabs merge by record id, and a collision is settled by the record's own
+  `upd` stamp: the copy written last wins.
+
+### Backup rules
+
+- The export is a JSON file signed with a SHA-256 over the canonical state, so a
+  truncated or edited file is refused on import instead of landing.
+- It carries the settings record as an additive `settings` field. `dayGoal` and
+  `weekGoal` stay where they were so an older build still reads the file.
+- Import applies `settings` when the file has it, and falls back to the old two
+  fields when it does not.
+- Six rolling snapshots are kept, taken before a mutation that can lose data
+  (import, delete, restore).
+
+## The assistant contract
+
+- **One entry point.** `botAnswer(raw, st, now, ctx)` decides which engine
+  answers, and every reply carries `engine` (`new` or `legacy`).
+- **Ownership is declared, not implied.** `BOT_OWNER` maps a key to an engine:
+  25 keys, 4 owned by the new engine and 21 by the legacy one. One intent is
+  split by reading — `total:all` is the new engine's, `total` every other
+  window — and a check requires a split key to declare its plain reading too.
+- **The corpus is the specification.** 61 cases, each asserting intent, content,
+  `slots.period` and `slots.subject` where the reply carries them, and a
+  `notContains` holding the figure the same question gives on another fixture.
+  The suite reports `PASS 60 FAIL 0 XFAIL 1 UNEXPECTED 0`: the one marked
+  failure is the tags answer, whose reason is in the check and in `REPORT.md`.
+- **Every keyword is reachable.** `coverage()` reports all 163 keyword entries
+  and whether each can reach its own intent; 163 of 163 can, and none scores
+  for another intent except the words two intents share, which are listed.
+
+## Release
+
+Three literals carry the version and must move together:
+
+- `APP_VERSION` in `index.html`.
+- `version` in the object returned at the tail of `assistant.js`.
+- `CACHE` in `sw.js` (`mzakerati-<APP_VERSION>`).
+
+Then add any new file the page loads to `sw.js`'s `ASSETS`, run
+`node tests/run.js --all`, and publish. `versions-agree` fails when the three
+disagree, and `shell-complete` fails when a file the page loads is missing from
+`ASSETS` or an `ASSETS` entry does not exist.
+
+## Tests
+
+```
+node tests/run.js --all           # every check, one process per check
+node tests/run.js --unit U-16     # one unit
+node tests/run.js --check c07     # one check
+node tests/run.js --list          # what exists
+```
+
+The harness boots `index.html` in a stand-in DOM with a fake clock and a
+shimmed IndexedDB, so a check can be about behaviour rather than timing. The
+fixtures are the four synthetic stores in `tests/fixtures.js` (S to XL, up to
+73,000 records) and the corpus in `assistant.js`. `tests/expected/` holds the
+golden answers the corpus is compared against.
 
 ## Changelog
 
@@ -54,7 +151,16 @@ To try it locally: `python3 -m http.server 8000` and then open `http://localhost
 the three numbers are written in one commit so they can never disagree. The data card prints
 `APP_VERSION` only; it does not print a cache name it cannot verify.
 
-Latest release **v24.5**.
+Latest release **v24.6**.
+
+### v24.6: The infrastructure rewrite
+- Cache `mzakerati-v24.6`: one record per record in the database instead of one giant value, so a write costs what changed rather than the whole history, and the 60,000-record cap is gone (250,000, and the oldest records are the ones trimmed).
+- Saving failure is now visible within two seconds instead of disappearing, and `?safe=1` opens straight onto the data card when a screen does not paint.
+- The assistant answers 6 ms at 82,000 records instead of 369 ms, and every answer says which engine produced it.
+- «أطول سلسلة» reported zero next to a current streak of eleven; it now reads the state it was asked about.
+- Quotes in a note are escaped again: the stricter `esc` was dead code behind a duplicate.
+- The eight settings travel in the backup, and the ticker stops while the page is hidden.
+- `index.html` is 10,455 lines instead of 10,771, with `storage.js` and `ui.js` split out.
 
 ### v24.5: Deletes stay deleted, and the assistant stops guessing
 - Cache `mzakerati-v24.5`: a deleted subject no longer comes back on the next save or reload, and «تراجع» after deleting a session now keeps the record after a reload too.
@@ -107,3 +213,15 @@ Latest release **v24.5**.
 - 32 items closing the gap between what the app says and what it does, and 108 tests that prove each item: editing a subject sticks, windows are calendar-based and not 24 hours, there are no future minutes, and every button is 44×44.
 
 Releases from v2 through v16.1 are recorded in their commit messages.
+
+## Hardening
+
+The contracts the app enforces are written down in
+[ARCHITECTURE.md](ARCHITECTURE.md), and `tests/checks/u02.js` fails if an
+invariant there has no check behind it.
+
+The infrastructure work itself is on branch `hardening/v25`: 34 commits, 117
+checks green, the storage rewritten to one record per record, the settings in
+one record, the error log surviving a reload, `?safe=1` as a way in when a
+screen does not paint, and the first two files split out of `index.html`.
+`REPORT.md` on that branch carries the numbers and the units that are not done.
