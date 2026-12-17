@@ -35,7 +35,7 @@ After that it opens from its icon like any app, and it works with no internet.
 
 - `index.html`: the app shell, HTML, CSS and the interface logic.
 - `assistant.js`: the assistant in its own file, kept separate so `index.html` stays under the 620 KB ceiling.
-- `sw.js`: the service worker, and the current cache is `mzakerati-v24.3`.
+- `sw.js`: the service worker, and the current cache is `mzakerati-v24.4`.
 - `manifest.webmanifest`: install metadata, shortcuts, and splash screen colors.
 - `ibm-plex-arabic-*.woff2`: 8 font files (4 weights × Arabic/Latin), hosted with the app instead of another site.
 - `icon.svg` / `icon-180.png` / `icon-192.png` / `icon-512.png`: the app icons.
@@ -50,7 +50,10 @@ To try it locally: `python3 -m http.server 8000` and then open `http://localhost
 
 **Log rule**: every release gets a `### vN` heading, its first bullet is always the cache name, and after it a bullet for each change the user sees or feels. No bullet without code that changes with it.
 
-Latest release **v24.3**.
+Latest release **v24.4**.
+
+### v24.4: The assistant is a floating button
+- Cache `mzakerati-v24.4`: the assistant trigger is a round gold button at the bottom right on every screen, clear of the content and of the footer links, and it opens the same assistant sheet.
 
 ### v24.3: The fill is a full circle on today's disc
 - Cache `mzakerati-v24.3`: the gold gradient is covered once on the disc, so the fill is now round.

@@ -199,9 +199,10 @@
     max-width:var(--col-max);margin:0 auto;
     /* v23 (9.3): svh as the floor, dvh as the real thing, never lvh. */
     min-height:100svh;min-height:100dvh;display:flex;flex-direction:column;
-    /* v16 (A-01): nothing floats over the page any more, so the content only
-       needs breathing room, not a 140px gutter reserved for an overlay. */
-    padding:0 var(--gutter) calc(26px + env(safe-area-inset-bottom));
+    /* v24.4: the assistant floats at the bottom right again, so the end of the
+       column reserves its 58px plus the 18px gap. The page can always scroll
+       its last row clear of the button; nothing sits under it at rest. */
+    padding:0 var(--gutter) calc(84px + env(safe-area-inset-bottom));
   }
   .body{flex:1;display:flex;flex-direction:column;padding-top:12px}
 
@@ -216,7 +217,10 @@
     position:sticky;top:0;z-index:30;
     display:flex;align-items:center;justify-content:space-between;gap:12px;
     margin-inline:calc(var(--gutter) * -1);padding:calc(9px + env(safe-area-inset-top)) var(--gutter) 8px;
-    min-height:46px;
+    /* v24.4: the assistant button left the header, so the 62px the 44px button
+       used to set is declared here instead. The bar measures the same on every
+       screen and in both directions, and nothing under it moves. */
+    min-height:var(--hdr-h);
     background:rgba(15,17,20,.78);
     -webkit-backdrop-filter:saturate(180%) blur(12px);
     backdrop-filter:saturate(180%) blur(12px);
@@ -1423,6 +1427,29 @@
   .iconBtn svg{width:20px;height:20px;display:block}
   .iconBtn::after{content:'';position:absolute;inset:-2px}
   .iconBtn:active{transform:scale(.96);color:var(--accent);border-color:var(--accent-line)}
+  /* ---------- v24.4: the assistant's floating trigger ---------- */
+  /* One round button at the bottom right. It is fixed over the page, never
+     inside the column, and the column's own bottom padding clears it at rest.
+     A sheet's scrim (z 40) covers it while a sheet is open, and on a wide
+     window it holds the column's right edge instead of the window's. */
+  .botFab{
+    position:fixed;z-index:35;
+    right:max(16px, calc((100% - var(--col-max)) / 2 + 16px));
+    bottom:calc(18px + env(safe-area-inset-bottom));
+    width:58px;height:58px;border-radius:50%;
+    display:grid;place-items:center;
+    background:linear-gradient(160deg,var(--gold-bright) 0%,var(--accent) 52%,var(--gold-deep) 100%);
+    border:1px solid rgba(255,236,179,.55);
+    color:var(--accent-ink);
+    box-shadow:var(--spec),0 14px 30px -12px rgba(210,174,98,.8),0 8px 18px -10px rgba(0,0,0,.95);
+    cursor:pointer;touch-action:manipulation;
+    transition:transform .16s var(--ease),box-shadow .16s;
+  }
+  .botFab svg{width:26px;height:26px;display:block}
+  .botFab:active{
+    transform:scale(.93);
+    box-shadow:var(--spec),0 8px 18px -12px rgba(210,174,98,.7),0 4px 10px -8px rgba(0,0,0,.9);
+  }
   /* v16 (A-02): while a session runs the card is compact, so the subject grid
      starts inside the first screen at both widths. */
   .wrap.running .weekStrip{margin-top:4px}
@@ -1544,7 +1571,7 @@
        order, and every control keeps its 44px target. The clock drops to 26px so
        the 112px ring still satisfies #liveClock <= --dial-live - 24px. */
     :root{ --dial-live:112px; --fs-clock:26px; --bars-h:96px; }
-    header{min-height:38px;padding-top:calc(2px + env(safe-area-inset-top))}
+    header{min-height:55px;padding-top:calc(2px + env(safe-area-inset-top))}
     .weekStrip{margin-top:2px}
     .live{margin-top:2px;padding:6px 12px 6px}
     .liveTop{gap:10px}
@@ -1570,6 +1597,11 @@
 <body>
 <div id="app"></div>
 <div class="scrim" id="scrim"></div>
+
+<!-- v24.4: the assistant's one trigger. It lives outside #app so a screen
+     render cannot remove it, and the delegated [data-bot] handler on the
+     document opens the sheet exactly as the header button did. -->
+<button class="botFab" type="button" id="botFab" data-bot="1" aria-label="مساعد مذاكرتي" aria-haspopup="dialog" aria-controls="shBot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.4-4.2A8 8 0 1 1 21 12z"/></svg></button>
 
 <div class="sheet" id="shSubj" role="dialog" aria-modal="true" aria-labelledby="subjTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="subjTitle">مادة جديدة</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
@@ -1701,7 +1733,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.3';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.4';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -1954,13 +1986,10 @@
     }catch(e){}
     return html;
   }
-  /* v20: the English layer is gone, so the header carries one round tool
-     instead of two. The assistant keeps its place at the inline end. */
-  function hdrTools(){
-    return '<span class="hdrTools">' +
-      '<button class="iconBtn" type="button" data-bot="1" aria-label="مساعد مذاكرتي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.4-4.2A8 8 0 1 1 21 12z"/></svg></button>' +
-    '</span>';
-  }
+  /* v24.4: the assistant trigger is the floating .botFab at the bottom right,
+     so the header carries no tool of its own. The four screens still call this,
+     and the header keeps its height, so nothing else on the bar moves. */
+  function hdrTools(){ return ''; }
 
   // v16 (D-01): the translator must never rewrite what the user typed. Anything
   // user-authored is wrapped in this marker and convHtml leaves it alone.
@@ -8614,31 +8643,46 @@
       add('focus-visible-rule', found > 0, found + ' :focus-visible rule(s) in the stylesheet');
     })();
 
-    // --- layout-clearance: nothing floats over the content column (v16 A-01) ---
+    // --- layout-clearance: the floating trigger sits outside the column and
+    //     the end of the page can scroll clear of it (v24.4, replaces v16 A-01) ---
     (function(){
       var fixedInWrap = [], els = document.querySelectorAll('.wrap *');
       for(var i = 0; i < els.length; i++){
         if(!els[i].getClientRects().length) continue;
         if(getComputedStyle(els[i]).position === 'fixed') fixedInWrap.push(els[i].className || els[i].tagName);
       }
-      var tools = document.querySelectorAll('.wrap [data-bot]').length;
-      add('layout-clearance', fixedInWrap.length === 0 && tools > 0,
-        'fixed elements inside the content column: ' + (fixedInWrap.length ? fixedInWrap.slice(0, 3).join(', ') : 'none') +
-        ', header tools in the layout: ' + tools);
+      var fab = document.getElementById('botFab');
+      var ok = fixedInWrap.length === 0 && !!fab && !fab.closest('.wrap');
+      var why = 'fixed elements inside the content column: ' +
+        (fixedInWrap.length ? fixedInWrap.slice(0, 3).join(', ') : 'none') +
+        ', floating trigger: ' + (fab ? 'present outside the column' : 'MISSING');
+      if(fab){
+        var keepY = window.scrollY, r = null, foot = null;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        var f = fab.getBoundingClientRect();
+        foot = document.querySelector('footer.tools');
+        r = foot ? foot.getBoundingClientRect() : null;
+        var clash = !!r && !(f.right <= r.left || f.left >= r.right || f.bottom <= r.top || f.top >= r.bottom);
+        window.scrollTo(0, keepY);
+        ok = ok && !clash;
+        why += ', ' + Math.round(f.width) + 'px, clear of the footer at the end of the page: ' + !clash;
+      }
+      add('layout-clearance', ok, why);
     })();
 
-    // --- hdr-tools: both controls are on every screen (v16 A-01) ---
+    // --- bot-trigger: one assistant trigger, the floating button, on every
+    //     screen, and nothing left in the header (v24.4, replaces v16 A-01) ---
     (function(){
       var keep = screen, res = [];
       ['home', 'stats', 'sessions', 'subjects'].forEach(function(k){
         screen = k; refreshScreen();
-        /* v20: one round tool in the header, not two. */
-        var bot = document.querySelectorAll('.wrap [data-bot]').length;
-        var extra = document.querySelectorAll('.wrap [data-lang]').length;
-        res.push(k + ' ' + (bot > 0 && extra === 0 ? 'ok' : 'MISSING'));
+        var all = document.querySelectorAll('[data-bot]').length;
+        var inHdr = document.querySelectorAll('.wrap [data-bot]').length;
+        var fab = !!document.getElementById('botFab');
+        res.push(k + ' ' + (all === 1 && inHdr === 0 && fab ? 'ok' : 'MISSING'));
       });
       screen = keep; refreshScreen();
-      add('hdr-tools', res.join(', ').indexOf('MISSING') < 0, res.join(', '));
+      add('bot-trigger', res.join(', ').indexOf('MISSING') < 0, res.join(', '));
     })();
 
     // --- live-ring-honest: no target means no arc (v16 A-03) ---
