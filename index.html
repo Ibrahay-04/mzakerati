@@ -2507,9 +2507,9 @@
             for(var dk2 in touched){
               var day2 = rollupState.days[dk2];
               if(!day2){ roll.delete(dk2); continue; }
-              roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessions: day2.sessions, breaks: day2.breaks, longest: day2.longest, longestFull: day2.longestFull });
+              roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessBySubj: day2.sessBySubj || {}, sessions: day2.sessions, breaks: day2.breaks, longest: day2.longest, longestFull: day2.longestFull });
             }
-            stores.meta.put({ v: 1, updatedAt: Date.now() }, 'rollup');
+            stores.meta.put({ v: ROLLUP_V, updatedAt: Date.now() }, 'rollup');
           }
           if(!olds.length){ issueWrites(); }
           else{
@@ -10577,3 +10577,4 @@
 </script>
 </body>
 </html>
+
