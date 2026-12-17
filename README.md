@@ -8,9 +8,9 @@ Arabic, right to left, installs from the browser like an app. Sessions, breaks, 
 
 [Open the app](https://ibrahay-04.github.io/mzakerati/)
 
-</div>
+<img src="docs/home.png" width="300" alt="The home screen: a session running, today's total, the day goal and the streak">
 
-![The home screen: a session running, today's total, the day goal and the streak](docs/home.png)
+</div>
 
 ## What it is
 
@@ -39,7 +39,7 @@ After the first load it works with no internet at all. There is also a shortcut 
 - **A clash is caught before it is saved.** Two records cannot share minutes by accident: the app checks the interval you are entering against everything already recorded, including the running timer.
 - **Breaks are measured, not guessed.** Break minutes are tracked beside study time and reported as rest per hour of study, so a long day is not mistaken for a long day of work.
 
-![The sessions screen: the running session at the top, then each day with its total and its breaks](docs/sessions.png)
+<p align="center"><img src="docs/sessions.png" width="330" alt="The sessions screen: the running session at the top, then each day with its total and its breaks"></p>
 
 ### Goals
 
@@ -50,7 +50,7 @@ After the first load it works with no internet at all. There is also a shortcut 
 
 ### Statistics
 
-![Statistics: the week against the previous week, the streak, and the split by subject](docs/stats.png)
+<p align="center"><img src="docs/stats.png" width="330" alt="Statistics: the week against the previous week, the streak, and the split by subject"></p>
 
 - **Day, week, month and all time**, each compared with the period before it.
 - A **daily chart** for the last 14 or 30 days, an **hours heatmap**, the **streak** (current and best), the **best day**, and the **share of each subject**.
@@ -59,7 +59,7 @@ After the first load it works with no internet at all. There is also a shortcut 
 
 ### The assistant
 
-![The assistant answering from the device's own numbers](docs/assistant.png)
+<p align="center"><img src="docs/assistant.png" width="330" alt="The assistant answering from the device's own numbers"></p>
 
 - Ask in Arabic about your own data: today, a named period, a subject, the busiest hour, the plan for the rest of the day.
 - It is **offline and deterministic**. It reads nothing from the network and computes from the same numbers on screen.
@@ -76,7 +76,7 @@ After the first load it works with no internet at all. There is also a shortcut 
 
 ### On the phone
 
-![Subjects with their goals and weekly progress](docs/subjects.png)
+<p align="center"><img src="docs/subjects.png" width="330" alt="Subjects with their goals and weekly progress"></p>
 
 - **Responsive, CSS only**: phone, tablet and desktop layouts from the same markup.
 - **Installable and offline**: a service worker precaches the shell; a navigation gets 2.5 seconds of network before the cached page paints.
