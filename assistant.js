@@ -268,6 +268,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var peak = -1;
     for(var h = 0; h < 24; h++){ if(peak < 0 || all.byHour[h] > all.byHour[peak]) peak = h; }
     var subs = [], list = st.subjects.filter(function(x){ return !x.archived; });
+    // D-06: activityBreakdown() groups the notes of the week's records, so it
+    // needs the per-record list (cur.study.items), which periodStats only builds
+    // when it is asked for. `week` above stays the aggregate every other field
+    // reads; this one is the same window with items, for that one consumer.
+    var weekItems = deps.periodStats(st, ws, deps.addDays(ws, 7), now, true);
     // One pass over the sessions for every subject's last record and lengths,
     // and the week's per-subject totals asked for once instead of per subject.
     var weekBySubj = deps.accStudy(st, ws, deps.addDays(ws, 7), now).bySubj;
@@ -295,7 +300,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // activityBreakdown and restPerHourMs both read a period shape ({study, brk}),
       // so the all-time fallback is wrapped in one instead of passing the raw
       // accumulator through.
-      acts: deps.activityBreakdown(week.study.ms ? week : { study: all, brk: breaksAll }),
+      // D-06: the week with items when it holds study, otherwise the all-time
+      // aggregate asked for items in this one call.
+      acts: deps.activityBreakdown(weekItems.study.ms ? weekItems : { study: deps.accAll(st, 'study', now, true), brk: breaksAll }),
       dayGoal: deps.dayGoal(), weekGoal: deps.weekGoal(), subs: subs,
       lastExport: deps.lastExport(), overlaps: deps.findOverlaps(st),
       sessions: st.sessions.length, breaks: st.breaks.length, subjects: st.subjects.length,
@@ -2069,14 +2076,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // data
     { q: 'ايه حالة نسختي الاحتياطية؟', fx: 'F1', intent: 'backup-status', contains: ['نسخة'] , period: 'all' },
     { q: 'عدد السجلات', fx: 'F1', intent: 'records', contains: ['السجلات'] , period: 'all' },
-    // The one known red. activityBreakdown() reads week.study.items, and the
-    // knowledge snapshot builds its periods without asking for items, so the
-    // tags answer is the empty state whatever the records say. The fixture
-    // carries notes on two sessions and the reply still says "no tags". Left
-    // as a marked failure rather than deleted: fixing it changes a reply's
-    // shape, which is outside U-16.
-    { q: 'الانشطة بتاعتي', fx: 'F1', intent: 'tags', contains: ['نشاط'], period: 'week',
-      xfail: 'activityBreakdown reads items the knowledge snapshot never collects, so tags always report empty; see REPORT.md U-16' },
+    // D-06: the knowledge snapshot now collects the week's items for
+    // activityBreakdown(), so this answer lists the fixture's notes instead of
+    // reporting that there are none.
+    { q: 'الانشطة بتاعتي', fx: 'F1', intent: 'tags', contains: ['نشاط'], period: 'week' },
     { q: 'قارن الاسبوع ده باللي فات', fx: 'F1', intent: 'compare', contains: ['الأسبوع'] , period: 'week' },
     // actions
     { q: 'ابدا رياضيات', fx: 'F1', intent: 'start', contains: ['رياضيات'], chips: 1 , period: 'day', subject: 'q1' },
@@ -2141,7 +2144,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.6.3',
+    version: 'v24.6.4',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

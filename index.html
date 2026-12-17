@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.3';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.4';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2255,6 +2255,8 @@
       if(!saved) return store || load();
       var merged = mergeStates(store || load(), saved, activeClearedAt);
       store = merged; mem = merged; lastWritten = stampMapOf(merged); rev++; accCacheClear();
+      // D-02: same rule as storePull: the rollup was just replaced by loadAll().
+      if(!allTimeFromRollup()) allTimeRebuild(merged);
       lastActiveS = (merged.active && merged.active.s) || 0;
       return merged;
     }).catch(function(){ return store || load(); });
@@ -2402,10 +2404,14 @@
           var m = { v: SCHEMA, active: st.active || null, clearedAt: STORAGE.numStamp(st.clearedAt, 0) };
           if(metaExtra) for(var k in metaExtra) if(Object.prototype.hasOwnProperty.call(metaExtra, k)) m[k] = metaExtra[k];
           meta.put(m, STATE_KEY);
+          // D-01: rollupRebuild() rewrites the two globals below before it
+          // returns, and allTimeFromRollup() replaces allTimeAgg, so what the
+          // call is about to overwrite is captured first and put back when the
+          // transaction does not commit.
+          var prevRollup = rollupState, prevFirst = rollupFirst, prevLast = rollupLast, prevAll = allTimeAgg;
           // U-11: the rollup describes exactly these records, so it is written
           // in the same transaction as they are.
           var ru = rollupRebuild(st);
-          if(!allTimeFromRollup()) allTimeRebuild(st);
           var roll = tx.objectStore('rollup');
           roll.clear();
           for(var dk in ru.days){
@@ -2414,17 +2420,17 @@
             roll.put(row);
           }
           meta.put({ v: ROLLUP_V, updatedAt: ru.updatedAt }, 'rollup');
-          tx.oncomplete = function(){ rollupState = ru; lastWriteRecords = n; finish({ ok: true, records: n }); };
-          tx.onerror = function(){ restoreDays(); finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
-          tx.onabort = function(){ restoreDays(); finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
+          // D-02: the running totals are rebuilt when the rollup is replaced, never
+          // before it. Calling this above read the rollup this write is replacing,
+          // so an import or a restore left the all-time figures on the old data.
+          tx.oncomplete = function(){ rollupState = ru; if(!allTimeFromRollup()) allTimeRebuild(st); lastWriteRecords = n; finish({ ok: true, records: n }); };
+          // D-01: one rollback, and finish() always runs. The old handler called
+          // a function that reads writeDelta's `next` and `touched`, which do not
+          // exist here: the throw left this promise unsettled for ever.
+          function rollback(){ rollupState = prevRollup; rollupFirst = prevFirst; rollupLast = prevLast; allTimeAgg = prevAll; }
+          tx.onerror = function(){ try{ rollback(); }catch(e){} finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
+          tx.onabort = function(){ try{ rollback(); }catch(e){} finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
         }catch(e){ finish({ ok: false, code: 'blocked', records: 0 }); }
-        function restoreDays(){
-          if(!rollupState) return;
-          allTimeRebuild(next);
-          for(var k in touched){
-            if(touched[k] === null) delete rollupState.days[k]; else rollupState.days[k] = touched[k];
-          }
-        }
       });
     });
   }
@@ -2550,8 +2556,17 @@
               }
             }
           };
-          tx.onerror = function(){ finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
-          tx.onabort = function(){ finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
+          // D-01: the day buckets and the running totals were advanced before the
+          // commit, so a failed transaction has to put them back. `touched` holds
+          // the pre-write copy of every day this write changed (null: the day did
+          // not exist), and the records in memory are the truth the totals are
+          // derived from.
+          function rollback(){
+            for(var k in touched){ if(touched[k] === null) delete rollupState.days[k]; else rollupState.days[k] = touched[k]; }
+            allTimeRebuild(next);
+          }
+          tx.onerror = function(){ try{ rollback(); }catch(e){} finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
+          tx.onabort = function(){ try{ rollback(); }catch(e){} finish({ ok: false, code: writeErrorCode(tx.error), records: 0 }); };
         }catch(e){ finish({ ok: false, code: 'blocked', records: 0 }); }
       });
     });
@@ -2897,6 +2912,22 @@
   }
 
 
+  // D-05: loadAll() answers null for two different things - "nothing is stored"
+  // and "the read did not answer" - and only the caller can tell them apart. A
+  // genuine empty database resolves an empty state, so null here is a failed
+  // read: it is retried instead of being painted as a new install.
+  var READ_BACKOFF = [1000, 5000, 30000];
+  function loadAllRetry(n){
+    n = n || 0;
+    return loadAll().then(function(st){
+      if(st) return st;
+      if(n >= READ_BACKOFF.length) return null;
+      return new Promise(function(res){
+        setTimeout(function(){ res(loadAllRetry(n + 1)); }, READ_BACKOFF[n]);
+      });
+    });
+  }
+
   // One-time, idempotent, non-destructive: study.v1 is read, normalised and
   // written into IndexedDB, and the legacy key is left exactly as it was.
   function hydrateState(){
@@ -2906,8 +2937,9 @@
       // app reads through loadAll() from then on.
       return migrateV1ToV2().then(function(mig){
         if(mig && mig.newer) return { source: 'newer', state: null };
-        return loadAll().then(function(st){
-          if(!st) return { source: 'local', state: legacyParse() };
+        return loadAllRetry(0).then(function(st){
+          // D-05: a read that never answered is not an empty database.
+          if(!st) return { source: 'failed', state: null };
           lastWritten = stampMapOf(st);
           // U-11: a missing rollup, or one older than the newest record, is
           // rebuilt from the records at boot. That is the safety net for a
@@ -3094,6 +3126,21 @@
   // six of them at 82,000 records is six copies of the history; above 20,000
   // records two is the recovery the app actually needs.
   function snapKeepFor(n){ return n <= 20000 ? SNAP_KEEP : 2; }
+  // D-03: pruning a snapshot needs its id and nothing else. getAll() hands back
+  // every record including its `state`, which is the whole history, so a single
+  // delete used to read up to six full copies of the history back into memory.
+  function snapKeys(){
+    return STORAGE.idbOpen().then(function(d){
+      if(!d) return [];
+      return new Promise(function(res){
+        try{
+          var r = d.transaction('snapshots', 'readonly').objectStore('snapshots').getAllKeys();
+          r.onsuccess = function(){ res(r.result || []); };
+          r.onerror = function(){ res([]); };
+        }catch(e){ res([]); }
+      });
+    });
+  }
   function snapshot(label){
     var st = store;
     if(!st) return Promise.resolve(false);
@@ -3103,13 +3150,16 @@
     // handler, on exactly the path a user takes when something already went
     // wrong. The record is passed by reference and the browser copies it.
     var keep = snapKeepFor((st.sessions ? st.sessions.length : 0) + (st.breaks ? st.breaks.length : 0));
-    return STORAGE.dbPut('snapshots', { label: label || 'pre', at: Date.now(), state: st }).then(function(ok){
+    // D-03: the three counts are stored next to the state, so listing a snapshot
+    // never needs to read the state back.
+    var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length };
+    return STORAGE.dbPut('snapshots', { label: label || 'pre', at: Date.now(), counts: counts, state: st }).then(function(ok){
       if(!ok) return false;
-      return STORAGE.dbAll('snapshots').then(function(all){
-        if(all.length <= keep) return true;
-        all.sort(function(a, b){ return a.id - b.id; });
-        var drop = all.slice(0, all.length - keep);
-        return Promise.all(drop.map(function(r){ return STORAGE.dbDelete('snapshots', r.id); })).then(function(){ return true; });
+      return snapKeys().then(function(keys){
+        if(keys.length <= keep) return true;
+        keys.sort(function(a, b){ return a - b; });
+        var drop = keys.slice(0, keys.length - keep);
+        return Promise.all(drop.map(function(k){ return STORAGE.dbDelete('snapshots', k); })).then(function(){ return true; });
       });
     }).catch(function(){ return false; });
   }
@@ -3120,13 +3170,15 @@
     return STORAGE.dbAll('snapshots').then(function(all){
       var out = [];
       for(var i = 0; i < all.length; i++){
-        var r = all[i] || {}, st = r.state || {};
+        var r = all[i] || {}, st = r.state || {}, c = r.counts;
+        // D-03: a snapshot written by this build carries its counts. One written
+        // by an older build has none, so its state is counted as before.
         out.push({
           id: r.id, label: r.label || 'pre', at: r.at || 0,
           counts: {
-            subjects: (st.subjects || []).length,
-            sessions: (st.sessions || []).length,
-            breaks: (st.breaks || []).length
+            subjects: c ? c.subjects : (st.subjects || []).length,
+            sessions: c ? c.sessions : (st.sessions || []).length,
+            breaks: c ? c.breaks : (st.breaks || []).length
           }
         });
       }
@@ -3144,7 +3196,12 @@
         replaceNextWrite = true;
         save(st);
         refreshScreen();
-        return true;
+        // D-09: save() is fire-and-forget by design, but a restore replaces the
+        // whole history: it has to know whether the replace landed before it
+        // says the data is back. The screen is painted first, the message after.
+        var w = flushPersist();
+        if(!w) return true;
+        return w.then(function(r){ return !!(r && r.ok); });
       });
     }).catch(function(){ return false; });
   }
@@ -3266,6 +3323,9 @@
         store = merged; mem = merged; lastWritten = stampMapOf(merged);
         lastActiveS = (merged.active && merged.active.s) || 0;
         rev++; accCacheClear();
+        // D-02: loadAll() above replaced the day buckets, so the running totals
+        // that answer "all time" and the streak are re-derived from them now.
+        if(!allTimeFromRollup()) allTimeRebuild(merged);
         // A sheet on screen owns the frame: repaint once it closes instead of
         // pulling the form out from under whoever is filling it.
         if(wasOpen) pendingRemoteRefresh = true;
@@ -4071,6 +4131,7 @@
   // open, so one tap closes the study record and opens a break on the same
   // subject instead of making the student hunt for the round button.
   function quickBreak(){
+    if(refuseNewer()) return;
     state = load();
     if(!state || !state.active) return;
     var sid = state.active.sid, now = Date.now();
@@ -4086,6 +4147,7 @@
 
   // "إلغاء الجلسة": the running timer is thrown away instead of saved.
   function discardActive(){
+    if(refuseNewer()) return null;
     state = load();
     if(!state || !state.active) return null;
     var a = state.active;
@@ -4096,6 +4158,7 @@
     return a;
   }
   function askDiscard(){
+    if(refuseNewer()) return;
     state = load();
     if(!state || !state.active) return;
     var a = state.active, dur = Date.now() - a.s;
@@ -5548,16 +5611,26 @@
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
     var now = Date.now();
+    // D-11: both lists are ascending by `s` at all times (every writer sorts
+    // after inserting), so the descending list is a merge of their ends, not a
+    // sort of a quarter of a million fresh objects. A tie takes the session
+    // first, which is what the stable descending sort produced.
     var items = [];
-    for(var i = 0; i < state.sessions.length; i++){
-      var s = state.sessions[i];
-      items.push({ kind: 'study', id: s.id, sid: s.sid, s: s.s, e: s.e, note: s.note });
+    var ss = state.sessions, bs = state.breaks;
+    var si = ss.length - 1, bj = bs.length - 1;
+    while(si >= 0 || bj >= 0){
+      var takeStudy;
+      if(si < 0) takeStudy = false;
+      else if(bj < 0) takeStudy = true;
+      else takeStudy = ss[si].s >= bs[bj].s;
+      if(takeStudy){
+        var s = ss[si--];
+        items.push({ kind: 'study', id: s.id, sid: s.sid, s: s.s, e: s.e, note: s.note });
+      }else{
+        var b = bs[bj--];
+        items.push({ kind: 'break', id: b.id, sid: b.sid, s: b.s, e: b.e });
+      }
     }
-    for(var j = 0; j < state.breaks.length; j++){
-      var b = state.breaks[j];
-      items.push({ kind: 'break', id: b.id, sid: b.sid, s: b.s, e: b.e });
-    }
-    items.sort(function(x, y){ return y.s - x.s; });
     // v16 (A-09): a day from the week strip opens this screen filtered to it.
     if(sesDay){
       items = items.filter(function(it){ return dayKey(it.s) === sesDay; });
@@ -6071,13 +6144,19 @@
     openSheet(sheetEnd);
   }
   function saveEnd(){
+    if(refuseNewer()) return;
     state = load();
     if(!state || !state.active){ closeSheet(); return; }
     var dv = document.getElementById('endDate').value, tv = document.getElementById('endTime').value;
     var dk = validDayKey(dv);
     var tm = /^(\d{1,2}):(\d{2})/.exec(tv || '');
     if(!dk || !tm){ setAr(endErr, 'كمّل التاريخ والوقت.'); return; }
-    var e = parseDay(dk) + (+tm[1]) * HOUR + (+tm[2]) * 60000;
+    // D-07: the same construction readInterval() uses. Adding absolute
+    // milliseconds to the start of the day is not wall-clock arithmetic across a
+    // DST change: on the 23-hour day the two differ by an hour, and the same
+    // 03:00 typed in the two sheets stored two different instants.
+    var ey = +dk.slice(0, 4), emo = +dk.slice(5, 7) - 1, eda = +dk.slice(8, 10);
+    var e = new Date(ey, emo, eda, +tm[1], +tm[2], 0, 0).getTime();
     var now = Date.now();
     if(e <= state.active.s){ setAr(endErr, 'وقت النهاية لازم يكون بعد بداية الجلسة (' + fmtTime(state.active.s) + ').'); return; }
     if(e > now + 60000){ setAr(endErr, 'وقت النهاية في المستقبل.'); return; }
@@ -7102,22 +7181,24 @@
     var r = new FileReader();
     r.onload = function(){
       var data = null, norm = null;
+      try{ data = JSON.parse(String(r.result)); }catch(e){}
+      // D-10: the schema is read before the file is normalised. normalize()
+      // refuses a newer file by returning state:null, so the shape check below
+      // answered "الملف مش صالح" and the newer-build message was unreachable for
+      // exactly the file it was written for.
+      var fileSchema = (data && typeof data.schema === 'number' && isFinite(data.schema)) ? data.schema : 1;
+      if(data && typeof data === 'object' && fileSchema > SCHEMA){
+        fileIn.value = '';
+        showToast('الملف ده من نسخة أحدث من التطبيق، حدّث الأول');
+        return;
+      }
       try{
-        data = JSON.parse(String(r.result));
         if(data && typeof data === 'object' && Array.isArray(data.sessions)) norm = STORAGE.normalize(data);
       }catch(e){}
       var s = norm ? norm.state : null;
       if(!s || (!s.subjects.length && !s.sessions.length && !s.breaks.length)){
         fileIn.value = '';
         showToast('الملف مش صالح');
-        return;
-      }
-      // A file written by a newer build is refused in one line instead of being
-      // half-understood (D-10).
-      var fileSchema = (typeof data.schema === 'number' && isFinite(data.schema)) ? data.schema : 1;
-      if(fileSchema > SCHEMA){
-        fileIn.value = '';
-        showToast('الملف ده من نسخة أحدث من التطبيق، حدّث الأول');
         return;
       }
       // The checksum is checked before anything is touched: a tampered or
@@ -7161,8 +7242,17 @@
       // would leave the sessions screen looking empty after a restore.
       sesFilter = null;
       refreshScreen();
-      showToast('رجعت ' + sesCount(s.sessions.length));
-      if(openAsk) setTimeout(openEndSheet, 120);
+      // D-09: the same rule as restoreSnapshot: paint, then wait for the write
+      // before saying the data came back. A failed replace leaves the warning to
+      // speak instead of a success message over an unchanged database.
+      var w = flushPersist();
+      var done = function(ok){
+        if(!ok){ fileIn.value = ''; return; }
+        showToast('رجعت ' + sesCount(s.sessions.length));
+        if(openAsk) setTimeout(openEndSheet, 120);
+      };
+      if(w) w.then(function(r){ done(!!(r && r.ok)); });
+      else done(true);
       });
     }
 
@@ -7736,10 +7826,34 @@
     lastSeenDay = k;
     refreshScreen();
   }
+  // D-05: a read that failed before the page was hydrated is retried here, on
+  // the same visibility and pageshow edges the staleness check already uses.
+  // It lands the way lateReopen() does: merge what this page holds with what is
+  // stored, then write the union once.
+  var readFailed = false;
+  function retryRead(){
+    if(!readFailed || hydrated) return;
+    hydrateState().then(function(res){
+      if(!res || res.source === 'failed' || !res.state) return;
+      readFailed = false;
+      var merged = mergeStates(store || STORAGE.emptyState(), res.state);
+      store = merged; mem = merged;
+      lastWritten = stampMapOf(merged);
+      lastActiveS = (merged.active && merged.active.s) || 0;
+      rev++; accCacheClear();
+      hydrated = true;
+      saveHealth = 'ok'; saveFailures = 0; saveRetries = 0;
+      if(saveRetryTimer){ clearTimeout(saveRetryTimer); saveRetryTimer = null; }
+      clearSaveWarning();
+      replaceNextWrite = true;
+      persistNow(merged);
+      if(!sheetOpen()) refreshScreen();
+    }).catch(function(){});
+  }
   // focus and visibilitychange fire one after the other on iOS: one repaint
   function scheduleStale(){
     if(staleTimer) clearTimeout(staleTimer);
-    staleTimer = setTimeout(function(){ staleTimer = null; refreshIfStale(); }, 60);
+    staleTimer = setTimeout(function(){ staleTimer = null; if(readFailed) retryRead(); refreshIfStale(); }, 60);
   }
   // The language layer asks for a repaint instead of reloading the page: a
   // reload during a running session is a scary flash for no reason.
@@ -7828,6 +7942,14 @@
   if(window.requestAnimationFrame) requestAnimationFrame(boot); else boot();
   hydrateState().then(function(res){
     if(!bootTimes.idbRead) bootTimes.idbRead = bootClock() - bootTimes.start;
+    // D-05: the read never answered. The page stays un-hydrated, so no write is
+    // allowed against a database it has not read, and the warning says so. The
+    // read is retried on the next visibility change or pageshow.
+    if(res && res.source === 'failed'){
+      readFailed = true;
+      paintSaveWarning(SAVE_FAIL_MSG);
+      return;
+    }
     var first = !booted;
     if(res && res.state){
       if(mutatedBeforeHydrate && store){

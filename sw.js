@@ -22,7 +22,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.6.3';
+var CACHE = 'mzakerati-v24.6.4';
 var ASSETS = [
   './',
   './index.html',
@@ -100,7 +100,12 @@ self.addEventListener('activate', function(e){
   e.waitUntil(
     Promise.all([
       caches.keys().then(function(keys){
-        return Promise.all(keys.map(function(k){ return k === CACHE ? null : caches.delete(k); }));
+        // D-04: CacheStorage is scoped to the origin, and this app is served from
+        // a subpath of ibrahay-04.github.io. "Delete everything that is not this
+        // exact name" therefore deleted the caches of every other app published
+        // on the same origin, the dev deployment included. Only the names this
+        // app has published - mzakerati-v<version> - are this app's to delete.
+        return Promise.all(keys.map(function(k){ return (k !== CACHE && /^mzakerati-v\d/.test(k)) ? caches.delete(k) : null; }));
       }),
       preload
     ]).then(function(){ return self.clients.claim(); })

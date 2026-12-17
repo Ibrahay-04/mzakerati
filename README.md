@@ -146,6 +146,18 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 Latest release **v24.6.3**.
 
+### v24.6.4: eleven defects, fixed where they live
+- Cache `mzakerati-v24.6.4`: activating the new worker deletes only this app's own caches, so the other apps published on the same account keep their offline copy.
+- A save that fails now says so, retries, and never counts the same session twice: before, a failed write either hung forever or left the day's total with a session that was never stored.
+- After an import or a snapshot restore the all-time totals and the streak describe the data you just restored, without a reload; a second tab follows the first.
+- A read that does not answer is retried instead of being shown as an empty history, and nothing is written over a history the app has not read.
+- Restoring a snapshot or importing a backup says it worked only after the write lands.
+- The assistant lists your activities again instead of answering that there are none.
+- A session whose end time you type stores the instant you typed, on the two days a year the clock changes.
+- Cancelling a session, closing it from the end-time sheet, or switching to a break on a page that opened a newer build's data is refused instead of reporting a change that was never saved.
+- A backup from a newer build says so, instead of being called an invalid file.
+- Deleting a session no longer reads the whole history back to prune the snapshots, and the sessions screen no longer sorts every record to show thirty days.
+
 ### v24.6.3: the hardening branch goes live
 - Cache `mzakerati-v24.6.3`: the per-subject session count is read from each day's own count. A day with two subjects used to add that day's sessions to each subject studying it, so 22 sessions could read as 42 on the subjects screen and in the data card.
 - Storage is one record per key with a per-day rollup, so a save costs the change and not the history, and the history stops being rewritten on every tap.
