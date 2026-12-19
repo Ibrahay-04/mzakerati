@@ -147,11 +147,11 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.6.11** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **103 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **61 of 61 cases pass, none marked as a known failure**.
-- **Four scripts and a service worker**: `index.html` (11,063 lines, 588 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **The live build is v24.7** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **104 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **61 of 61 cases pass, none marked as a known failure**.
+- **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
-- **One student's app in daily use.** The first commit is from 15 December 2026 and v24.6.11 landed on 19 December 2026; every release since came from that use.
+- **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
 ## How it was built
 
@@ -163,7 +163,7 @@ Five stages, and the pivots that survived them:
 | 2. The design pass | v2–v10 | The cases that hurt first (live-tick sync, clash checks, mis-tap discard, notes and targets, the streak badge), then the look: IBM Plex Sans Arabic cached for offline use, haptics, then Obsidian Black and Royal Gold, squircle dials, capsule charts, the seven-day strip, and icons redrawn to match, maskable ones included. | The palette and the geometry are still the app's identity. |
 | 3. The storage rewrite | v11 | Records moved to IndexedDB, one per key, with aggregates computed once instead of scanning the history. The service worker and a content security policy were hardened in the same pass. | A save costs the change, not the history. |
 | 4. The assistant, and subtraction | v12–v23.5 | Break targets, system notifications, weekly goals, the activity breakdown, period navigation, then the local study assistant and its corpus. An English toggle arrived in v14 and v20 removed it completely (Arabic only, right to left). v15 moved the font onto the app's own origin, v18 closed a 32-item contract pass that made the app do what it says, v21 added the summary image, v22 removed the backup banner, v23 did responsive sizes in CSS alone, and v23.5 made the assistant compute from the device's own numbers instead of asking an API anything. | The assistant answers offline, and the page no longer carries a layer nobody used. |
-| 5. The split, and the hardening | v24–v24.6.11, 19 December 2026 | The assistant moved to `assistant.js` so `index.html` stays under its 620 KB ceiling, the version and the cache name started reporting the real build, and the assistant became a floating button; v24.5 was sixteen fixes, mostly around deletes that came back and answers that guessed. Then v24.6's infrastructure rewrite was rolled back to v24.5, and v24.6.3 landed the same rewrite properly with `storage.js` and a per-day rollup, followed by the defect rounds of v24.6.4 to v24.6.8, the assistant's dayparts in v24.6.9 and v24.6.10, and the chart gutter in v24.6.11. | The rewrite is only good if the history and the streak survive it. |
+| 5. The split, and the hardening | v24–v24.7, 19 December 2026 | The assistant moved to `assistant.js` so `index.html` stays under its 620 KB ceiling, the version and the cache name started reporting the real build, and the assistant became a floating button; v24.5 was sixteen fixes, mostly around deletes that came back and answers that guessed. Then v24.6's infrastructure rewrite was rolled back to v24.5, and v24.6.3 landed the same rewrite properly with `storage.js` and a per-day rollup, followed by the defect rounds of v24.6.4 to v24.6.8, the assistant's dayparts in v24.6.9 and v24.6.10, the chart gutter in v24.6.11, and the reading direction of the time range in v24.7. | The rewrite is only good if the history and the streak survive it. |
 
 **The v24.6 lesson.** v24.6 shipped an infrastructure rewrite and the history and the streak stopped showing. Two hotfixes did not settle it, so the whole thing was reverted to v24.5, which is what `Revert to v24.5` in the history is. The same rewrite came back in v24.6.3 with the storage layer moved out, a per-day rollup written in the same transaction as the records it describes, and a check that reads a day window through the live rollup and compares it with the same records scanned, which is the path the sixteen defects of v24.6.6 had hidden in.
 
@@ -173,7 +173,7 @@ The whole app is four scripts and a service worker. There is no build step and n
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.6.11. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.7. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `index.html`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -187,7 +187,7 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 11,063 lines (588 KB) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
+| `index.html` | 11,114 lines (587 KB) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
 | `storage.js` | 420 lines | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 171 lines | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
 | `assistant.js` | 2,203 lines | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
@@ -308,7 +308,12 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.11**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.7**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.7: the time range points the way the line is read
+- Cache `mzakerati-v24.7`: the separator between a session's start and end time points in the direction the line is read. The page is right to left, so the start sits on the right, and U+2192 between the two times is a neutral that never mirrors: «8:08 ص → 8:33 ص» laid out with 8:08 on the right and the arrow aimed back at it, so the row read as «8:33 → 8:08» — the end leading back to the start. The two times keep their logical order; the arrow is ← in this direction and → in a left-to-right one, from one helper that every range goes through.
+- The clash warning and the delete confirmation print the same range, so they use the same helper and read the same way.
+- A new self-check, `range-arrow`, measures a rendered row instead of trusting the string: the start time has to sit on the side the line starts from, and the arrow has to point away from it. Either one alone would have passed the old build. The suite is 104 checks, 0 failures.
 
 ### v24.6.11: the chart's gutter is measured from its own label
 - Cache `mzakerati-v24.6.11`: the «المتوسط» label on the statistics chart reserves its own width instead of `4ch`. `4ch` is the width of a digit in the bars' font, not the width of that label in its own font at 11px, so the reserve was 45.6px for a 46px label: it cleared the last column by 0.4px with IBM Plex loaded, and the label was 6.3px wider than the reserve while the fallback font was still painting (`font-display:swap`), which put it on top of a column. The gutter is now measured from the label at paint time and re-measured once the web font has loaded, so the label cannot reach a column in any font or language.
@@ -318,12 +323,12 @@ Latest release **v24.6.11**. The three most recent releases are open; the rest a
 - «بالليل» on its own counts the same night window. It stopped at 11 م, so a question about the night read less than the comparison beside it; both count 5 م to 4 ص now.
 - The answer still claims no side when it has none to claim: an empty store says «مفيش بيانات», a shared top says «النوافذ زي بعض», and both print the all-study total beside the three windows.
 
+<details>
+<summary><b>v24.6.9 → v24.6.3 — the numbers, checked against the records</b></summary>
+
 ### v24.6.9: the night window runs past midnight
 - Cache `mzakerati-v24.6.9`: «الصبح ولا بالليل» counts the hours after midnight. The night window stopped at 11 م, so a session at 1-3 ص fell in neither window and the answer still named a side: «بالليل · 0د · 0د», with both lines reading zero. The night window is 5 م to 4 ص now, and each line prints the same bounds its total is counted from.
 - The answer claims no side when there is nothing to compare. An empty store, or study that sits only in the afternoon, says «مفيش بيانات» with the all-study total beside it, and two equal windows say «زي بعض» instead of handing the night the win.
-
-<details>
-<summary><b>v24.6.8 → v24.6.3 — the numbers, checked against the records</b></summary>
 
 ### v24.6.8: eighteen questions answer, and the peak hour stops inventing itself
 - Cache `mzakerati-v24.6.8`: eighteen ordinary questions answer instead of «مش فاهم السؤال ده». The assistant's newer engine already built the answer, but the router's ownership map did not list those intents, so the reply was thrown away and the older engine answered that it did not understand the question. «عدد الجلسات», «بتحسن؟», «منتظم؟», «اطول جلسة», «اقل يوم», «كام استراحة», «متوسط في اليوم» and eleven more now answer.

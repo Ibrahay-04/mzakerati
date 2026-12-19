@@ -8,6 +8,10 @@
      function of the state snapshot, so it is the one piece that left. -->
 <!-- v24.1: the peak window is measured from the hour buckets, and the plan
      names every number it prints: his data, a suggestion, or a default. -->
+<!-- v24.7: a start-to-end range points the way its line is read. The page is
+     right to left, so the start sits on the right and the separator between
+     the two times has to be ←; it was →, which aimed back at the start it
+     came from, and read as "end → start". The digits never moved. -->
 <!-- v20: Arabic only. The old mzakerati.lang key is ignored, not deleted. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F1114">
@@ -1772,7 +1776,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.11';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.7';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -1993,6 +1997,17 @@
     var hh = h % 12; if(hh === 0) hh = 12;
     return hh + ':' + pad(m) + ' ' + ap;
   }
+  // v24.7: a range is read in the direction its line is read. The two times keep
+  // their logical order — the start is first — but the arrow between them has to
+  // point that way too, or it points back at the start. This page is right to
+  // left, so the start sits on the right and the arrow has to be ←: U+2192 is a
+  // neutral, so it was laid out between the two times without mirroring and
+  // read as "3:33 م → 3:08 م", the end leading back to the start.
+  function rangeArrow(){
+    var d = document.documentElement.getAttribute('dir');
+    return d === 'ltr' ? '\u2192' : '\u2190';
+  }
+  function rangeTxt(s, e){ return fmtTime(s) + ' ' + rangeArrow() + ' ' + fmtTime(e); }
   function fmtDayLong(ms){
     var d = new Date(ms);
     return DAYN[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
@@ -5898,7 +5913,7 @@
       var isB = it.kind === 'break';
       var col = isB ? 'var(--warn)' : (it.sid ? subjectColor(state, it.sid) : '#8B8778');
       var nm = isB ? 'استراحة' + (it.sid ? ' من ' + subjectName(state, it.sid) : '') : (it.sid ? subjectName(state, it.sid) : 'مادة قديمة');
-      var sub = fmtTime(it.s) + ' → ' + fmtTime(it.e);
+      var sub = rangeTxt(it.s, it.e);
       if(!isB && it.note) sub += ' · ' + raw(esc(it.note));
       // Everything the search box needs is carried on the row, so filtering is
       // a class toggle instead of a re-render that restarts the entrance.
@@ -6208,7 +6223,7 @@
         if(editId && m === mode && o.id === editId) continue;
         if(s1 < o.e && e1 > o.s){
           var what = m === 'break' ? 'استراحة' : (o.sid ? subjectName(st, o.sid) : 'مادة قديمة');
-          return 'فيه تداخل مع ' + what + ' ' + fmtTime(o.s) + ' → ' + fmtTime(o.e) +
+          return 'فيه تداخل مع ' + what + ' ' + rangeTxt(o.s, o.e) +
             '. عدّل الأوقات، أو دوس حفظ تاني لو ده صح.';
         }
       }
@@ -6293,7 +6308,7 @@
       if(!rec){ showToast('السجل ده مش موجود'); return; }
       askConfirm({
         title: mode === 'break' ? 'مسح الاستراحة' : 'مسح الجلسة',
-        body: 'هيتشال سجل ' + fmtDur(rec.e - rec.s) + ' · ' + fmtTime(rec.s) + ' → ' + fmtTime(rec.e) + '.',
+        body: 'هيتشال سجل ' + fmtDur(rec.e - rec.s) + ' · ' + rangeTxt(rec.s, rec.e) + '.',
         yes: 'امسح',
         onYes: function(){
           // U-07: the snapshot has to be on disk before the delete it protects.
@@ -9736,6 +9751,42 @@
       screen = bakScreen;
       refreshScreen();
       add('sessions-window', ms < 250 && rows <= 400, '5,000 records rendered in ' + ms + 'ms with ' + rows + ' rows in the DOM');
+    })();
+
+    // --- range-arrow: a start-to-end range points the way its line is read ---
+    (function(){
+      var bak = store, bakRev = rev, bakScreen = screen;
+      var base = midnight(Date.now());
+      var fx = { v: SCHEMA, subjects: [{ id: 'a', name: 'أ', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false }],
+        sessions: [{ id: 'a1', sid: 'a', s: base + 8 * HOUR, e: base + 9 * HOUR }], breaks: [], active: null };
+      store = fx; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(fx);
+      screen = 'sessions';
+      renderSessions();
+      var sub = app.querySelector('.sesRow .sub');
+      var txt = sub ? sub.textContent : '';
+      var rtl = (document.documentElement.getAttribute('dir') || 'rtl') !== 'ltr';
+      // Two things have to hold: the start time sits on the side the line starts
+      // from, and the arrow points away from it. Either one alone is not enough —
+      // the order was right in v24.6.11 and the arrow still pointed backwards.
+      var startSide = null;
+      try{
+        var node = sub && sub.firstChild;
+        if(node && node.nodeType === 3 && document.createRange && txt.length > 1){
+          var r = document.createRange();
+          r.setStart(node, 0); r.setEnd(node, 1);
+          var a = r.getBoundingClientRect();
+          r.setStart(node, txt.length - 1); r.setEnd(node, txt.length);
+          var b = r.getBoundingClientRect();
+          if(a.width > 0 && b.width > 0) startSide = rtl ? (a.left > b.left) : (a.left < b.left);
+        }
+      }catch(e){}
+      var glyph = txt.indexOf(rtl ? '\u2190' : '\u2192') > -1 && txt.indexOf(rtl ? '\u2192' : '\u2190') < 0;
+      store = bak; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(bak);
+      screen = bakScreen;
+      refreshScreen();
+      add('range-arrow', !!sub && glyph && startSide !== false,
+        '«' + txt + '» ' + (rtl ? 'right to left' : 'left to right') + ', start on the ' +
+        (startSide === null ? 'unmeasured' : (startSide ? 'reading-start' : 'WRONG')) + ' side, arrow ' + (glyph ? 'correct' : 'WRONG'));
     })();
 
     // --- storage-persistence: report, never assert (D-01) ---
