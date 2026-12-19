@@ -705,7 +705,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { k: ['بعد الفجر', 'بالفجر', 'الفجر'], from: 3, to: 6, ar: 'بعد الفجر', en: 'after dawn' },
     { k: ['الصبح', 'قبل الضهر', 'صباح'], from: 4, to: 12, ar: 'الصبح', en: 'the morning' },
     { k: ['بعد الضهر', 'الضهر'], from: 12, to: 17, ar: 'بعد الضهر', en: 'the afternoon' },
-    { k: ['بعد المغرب', 'بالليل', 'الليل', 'المسا'], from: 17, to: 23, ar: 'بالليل', en: 'the evening' }
+    { k: ['بعد المغرب', 'بالليل', 'الليل', 'المسا'], from: 17, to: 28, ar: 'بالليل', en: 'the evening' }
   ];
   var B_UNTRACKED = [
     { k: ['امتحان', 'امتحانات', 'exam'], what: 'مواعيد الامتحانات', en: 'exam dates', chip: 'ذاكرت قد ايه الاسبوع ده؟' },
@@ -821,11 +821,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return out;
   }
 
-  function bHourMs(kn, from, to){
+  // v24.6.10: a window that runs past midnight is summed by wrapping the hour
+  // back onto the clock, so 17..28 reads the hours after 0 ص instead of
+  // stopping at 23. The label of every window is built from these same two
+  // numbers, so a total and the range beside it cannot disagree.
+  function bHourMsIn(map, from, to){
     var ms = 0;
-    for(var h = from; h < to; h++) ms += kn.all.byHour[h] || 0;
+    for(var h = from; h < to; h++) ms += map[h % 24] || 0;
     return ms;
   }
+  function bHourMs(kn, from, to){ return bHourMsIn(kn.all.byHour, from, to); }
 
   function bHead(id, la, le, va, ve, ua, ue){
     var r = botReply(id, 'stat');
@@ -1254,39 +1259,51 @@ window.MZK_ASSIST_FACTORY = function(deps){
       return r;
     }
 
-    // ---- 17. morning against evening -----------------------------------
+    // ---- 17. morning, afternoon, night ----------------------------------
     // v24.6.9: the night window runs past midnight. It used to stop at 23, so
     // a session at 1-3 ص landed in neither window: both lines printed «0د» and
     // the answer still named a side, and it named one on an empty store too.
-    // The bounds below are the only place the windows are written, the labels
-    // are built from those same bounds, and a comparison with nothing in it
-    // (or a dead heat) claims no side.
+    // v24.6.10: three windows, not two. 12 م-5 م sat outside both sides, which
+    // is where the biggest block of this user's study is, so the answer could
+    // not name it and an afternoon-only store was told «مفيش بيانات». The
+    // table below is the only place the bounds are written: the sums, the
+    // labels and the winner all read it, and the three windows tile the day
+    // with no gap and no overlap (4-12, 12-17, 17-28).
     if(bIn(t, ['الصبح ولا', 'بالليل ولا', 'الصبح ولا بالليل', 'صباح ولا ليل'])){
-      var mFrom = 4, mTo = 12, nFrom = 17, nTo = 4;
-      var mMs = bHourMs(kn, mFrom, mTo), eMs = bHourMs(kn, nFrom, 24) + bHourMs(kn, 0, nTo);
-      var mK = 'الصبح (' + deps.hourLabel(mFrom) + ' لـ ' + deps.hourLabel(mTo % 24) + ')';
-      var mKe = 'Morning (' + hourLabelEn(mFrom) + ' to ' + hourLabelEn(mTo % 24) + ')';
-      var nK = 'بالليل (' + deps.hourLabel(nFrom) + ' لـ ' + deps.hourLabel(nTo) + ')';
-      var nKe = 'Evening (' + hourLabelEn(nFrom) + ' to ' + hourLabelEn(nTo) + ')';
-      if(!(mMs > 0) && !(eMs > 0)){
-        r = bHead('daypart', 'الصبح ولا بالليل', 'Morning or evening', 'مفيش بيانات', 'no data', null, null);
-        bRow(r, mK, mKe, deps.fmtDur(0), enDur(0));
-        bRow(r, nK, nKe, deps.fmtDur(0), enDur(0));
-        bRow(r, 'كل المذاكرة', 'All study', deps.fmtDur(kn.all.ms), enDur(kn.all.ms));
-        bNote(r, 'مفيش ولا دقيقة مسجلة في النافذتين، فمفيش ناحية أختارها.', 'Not one minute is logged in either window, so there is no side to pick.');
+      var dpW = [
+        { from: 4, to: 12, ar: 'الصبح', en: 'the morning', rowEn: 'Morning' },
+        { from: 12, to: 17, ar: 'بعد الضهر', en: 'the afternoon', rowEn: 'Afternoon' },
+        { from: 17, to: 28, ar: 'بالليل', en: 'the evening', rowEn: 'Evening' }   // 5 م .. 4 ص
+      ];
+      var dpMs = [], dpTop = 0, di;
+      for(di = 0; di < dpW.length; di++) dpMs[di] = bHourMs(kn, dpW[di].from, dpW[di].to);
+      for(di = 1; di < dpW.length; di++) if(dpMs[di] > dpMs[dpTop]) dpTop = di;
+      var dpTies = 0;
+      for(di = 0; di < dpW.length; di++) if(dpMs[di] === dpMs[dpTop]) dpTies++;
+      var dpRowK = function(w){ return w.ar + ' (' + deps.hourLabel(w.from % 24) + ' لـ ' + deps.hourLabel(w.to % 24) + ')'; };
+      var dpRowKe = function(w){ return w.rowEn + ' (' + hourLabelEn(w.from % 24) + ' to ' + hourLabelEn(w.to % 24) + ')'; };
+      var dpRows = function(rep){
+        for(var dj = 0; dj < dpW.length; dj++) bRow(rep, dpRowK(dpW[dj]), dpRowKe(dpW[dj]), deps.fmtDur(dpMs[dj]), enDur(dpMs[dj]));
+        bRow(rep, 'كل المذاكرة', 'All study', deps.fmtDur(kn.all.ms), enDur(kn.all.ms));
+      };
+      if(!(dpMs[dpTop] > 0)){
+        r = bHead('daypart', 'الصبح ولا العصر ولا بالليل', 'Morning, afternoon or evening', 'مفيش بيانات', 'no data', null, null);
+        dpRows(r);
+        bNote(r, 'مفيش ولا دقيقة مسجلة في النوافذ التلاتة، فمفيش ناحية أختارها.', 'Not one minute is logged in the three windows, so there is no side to pick.');
         r.slots = { period: 'all', subject: null };
         return r;
       }
-      if(mMs === eMs){
-        r = bHead('daypart', 'الصبح والليل زي بعض', 'Morning and evening are level', 'زي بعض', 'level', null, null);
+      if(dpTies > 1){
+        r = bHead('daypart', 'النوافذ زي بعض', 'The windows are level', 'زي بعض', 'level', null, null);
       }else{
-        var ev = eMs > mMs;
-        r = bHead('daypart', ev ? 'بتذاكر أكتر بالليل' : 'بتذاكر أكتر الصبح', ev ? 'You study more in the evening' : 'You study more in the morning',
-          ev ? 'بالليل' : 'الصبح', ev ? 'the evening' : 'the morning', deps.fmtDur(ev ? eMs : mMs), enDur(ev ? eMs : mMs));
+        r = bHead('daypart', 'بتذاكر أكتر ' + dpW[dpTop].ar, 'You study more in ' + dpW[dpTop].en,
+          dpW[dpTop].ar, dpW[dpTop].en, deps.fmtDur(dpMs[dpTop]), enDur(dpMs[dpTop]));
       }
-      bRow(r, mK, mKe, deps.fmtDur(mMs), enDur(mMs));
-      bRow(r, nK, nKe, deps.fmtDur(eMs), enDur(eMs));
-      bNote(r, 'مجموع كل الوقت في النافذتين، من خريطة الساعات.', 'All-time totals in both windows.');
+      dpRows(r);
+      bNote(r, (dpTies > 1 ? 'أعلى ناحية عندك مش لوحدها، فمفيش واحدة أختارها. ' : '') +
+        'النوافذ التلاتة بتغطي اليوم كله، والمجموع هو كل مذاكرتك.',
+        (dpTies > 1 ? 'The top window is not alone, so there is no single one to pick. ' : '') +
+        'The three windows cover the whole day, and their total is all your study.');
       r.slots = { period: 'all', subject: null };
       return r;
     }
@@ -1294,14 +1311,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // ---- 18. one daypart, on its own, inside the window the question named --
     for(var hi = 0; hi < B_HOURS.length; hi++){
       if(!bIn(t, B_HOURS[hi].k)) continue;
-      var hms = 0, hh, dAll = (W.kind === 'all');
-      for(hh = B_HOURS[hi].from; hh < B_HOURS[hi].to; hh++) hms += (ps.study.byHour[hh] || 0);
+      // v24.6.10: the same bounds the comparison uses, so «بالليل» on its own
+      // counts the hours after midnight too instead of stopping at 11 م.
+      var hms = bHourMsIn(ps.study.byHour, B_HOURS[hi].from, B_HOURS[hi].to), dAll = (W.kind === 'all');
       r = bHead('daypart', 'مذاكرة ' + B_HOURS[hi].ar + (dAll ? '' : ' · ' + W.label),
         'Study ' + B_HOURS[hi].en + (dAll ? '' : ' · ' + W.labelEn),
         hms > 0 ? deps.fmtDur(hms) : 'مفيش', hms > 0 ? enDur(hms) : 'none',
         dAll ? 'كل الوقت' : null, dAll ? 'all time' : null);
       if(hms > 0){
-        bRow(r, 'الساعات', 'Hours', deps.hourLabel(B_HOURS[hi].from) + ' – ' + deps.hourLabel(B_HOURS[hi].to - 1), hourLabelEn(B_HOURS[hi].from) + ' – ' + hourLabelEn(B_HOURS[hi].to - 1));
+        bRow(r, 'الساعات', 'Hours', deps.hourLabel(B_HOURS[hi].from % 24) + ' – ' + deps.hourLabel(B_HOURS[hi].to % 24), hourLabelEn(B_HOURS[hi].from % 24) + ' – ' + hourLabelEn(B_HOURS[hi].to % 24));
         bNote(r, deps.fmtDur(hms) + (dAll ? ' في النافذة دي على كل الوقت.' : ' في النافذة دي في ' + W.basis + '.'),
           enDur(hms) + (dAll ? ' in that window over all time.' : ' in that window in ' + W.labelEn + '.'));
       }else{
@@ -2177,7 +2195,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.6.9',
+    version: 'v24.6.10',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

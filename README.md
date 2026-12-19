@@ -239,7 +239,12 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.9**.
+Latest release **v24.6.10**.
+
+### v24.6.10: the daypart answer covers the afternoon
+- Cache `mzakerati-v24.6.10`: «الصبح ولا بالليل» counts three windows, not two. The afternoon, 12 م-5 م, was in neither side, so study that sits between 3 and 5 ع was invisible to the answer and a store with study only in those hours was told «مفيش بيانات». Morning 4 ص-12 م, afternoon 12 م-5 م and night 5 م-4 ص now tile the day with no gap and no overlap, one table of bounds drives the sums, the labels and the winner, and each line prints the bounds its total is counted from.
+- «بالليل» on its own counts the same night window. It stopped at 11 م, so a question about the night read less than the comparison beside it; both count 5 م to 4 ص now.
+- The answer still claims no side when it has none to claim: an empty store says «مفيش بيانات», a shared top says «النوافذ زي بعض», and both print the all-study total beside the three windows.
 
 ### v24.6.9: the night window runs past midnight
 - Cache `mzakerati-v24.6.9`: «الصبح ولا بالليل» counts the hours after midnight. The night window stopped at 11 م, so a session at 1-3 ص fell in neither window and the answer still named a side: «بالليل · 0د · 0د», with both lines reading zero. The night window is 5 م to 4 ص now, and each line prints the same bounds its total is counted from.
