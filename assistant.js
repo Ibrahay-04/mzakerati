@@ -2307,7 +2307,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return hit ? o : '';
   }
 
-  // ---- the corpus: 61 cases (60 questions + one 3-turn sequence) with the
+  // ---- the corpus: 97 cases (60 questions + one 3-turn sequence) with the
   // intent and the facts they must hit -------------------------------------
   function botFx(kind, now){
     var t0 = deps.midnight(now);
@@ -2486,7 +2486,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.5',
+    version: 'v24.8.6',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

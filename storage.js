@@ -210,17 +210,27 @@
       RESERVED['__none'] = 1;
       RESERVED['__live'] = 1;
       function isReservedId(x){ return !!RESERVED[x] || x === OLD_SID; }
+      // R1.7: ids were regenerated with Math.random, so the same file read
+      // twice produced two different states and a verify could disagree with the
+      // import that followed it. The regeneration is derived from the record it
+      // replaces now, so it is the same every time.
+      function hash36(str){
+        var h = 5381, i;
+        for(i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+        return h.toString(36) + (str.length % 36).toString(36);
+      }
       function freshId(base, seen){
-        var n = 0, out = base;
+        var n = 0, out = String(base).slice(0, 18);
         while(seen[out] || isReservedId(out)){
           n++;
-          out = String(base).slice(0, 18) + '~' + n + Math.random().toString(36).slice(2, 6);
-          if(n > 1000) break;
+          out = String(base).slice(0, 16) + '~' + n.toString(36);
+          if(n > 5000) break;
         }
         return out;
       }
       // U-13: the cap is a guard against a hostile file, not a limit on what the
       // app can produce. 500 subjects is far past any real timetable.
+      var renamedSid = Object.create(null);   // a repaired subject id -> its new id
       var srcSubj = Array.isArray(raw.subjects) ? raw.subjects.slice(0, 500) : [];
       if(Array.isArray(raw.subjects) && raw.subjects.length > 500) report.dropped.capped += raw.subjects.length - 500;
       for(var i = 0; i < srcSubj.length; i++){
@@ -228,7 +238,17 @@
         if(!s || typeof s !== 'object'){ report.dropped.badShape++; continue; }
         var rawId = String(s.id === null || s.id === undefined ? '' : s.id);
         var id = rawId.slice(0, 24);
-        if(!id || isReservedId(id)){ report.dropped.badShape++; continue; }
+        // R1.7: a subject whose id is a built-in object name ("constructor",
+        // "__proto__") was dropped whole, and every session that pointed at it
+        // then landed on «مادة قديمة». It keeps its name, colour and goals and
+        // gets a deterministic id, and the sessions follow it there.
+        var wasReserved = false;
+        if(!id || isReservedId(id)){
+          if(!id || !String(s.name || '').trim()){ report.dropped.badShape++; continue; }
+          wasReserved = true;
+          id = freshId('s' + hash36(String(s.name).trim() + '|' + i), seenIds);
+          report.dropped.duplicate++;
+        }
         if(seenIds[id] || rawId.length > 24){
           // A10: two ids that differ only after the 24th character collapsed into
           // one subject and the second was dropped in silence. It gets its own id.
@@ -238,6 +258,7 @@
         var name = String(s.name === null || s.name === undefined ? '' : s.name).trim().slice(0, 24);
         if(!name){ report.dropped.badShape++; continue; }
         seenIds[id] = 1;
+        if(wasReserved) renamedSid[rawId] = id;
         subjects.push({
           id: id,
           name: name,
@@ -254,7 +275,12 @@
           upd: (function(u){ return u > now + deps.DAY ? 0 : u; })(numStamp(s.upd, 0))
         });
       }
-      function knownSid(sid){ return sid && seenIds[sid] ? sid : null; }
+      function knownSid(sid){
+        if(!sid) return null;
+        if(seenIds[sid]) return sid;
+        // a subject whose id was repaired above keeps its sessions
+        return renamedSid[sid] || null;
+      }
 
       // v15: a session whose subject no longer exists keeps its minutes. They land
       // on one archived subject called مادة قديمة, created on the spot. Deleting
@@ -262,7 +288,9 @@
       var oldSubj = null;
       function orphanSubject(){
         if(!oldSubj){
-          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8b8778', goal: null, weeklyGoal: null, archived: true };
+          // R1.7: with no stamp the synthetic subject lost every merge and could
+          // not be renamed or archived. It is stamped when it is created.
+          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8b8778', goal: null, weeklyGoal: null, archived: true, upd: now };
           seenIds[OLD_SID] = 1;
           subjects.push(oldSubj);
         }
@@ -303,12 +331,12 @@
             if(allowNullSid) sid = null;                 // a general break has no subject
             else { sid = orphanSubject(); report.dropped.orphanSubject++; }
           }
-          var rawRid = String(t.id || ('x' + Math.random().toString(36).slice(2)));
+          var rawRid = String(t.id || ('x' + hash36(st + '|' + en + '|' + j)));
           var rid = rawRid.slice(0, 24);
-          if(!rid || isReservedId(rid)) rid = freshId('x' + Math.random().toString(36).slice(2, 10), seenRec);
+          if(!rid || isReservedId(rid)) rid = freshId('x' + hash36(st + '|' + en + '|' + j), seenRec);
           if(seenRec[rid] || rawRid.length > 24){
             // keep both records, give the second a fresh id, keep the order
-            do { rid = 'x' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3); } while(seenRec[rid]);
+            rid = freshId('x' + hash36(rawRid + '|' + st + '|' + en + '|' + j), seenRec);
             report.dropped.duplicate++;
           }
           seenRec[rid] = 1;
@@ -332,10 +360,17 @@
       if(total > 250000){
         var over = total - 250000;
         report.dropped.capped += over;
-        while(over > 0 && (sessions.length || breaks.length)){
-          if(sessions.length && (!breaks.length || sessions[0].s <= breaks[0].s)){ sessions.shift(); } else { breaks.shift(); }
-          over--;
+        // R1.7: shift() in a loop is O(n) per removal — 17.0s on a 500k-record
+        // file. Both lists are sorted by start, so dropping the earliest `over`
+        // records is a merge-walk and two slices.
+        var ci = 0, cj = 0, cd = 0;
+        while(cd < over && (ci < sessions.length || cj < breaks.length)){
+          if(ci < sessions.length && (cj >= breaks.length || sessions[ci].s <= breaks[cj].s)) ci++;
+          else cj++;
+          cd++;
         }
+        sessions = sessions.slice(ci);
+        breaks = breaks.slice(cj);
       }
       report.kept.subjects = subjects.length;
       report.kept.sessions = sessions.length;
@@ -367,8 +402,13 @@
         }
       }
 
+      // R1.7: a clear stamp in the future is not a clear. It would sit ahead of
+      // every record for years, so a restored timer or an old session could never
+      // win a merge again.
+      var clr = numStamp(raw.clearedAt, 0);
+      if(clr > now + deps.DAY) clr = 0;
       var st = { v: deps.SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, active: active,
-        clearedAt: numStamp(raw.clearedAt, 0) };
+        clearedAt: clr };
       if(srcVer < deps.SCHEMA) st = migrateState(st, srcVer);
       return { state: st, report: report };
     }

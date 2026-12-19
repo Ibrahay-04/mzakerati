@@ -147,8 +147,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.5** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **117 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **97 of 97 cases pass, none marked as a known failure**.
+- **The live build is v24.8.6** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **123 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **97 of 97 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -278,7 +278,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 117 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 123 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -308,7 +308,14 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.5**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.6**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.6: the data layer holds its own under a reload, a second tab and a clock change
+
+- Cache `mzakerati-v24.8.6`: a data-integrity round, and the app now opens from the cache of the version it is running instead of assembling itself from two releases. Undo after a delete marks the tombstone dirty, so the record it brought back is no longer deleted again by the next reload. The replace counter reads the stored value inside the write transaction and only moves forward, so a fresh tab importing over an old history replaces it instead of merging the old records back. A record added or edited before the first read finishes now reaches the store: the write diff is measured against what was read from disk, not against the merged copy. The import waits for the write's real result, the retry writes the current state instead of the one it captured when it was scheduled, and a tombstone stays dirty until the transaction commits. Restoring a snapshot asks first, like every other destructive operation, and a page reading a newer record deletes nothing. A cancelled import confirmation gives the file input back, and the import cap is the app's own ceiling (64 MiB) instead of a 25 MiB limit that refused the app's own backups.
+- The backup's checksum now covers the record stamps, the applied settings, the counts and the schema (`canon: 4`), and the file carries those stamps; every older shape is still verified, so a file from any earlier build imports. A file whose week goal lived only inside `settings` is no longer erased on import.
+- A subject whose id was one of the app's own sentinels was dropped whole and its sessions landed on «مادة قديمة»; it keeps its name, colour and goals under a new deterministic id, and its sessions follow it. Regenerated ids are derived from the record, so reading the same file twice gives the same state. The synthetic «مادة قديمة» subject has a stamp, a clear stamp from the future is refused, and the 250,000-record cap is one merge-walk instead of a `shift()` per record: 21 ms instead of over 45 seconds on a 500,000-record file.
+- A clock that moved while the tab was hidden is caught before the anchor is reset, and a session that ends with no time says so instead of vanishing. The summary image cannot be saved under the wrong size after a resize during a build. The service worker serves the whole shell from its own version's cache, matches assets only in that cache, and answers only the app's own root.
 
 ### v24.8.5: the copied summary compares like the screen, and the assistant stops calling a median an average
 

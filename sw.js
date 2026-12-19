@@ -22,7 +22,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.8.5';
+var CACHE = 'mzakerati-v24.8.6';
 var ASSETS = [
   './',
   './index.html',
@@ -51,9 +51,12 @@ var ASSETS = [
 var CORE = ['./index.html', './storage.js', './assistant.js', './ui.js', './manifest.webmanifest'];
 // A13: the shell is only ever stored for the app's own navigation target. A 200
 // from some other page inside the scope used to overwrite ./index.html.
+// R1.8: the scope root and its index only. Any other path ending in a slash is
+// a page this app does not own, and answering it with the shell is a wrong page.
 function isShellNav(url){
+  var scope = new URL(self.registration.scope).pathname;
   var p = url.pathname;
-  return /\/$/.test(p) || /\/index\.html$/.test(p);
+  return p === scope || p === scope + 'index.html';
 }
 
 function putInCache(req, res){
@@ -138,56 +141,37 @@ self.addEventListener('fetch', function(e){
   // left to the browser, because the app asks for nothing else.
   if (url.origin !== self.location.origin) return;
 
-  // Opening the app: network first, but never for longer than 2.5 seconds.
+  // R1.8: one version at a time. Opening the app serves the shell this worker
+  // installed, and a page is never assembled from two releases. The old handler
+  // fetched the network HTML first and wrote it into this worker's cache, so a
+  // visitor who had not accepted the update ran the old scripts against the new
+  // HTML. A new release arrives as a new worker with its own cache, and the
+  // page swaps only when the user taps the update bar.
   if (req.mode === 'navigate') {
-    e.respondWith(new Promise(function(resolve){
-      var settled = false;
-      function use(res){
-        if(settled || !res) return;
-        settled = true;
-        resolve(res);
-      }
-      var timer = setTimeout(function(){
-        caches.match('./index.html').then(function(hit){
-          if(hit) use(hit);
-        }).catch(function(){});
-      }, 2500);
-      Promise.resolve(e.preloadResponse).catch(function(){ return null; }).then(function(pre){
-        if(pre && pre.status === 200 && isShellNav(url)) putInCache('./index.html', pre.clone());
-        return pre || fetch(req);
-      }).then(function(res){
-        if(res && res.status === 200 && res.type === 'basic' && isShellNav(url)) putInCache('./index.html', res.clone());
-        clearTimeout(timer);
-        // A13: a 500 or a 404 from the network is not the app. The cached shell
-        // is, and it used to be ignored because only a thrown fetch reached the
-        // fallback below.
-        if(!res || res.status !== 200){
-          return caches.match('./index.html').then(function(hit){
-            use(hit || res || Response.error());
-          });
-        }
-        // The cached shell may already have won the race: the response still
-        // lands in the cache above, which is the point of letting it finish.
-        use(res);
-      }).catch(function(){
-        clearTimeout(timer);
-        return caches.match(req, { ignoreSearch: true }).then(function(hit){
+    if(!isShellNav(url)) return;          // a page this app does not own
+    e.respondWith(
+      caches.open(CACHE).then(function(c){ return c.match('./index.html'); }).then(function(hit){
+        if(hit) return hit;
+        // nothing cached yet (first visit, or a cache that was cleared): the
+        // network is the only source, and a bad response is not the app.
+        return fetch(req).then(function(res){
+          if(res && res.status === 200 && res.type === 'basic') return res;
           return caches.match('./index.html').then(function(shell){
-            use(hit || shell || Response.error());
+            return shell || res || Response.error();
           });
-        }).catch(function(){ use(Response.error()); });
-      });
-    }));
+        }).catch(function(){
+          return caches.match('./index.html').then(function(shell){ return shell || Response.error(); });
+        });
+      })
+    );
     return;
   }
 
-  // Local static assets: cache-first, one version at a time. The old rule was
-  // stale-while-revalidate, which quietly pulled a NEW script into a page still
-  // running the OLD one — the mixed versions the update bar exists to prevent.
-  // A release changes CACHE, so the new files arrive with the new worker, and
-  // the page keeps its own version until the user accepts the update.
+  // Local static assets: cache-first, and only from THIS version's cache. The
+  // old rule matched across every cache, so a page could be handed a script
+  // from another release that happened to still be on the device.
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(function(hit){
+    caches.open(CACHE).then(function(c){ return c.match(req, { ignoreSearch: true }); }).then(function(hit){
       if(hit) return hit;
       return fetch(req).then(function(res){
         putInCache(req, res);

@@ -1790,7 +1790,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.5';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.6';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2168,8 +2168,9 @@
       document.body.innerHTML = '<div style="max-width:32rem;margin:18vh auto;padding:0 1.4rem;font-family:inherit;color:#f4efe6;text-align:center;line-height:1.9">' +
         '<div style="font-size:1.15rem;font-weight:700;margin-bottom:.7rem">التطبيق مش قادر يفتح</div>' +
         '<div>ملف البيانات الأساسي (<code dir="ltr">storage.js</code>) موصلش. التطبيق مش بيقدر يقرأ أو يحفظ من غيره.</div>' +
-        '<div style="margin-top:1rem">افتح التطبيق تاني وانت متصل بالنت، ولو لسه بيحصل كده امسح بيانات الموقع من إعدادات المتصفح وافتحه من جديد.</div>' +
-        '<div style="margin-top:1rem;opacity:.75;font-size:.9rem">بياناتك المحفوظة مش هتتمسح من مجرد إن الشاشة دي ظهرت.</div></div>';
+        '<div style="margin-top:1rem">اتأكد إن النت شغال، واقفل التطبيق وافتحه تاني. لو لسه بتظهر الشاشة دي، جرّب تفتح اللينك من تاب جديد في المتصفح.</div>' +
+        '<div style="margin-top:1rem;font-weight:700">متامسحش بيانات الموقع ولا بيانات التصفح: ده هيمسح تاريخ مذاكرتك المحفوظ على الجهاز.</div>' +
+        '<div style="margin-top:1rem;opacity:.75;font-size:.9rem">تاريخك محفوظ على الجهاز ده، والشاشة دي مش بتتمسح بيه حاجة.</div></div>';
     }catch(e){}
     return;
   }
@@ -2377,6 +2378,7 @@
   var lastWritten = null;       // { subjects:{id:upd}, sessions:{id:stamp}, breaks:{id:stamp}, active:'', clearedAt:0 }
   var tombStored = null;        // the tombstone record as read from the store
   var epochStored = 0;          // the replace counter as read from the store
+  var nextEpoch = 0;            // the value this replace wrote (R1.2)
   var lastWriteRecords = 0;     // how many records the last delta touched
   var V2_STORES = ['meta', 'subjects', 'sessions', 'breaks', 'rollup'];
 
@@ -2542,8 +2544,20 @@
           // A03: a replace resets the tombstones (the state that arrives is the
           // whole truth) and moves the epoch, so a tab still holding the old
           // history replaces instead of merging it back.
+          nextEpoch = 0;
           meta.put(tombRecord(), 'tomb');
-          meta.put({ v: 1, n: replaceEpoch + 1 }, 'epoch');
+          // R1.2: the counter only ever moves forward. A fresh tab that never
+          // read the stored value used to write 1 over a stored 5, and a tab
+          // that knew 5 then merged the old history back instead of replacing.
+          // R1.2: read the stored counter inside this same transaction, so the
+          // new value is above what is on disk even for a tab that never read it.
+          var epReq = meta.get('epoch');
+          epReq.onsuccess = function(){
+            var cur = (epReq.result && epReq.result.n) || 0;
+            var nv = Math.max(replaceEpoch, loadedEpoch, epochStored, cur, 0) + 1;
+            meta.put({ v: 1, n: nv }, 'epoch');
+            nextEpoch = nv;
+          };
           // D-01: rollupRebuild() rewrites the two globals below before it
           // returns, and allTimeFromRollup() replaces allTimeAgg, so what the
           // call is about to overwrite is captured first and put back when the
@@ -2563,7 +2577,7 @@
           // D-02: the running totals are rebuilt when the rollup is replaced, never
           // before it. Calling this above read the rollup this write is replacing,
           // so an import or a restore left the all-time figures on the old data.
-          tx.oncomplete = function(){ replaceEpoch = replaceEpoch + 1; rollupState = ru; if(!allTimeFromRollup()) allTimeRebuild(st); lastWriteRecords = n; finish({ ok: true, records: n }); };
+          tx.oncomplete = function(){ replaceEpoch = Math.max(replaceEpoch, loadedEpoch, epochStored, nextEpoch, 0); epochStored = replaceEpoch; rollupState = ru; if(!allTimeFromRollup()) allTimeRebuild(st); lastWriteRecords = n; finish({ ok: true, records: n }); };
           // D-01: one rollback, and finish() always runs. The old handler called
           // a function that reads writeDelta's `next` and `touched`, which do not
           // exist here: the throw left this promise unsettled for ever.
@@ -2663,7 +2677,11 @@
             }
             for(var d3 = 0; d3 < dels.length; d3++) stores[dels[d3][0]].delete(dels[d3][1]);
             if(metaChanged) stores.meta.put({ v: SCHEMA, active: next.active || null, clearedAt: STORAGE.numStamp(next.clearedAt, 0) }, STATE_KEY);
-            if(tombChanged){ stores.meta.put(tombRecord(), 'tomb'); tombDirty = false; }
+            // R1.4: the dirty flag used to clear here, when the write was only
+            // issued. A transaction that aborted then left the tombstones
+            // unmarked, so the next delta never wrote them and a deleted record
+            // came back. It clears in oncomplete now.
+            if(tombChanged){ stores.meta.put(tombRecord(), 'tomb'); }
             // U-11: only the days this write touched are written, so the rollup
             // never makes a write cost the history. The stamp says how fresh it
             // is; the boot self-heal rebuilds it when it is behind a record.
@@ -2692,6 +2710,7 @@
             }
           }
           tx.oncomplete = function(){
+            if(tombChanged) tombDirty = false;
             for(var w = 0; w < writes.length; w++){
               var kind = writes[w][0], rec = writes[w][1];
               prevMap[kind][rec.id] = kind === 'subjects' ? (rec.upd || 0) : stampOfRec(rec);
@@ -3096,7 +3115,10 @@
       // writeAll() erased every record the stores already held. The header is
       // rebuilt from them instead, and nothing is erased.
       return countStores().then(function(counts){
-        if(counts && (counts.subjects || counts.sessions || counts.breaks)){
+        // R1.7: a count that failed is not a count of zero. Falling through took
+        // the legacy key as the truth and wrote it over the stores.
+        if(!counts) return { failed: 'counts' };
+        if(counts.subjects || counts.sessions || counts.breaks){
           return STORAGE.dbPut('meta', { v: SCHEMA, active: null, clearedAt: 0 }, STATE_KEY).then(function(ok){
             return ok ? { migrated: false, rebuilt: true } : { failed: 'blocked' };
           });
@@ -3157,6 +3179,10 @@
 
   function legacyParse(){
     if(!storageOK) return null;
+    // R1.7: the migration wrote this flag and nothing ever read it, so a device
+    // that had migrated was still ready to take the legacy key as the truth
+    // again if its header was lost. Once the flag is set, the key is history.
+    try{ if(localStorage.getItem(MIGRATED_KEY)) return null; }catch(e){}
     try{
       var raw = localStorage.getItem(KEY);
       if(raw === null) return null;
@@ -3383,7 +3409,9 @@
     saveRetries++;
     saveRetryTimer = setTimeout(function(){
       saveRetryTimer = null;
-      persist(st);
+      // R1.4: the retry used to persist the state it captured when it was
+      // scheduled. Whatever the user did in between was overwritten.
+      persist(store || st);
     }, wait);
   }
 
@@ -3408,14 +3436,17 @@
     }, PERSIST_MS);
   }
   function flushPersist(){
-    if(readOnlyNewer){ if(pendingTimer){ clearTimeout(pendingTimer); pendingTimer = null; } pendingState = null; return null; }
+    // R1.4: this returned null for "nothing to do", "not hydrated yet" and
+    // "read-only", and every caller read null as success. It answers a promise
+    // with the real result on every path now.
+    if(readOnlyNewer){ if(pendingTimer){ clearTimeout(pendingTimer); pendingTimer = null; } pendingState = null; return Promise.resolve({ ok: false, code: 'readonly', records: 0 }); }
     if(pendingTimer){ clearTimeout(pendingTimer); pendingTimer = null; }
     // U-05: after a failure the queue is empty, because the write that failed
     // already took its state. A flush is the caller asking for a write now, so
     // it retries the live state instead of answering "nothing to do".
     if(!pendingState && saveFailures > 0 && mem) pendingState = mem;
-    if(!pendingState) return null;
-    if(!hydrated){ deferredPersist = true; return null; }
+    if(!pendingState) return Promise.resolve({ ok: true, records: 0, idle: true });
+    if(!hydrated){ deferredPersist = true; return Promise.resolve({ ok: false, code: 'notready', records: 0 }); }
     var s = pendingState; pendingState = null;
     var seq = ++writeSeq;
     var p = persistNow(s);
@@ -3424,7 +3455,7 @@
     // U-05: and it is the same promise that decides what the user is told.
     if(p && p.then) return p.then(function(r){ noteWriteResult(r, s, seq); storeEmit(); return r; }, function(){ var bad = { ok: false, code: 'abort' }; noteWriteResult(bad, s, seq); storeEmit(); return bad; });
     storeEmit();
-    return null;
+    return Promise.resolve({ ok: false, code: 'nowrite', records: 0 });
   }
   if(window.addEventListener){
     window.addEventListener('pagehide', flushPersist);
@@ -3521,21 +3552,27 @@
       if(!rec || rec.__error || !rec.state) return false;
       var st = STORAGE.normalizeState(rec.state);
       if(!st) return false;
-      return snapshot('pre-restore').then(function(){
-        tombstones = Object.create(null);
-        replaceNextWrite = true;
-        save(st);
-        refreshScreen();
-        // D-09: save() is fire-and-forget by design, but a restore replaces the
-        // whole history: it has to know whether the replace landed before it
-        // says the data is back. The screen is painted first, the message after.
-        var w = flushPersist();
-        if(!w) return true;
-        return w.then(function(r){ return !!(r && r.ok); });
+      // R1.5: a pre-restore snapshot that did not land is not a safety net, and
+      // a null flush was read as success. The restore asks first, like every
+      // other destructive operation, and answers what the write actually did.
+      return new Promise(function(res){
+        safetyGate('pre-restore', function(){
+          tombstones = Object.create(null);
+          tombDirty = true;
+          replaceNextWrite = true;
+          save(st);
+          refreshScreen();
+          // D-09: a restore replaces the whole history, so it waits for the
+          // replace before it says the data is back.
+          Promise.resolve(flushPersist()).then(function(r){ res(!!(r && r.ok)); }, function(){ res(false); });
+        }, function(){ res(false); });
       });
     }).catch(function(){ return false; });
   }
+
   function deleteSnapshot(id){
+    // R1.6: a page reading a newer record deleted snapshots for real.
+    if(refuseNewer()) return Promise.resolve(false);
     var key = snapId(id);
     if(key === null) return Promise.resolve(false);
     return STORAGE.dbDelete('snapshots', key).then(function(ok){ return !!ok; }).catch(function(){ return false; });
@@ -4341,7 +4378,15 @@
   if(document.addEventListener){
     // A sleep is not a clock change: re-anchor across every visibility edge so
     // time spent suspended is never mistaken for a jump.
-    document.addEventListener('visibilitychange', monoRearm);
+    // R1.8: re-anchoring first threw the evidence away. A clock that moved while
+    // the tab was hidden was absorbed into the new anchor, and the open session
+    // kept a duration that never happened. The drift is compared first.
+    document.addEventListener('visibilitychange', function(){
+      if(!document.hidden){
+        try{ guardClock(); }catch(e){}
+      }
+      monoRearm();
+    });
   }
 
   // One paint per frame, however many ticks land in it.
@@ -4360,7 +4405,15 @@
     if(!state || !state.active) return null;
     var a = state.active, dur = now - a.s;
     state.active = null;
-    if(dur <= 0) return null;
+    // R1.8: a clock that jumped back made this a negative interval, and the
+    // session disappeared without a word. Nothing is recorded, but the user is
+    // told why instead of watching the timer vanish.
+    if(dur <= 0){
+      showToast('ساعة الجهاز اتغيّرت أثناء الجلسة — الجلسة دي مش هتتسجل');
+      save(state);
+      render();
+      return null;
+    }
     if(a.type === 'study'){
       var rec = { id: uid(), sid: a.sid, s: a.s, e: now, upd: STORAGE.updNow() };
       if(a.note && String(a.note).trim()) rec.note = String(a.note).trim().slice(0, 40);
@@ -4427,7 +4480,11 @@
       before = state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة';
     }
     if(!settleActiveBeforeSwitch(now)) return;
-    state.active = { type: 'study', sid: sid, s: now };
+    // R1.8: the start is captured after the guard settles, so a clock jump
+    // handled by the guard cannot leave a start time in the past.
+    var startedAt = Date.now();
+    if(guardClock() !== 0) startedAt = Date.now();
+    state.active = { type: 'study', sid: sid, s: startedAt };
     save(state);
     warnShownFor = null;
     render();
@@ -4528,7 +4585,6 @@
 
   // "إلغاء الجلسة": the running timer is thrown away instead of saved.
   function discardActive(){
-    if(refuseNewer()) return;
     if(refuseNewer()) return null;
     state = load();
     if(!state || !state.active) return null;
@@ -6602,6 +6658,8 @@
   }
 
   function deleteInterval(){
+    // R1.6: the same guard on the record deletes.
+    if(refuseNewer()) return;
     if(!sesEditId) return;
     var id = sesEditId, mode = sesMode;
     // v15: a delete starts from what is stored right now, not from a copy that
@@ -7223,6 +7281,7 @@
   }
 
   function deleteSubject(){
+    if(refuseNewer()) return;
     if(!subjEditId) return;
     var subId = subjEditId;
     reload().then(function(st){
@@ -7650,6 +7709,51 @@
     }
     return out;
   }
+  // R1.5: canon 4. The checksum used to cover the records' content but not
+  // their stamps, and the settings record only partly, so a file could have its
+  // `upd` or its `persisted`/`migrated` flags edited and still verify. This shape
+  // covers everything the import applies: record stamps, the applied settings,
+  // the clear stamp, the counts and the schema. The older shapes are still
+  // checked below, so every file this app ever wrote still imports.
+  function canonRec4(r){
+    var o = canonRec(r);
+    if(r.upd) o.upd = r.upd;
+    return o;
+  }
+  function canonSubj4(x){
+    var o = canonSubj(x, true);
+    // The synthetic «مادة قديمة» subject is created when it is needed, so its
+    // stamp is the moment of the read, not something the file carries. Hashing
+    // it would make a file fail its own checksum on the next import.
+    if(x.upd && x.id !== OLD_SID) o.upd = x.upd;
+    return o;
+  }
+  function canonSettingsFull(s){
+    var c = canonSettings(s), d = (s && typeof s === 'object') ? s : {};
+    function pos(v, cap){ var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0; if(x < 0) x = 0; return x > cap ? cap : x; }
+    c.lastExport = pos(d.lastExport, 1e15);
+    c.dirtyCount = pos(d.dirtyCount, 1e9);
+    c.persisted = d.persisted ? 1 : 0;
+    c.migrated = d.migrated ? 1 : 0;
+    return c;
+  }
+  function canonicalStateV4(st, dg, wg, active, settings, clearedAt, counts, schema){
+    var c = (counts && typeof counts === 'object') ? counts : {};
+    function cnt(v){ var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0; return x < 0 ? 0 : x; }
+    return JSON.stringify({
+      canon: 4,
+      schema: (typeof schema === 'number' && isFinite(schema)) ? schema : SCHEMA,
+      clearedAt: STORAGE.numStamp(clearedAt, 0),
+      counts: { subjects: cnt(c.subjects), sessions: cnt(c.sessions), breaks: cnt(c.breaks) },
+      subjects: st.subjects.map(canonSubj4),
+      sessions: st.sessions.map(canonRec4),
+      breaks: st.breaks.map(canonRec4),
+      dayGoal: dg || null,
+      weekGoal: wg || null,
+      active: canonActive(active),
+      settings: canonSettingsFull(settings)
+    });
+  }
   function canonicalStateV111(st, dg){
     return JSON.stringify({
       subjects: st.subjects.map(function(x){ return canonSubj(x, false); }),
@@ -7705,6 +7809,10 @@
     // A08: canon 3 covers `clearedAt`. A signed file on a browser with no
     // WebCrypto is refused with a reason instead of being accepted unchecked.
     var clearedAt = (typeof data.clearedAt === 'number' && isFinite(data.clearedAt)) ? data.clearedAt : 0;
+    // R1.5: the newest shape first, then every older one.
+    return sha256Hex(canonicalStateV4(norm, dg, wg, data.active, data.settings, clearedAt, data.counts, data.schema)).then(function(hex4){
+      if(!hex4) return { ok: false, why: 'nocrypto' };
+      if(want === hex4) return { ok: true };
     return sha256Hex(canonicalStateV3(norm, dg, wg, data.active, data.settings, clearedAt)).then(function(hex3){
       if(!hex3) return { ok: false, why: 'nocrypto' };
       if(want === hex3) return { ok: true };
@@ -7725,8 +7833,10 @@
       });
     });
     });
+    });
   }
   function doExportCsv(){
+    if(refuseNewer()) return;
     if(refuseNewer()) return;
     state = load();
     if(!state) return;
@@ -7779,11 +7889,16 @@
   function copyRecOut(r){
     var o = { id: r.id, sid: r.sid, s: r.s, e: r.e };
     if(r.note) o.note = r.note;
+    // R1.5: the record stamp travels with the file. It was dropped here, so no
+    // checksum could cover it and an edited `upd` decided the merge after import.
+    if(r.upd) o.upd = r.upd;
     return o;
   }
   function copySubjOut(x){
-    return { id: x.id, name: x.name, color: x.color, goal: x.goal === undefined ? null : x.goal,
+    var o = { id: x.id, name: x.name, color: x.color, goal: x.goal === undefined ? null : x.goal,
       weeklyGoal: x.weeklyGoal === undefined ? null : x.weeklyGoal, archived: x.archived === true };
+    if(x.upd) o.upd = x.upd;
+    return o;
   }
   function exportBody(){
     var dg = dayGoal() || null, wg = weekGoal() || null;
@@ -7792,8 +7907,9 @@
         app: 'mzakerati', v: 1,
         // D-08: which canonical shape the checksum was taken over. Older builds
         // wrote no such field, which is how their files are still recognised.
-        // A08: 3 adds the clear stamp to the covered fields.
-        canon: 3,
+        // A08: 3 adds the clear stamp to the covered fields. R1.5: 4 adds the
+        // record stamps, the applied settings and the counts.
+        canon: 4,
         // v15: the file says which build made it and how much it holds, so an
         // import from a future version can be refused politely instead of
         // landing half-understood.
@@ -7812,6 +7928,8 @@
     };
   }
   function doExport(){
+    // R1.6: a page reading a newer record writes nothing, a file included.
+    if(refuseNewer()) return Promise.resolve();
     state = load();
     // D-16: a state that has not been read yet is not an empty history. This
     // used to return a resolved promise and nothing else: the user tapped
@@ -7828,7 +7946,7 @@
     // digest, so an edit during the hash cannot produce a file that fails its
     // own checksum.
     var body = exportBody();
-    var canon = canonicalStateV3(state, dg, wg, body.active, body.settings, body.clearedAt);
+    var canon = canonicalStateV4(state, dg, wg, body.active, body.settings, body.clearedAt, body.counts, SCHEMA);
     var canHash = !!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest);
     function writeOut(hex){
       if(hex) body.integrity = 'sha256-' + hex;
@@ -7869,11 +7987,15 @@
     }).catch(function(){ writeOut(null); });
   }
 
+  // R1.8: the largest file this app can produce: 250,000 records across the two
+  // lists, a 40-character note each, a 24-character id each, indented one space.
+  // Measured at about 37 MB; 64 MiB leaves room for the subjects and the rest.
+  var MAX_BACKUP_BYTES = 67108864;
   var fileIn = document.getElementById('fileIn');
   // A08: the destructive operations share one gate. A safety copy that did not
   // land is not a safety net, so the operation waits for an explicit "continue
   // without one" instead of running under a promise nobody checked.
-  function safetyGate(label, onGo){
+  function safetyGate(label, onGo, onCancel){
     snapshot(label).then(function(ok){
       if(ok){ onGo(); return; }
       askConfirm({
@@ -7881,10 +8003,12 @@
         body: 'مش قادر أحفظ نسخة من الوضع الحالي قبل التغيير ده. لو كمّلت من غير نسخة، مش هينفع أرجّع اللي هيتغيّر.',
         yes: 'كمّل من غير نسخة',
         no: 'بلاش',
-        onYes: onGo
+        onYes: onGo,
+        onNo: function(){ if(onCancel) onCancel(); }
       });
     }).catch(function(){
       showToast('مش قادر أحفظ نسخة أمان — جرّب تاني');
+      if(onCancel) onCancel();
     });
   }
   fileIn.addEventListener('change', function(){
@@ -7898,9 +8022,12 @@
     }
     // A12: a file larger than any real backup is refused before it is read into
     // memory, and a read that fails says so instead of doing nothing.
-    if(f.size > 26214400){
+    // R1.8: the cap is the app's own ceiling, not a round number. 250,000
+    // records with a note each is about 37 MB of JSON, so a 25 MiB cap refused
+    // backups this app had written itself.
+    if(f.size > MAX_BACKUP_BYTES){
       fileIn.value = '';
-      showToast('الملف أكبر من ٢٥ ميجا — مش هينفع أقراه');
+      showToast('الملف أكبر من الحد الأقصى للنسخ الاحتياطية — مش هينفع أقراه');
       return;
     }
     var r = new FileReader();
@@ -8003,7 +8130,9 @@
         // day goal back with the data it belongs to.
         try{
           settingsSet(pendingPatch);
-          saveWeekGoal(weekGoalFromBackup(data) || 0);
+          // R1.5: this used to write 0 whenever the top-level field was absent,
+          // erasing a week goal the file carried inside `settings`.
+          if(data && typeof data.weekGoal === 'number') saveWeekGoal(weekGoalFromBackup(data) || 0);
         }catch(e){}
         // D-15: a backup with settings and no records is a valid file, and
         // "restored 0 sessions" is not what happened to it.
@@ -8011,9 +8140,9 @@
         else showToast('رجعت ' + sesCount(s.sessions.length));
         if(openAsk) setTimeout(openEndSheet, 120);
       };
-      var w = flushPersist();
-      if(w) w.then(done);
-      else done({ ok: true });
+      // R1.4: flushPersist answers a promise on every path now, so the import
+      // no longer reads "nothing to write" as "it landed".
+      Promise.resolve(flushPersist()).then(done, function(){ done({ ok: false }); });
       });
     }
 
@@ -8048,6 +8177,9 @@
         body: head + '\nالبيانات الحالية هتتستبدل بالنسخة دي.',
         list: rows,
         yes: 'استورد',
+        // R1.8: a cancelled confirmation left the chosen file in the input, so
+        // picking the same file again fired no change event.
+        onNo: function(){ fileIn.value = ''; },
         onYes: function(){
           if(s.active){
             askConfirm({
@@ -8365,6 +8497,10 @@
     };
   }
   var shotSize = 'story', shotCanvas = null, shotBusy = false;
+  // R1.8: the canvas knows which size it was built for, and every build carries
+  // a generation, so a resize during a build cannot leave the old picture under
+  // the new size's file name.
+  var shotCanvasSize = 'story', shotGen = 0;
   async function buildShot(size){
     var now = Date.now(), st = state;
     var cmp = periodCompare(st, statsKind, periodOffset, now);
@@ -8372,6 +8508,7 @@
     var facts = infographicFacts(st, cmp, stk, statsKind);
     var r = await renderInfographic({ size: size, facts: facts, palette: shotPalette() });
     shotCanvas = r.canvas;
+    shotCanvasSize = size;
     return r;
   }
   function shotBlob(cb){
@@ -8385,7 +8522,7 @@
       try{
         var url = URL.createObjectURL(b);
         var a = document.createElement('a');
-        a.href = url; a.download = shotName(shotSize);
+        a.href = url; a.download = shotName(shotCanvasSize);
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
         showToast('الصورة اتحفظت');
@@ -8396,7 +8533,7 @@
     shotBlob(async function(b){
       if(!b){ showToast('مش قادر أجهّز الصورة، جرّب تاني'); return; }
       try{
-        var file = new File([b], shotName(shotSize), { type: 'image/png' });
+        var file = new File([b], shotName(shotCanvasSize), { type: 'image/png' });
         if(navigator.canShare && navigator.canShare({ files: [file] })){
           await navigator.share({ files: [file], title: 'ملخص مذاكرتي' });
           return;
@@ -8409,18 +8546,31 @@
     });
   }
   async function refreshShotPreview(){
+    // R1.8: a resize during a build used to be dropped, leaving the old canvas
+    // on screen and its old picture saved under the new size's name. Each request
+    // takes a generation; the build repeats for the current size until the newest
+    // request is the one that paints.
+    var gen = ++shotGen;
+    var want = shotSize;
     if(shotBusy) return;
     shotBusy = true;
     var box = document.getElementById('shotPrev');
     if(box) box.innerHTML = '<span>بجهّز الصورة…</span>';
     try{
-      var r = await buildShot(shotSize);
-      if(box){
-        box.innerHTML = '';
-        var img = document.createElement('img');
-        img.alt = 'معاينة صورة الملخص';
-        img.src = r.canvas.toDataURL('image/png');
-        box.appendChild(img);
+      for(var guard = 0; guard < 4; guard++){
+        var r = await buildShot(want);
+        if(gen === shotGen){
+          if(box){
+            box.innerHTML = '';
+            var img = document.createElement('img');
+            img.alt = 'معاينة صورة الملخص';
+            img.src = r.canvas.toDataURL('image/png');
+            box.appendChild(img);
+          }
+          break;
+        }
+        gen = shotGen;
+        want = shotSize;
       }
     }catch(e){
       if(box) box.innerHTML = '<span>مش قادر أجهّز الصورة، جرّب تاني</span>';
@@ -8548,7 +8698,13 @@
     if(lastAction.kind === 'restore'){
       state = load();
       if(state){
-        if(lastAction.rec && lastAction.rec.id) delete tombstones[lastAction.rec.id];
+        // R1.1: the undo removed the id from this tab's map only, so meta/tomb
+        // still held it and the next reload deleted the record again. Removing
+        // it is a change like any other, and it goes out with this write.
+        if(lastAction.rec && lastAction.rec.id){
+          delete tombstones[lastAction.rec.id];
+          tombDirty = true;
+        }
         lastAction.rec.upd = STORAGE.updNow();
         if(lastAction.mode === 'break') state.breaks.push(lastAction.rec);
         else state.sessions.push(lastAction.rec);
@@ -8724,6 +8880,13 @@
     }
     var first = !booted;
     if(res && res.state){
+      // R1.3: what is on disk is the state as read, before this tab's early
+      // edits are merged into it. Building lastWritten from the merged copy told
+      // the diff that the early record was already written, so it never went to
+      // IndexedDB and was gone after a reload.
+      var onDiskMap = stampMapOf(res.state);
+      // R1.2: the replace counter this page must never go below.
+      replaceEpoch = Math.max(replaceEpoch, loadedEpoch);
       if(mutatedBeforeHydrate && store){
         // A04: a tap that landed inside the hydration window used to keep only
         // its live timer; a session stopped in that window was dropped when the
@@ -8733,7 +8896,7 @@
       }
       store = res.state;
       mem = res.state;
-      lastWritten = stampMapOf(res.state);
+      lastWritten = onDiskMap;
       lastActiveS = (res.state.active && res.state.active.s) || 0;
       rev++;
       accCacheClear();
@@ -9729,12 +9892,16 @@
     }
     function scratch(fn){
       var s0 = store, m0 = mem, h0 = hydrated, c0 = activeClearedAt, l0 = lastActiveS;
+      // R1: the data-layer checks touch the tombstones and the replace counter,
+      // so they are part of what a scratch run puts back.
+      var t0m = tombstones, td0 = tombDirty, ep0 = replaceEpoch, lw0 = lastWritten, ro0 = readOnlyNewer;
       key0 = STATE_KEY;
       lsSave();
       STATE_KEY = 'diag-audit';
       hydrated = true;
       function back(){
         STATE_KEY = key0; store = s0; mem = m0; hydrated = h0; activeClearedAt = c0; lastActiveS = l0;
+        tombstones = t0m; tombDirty = td0; replaceEpoch = ep0; lastWritten = lw0; readOnlyNewer = ro0;
         rev++; accCacheClear(); lsBack();
         try{ adoptForDiagnostics(s0); }catch(e){}
         return Promise.resolve();
@@ -9844,8 +10011,13 @@
       var names = st.subjects.map(function(x){ return x.name; }).sort().join('');
       var uniq = {};
       for(var i = 0; i < st.subjects.length; i++) uniq[st.subjects[i].id] = 1;
-      add('reserved-and-long-ids', names === 'ABCD' && st.sessions.length === 1 && Object.keys(uniq).length === st.subjects.length,
-        'subjects kept: ' + names + ' (' + st.subjects.length + ', unique ids ' + Object.keys(uniq).length + '), records kept: ' + st.sessions.length);
+      // R1.7: a subject whose id is a built-in name keeps its name and goals
+      // instead of being dropped, so all five survive now, each with its own id.
+      var e = st.subjects.filter(function(x){ return x.name === 'E'; })[0];
+      var aId = e ? e.id : '';
+      add('reserved-and-long-ids', names === 'ABCDE' && st.sessions.length === 1 &&
+        Object.keys(uniq).length === st.subjects.length && aId && aId !== '__none' && aId.length <= 24,
+        'subjects kept: ' + names + ' (' + st.subjects.length + ', unique ids ' + Object.keys(uniq).length + '), records kept: ' + st.sessions.length + ', repaired id: ' + aId + ' (' + aId.length + ')');
     });
 
     // A03: a delete is written with the data and survives a fresh read.
@@ -9968,6 +10140,153 @@
       return Promise.resolve(p).then(function(r){
         add('fallback-write-promise', isPromise && !!r && r.ok === true,
           'the fallback write returned a promise: ' + isPromise + ', and its result says ok: ' + (r && r.ok));
+      });
+    });
+
+    // --- R1: the data layer. Each of these leaves the stores as it found them
+    // (scratch puts the record key, the tombstones and the counter back).
+
+    // R1.1: an undo that only removed the id from this tab's map left it in
+    // meta/tomb, so the next reload deleted the record again.
+    step(function(){
+      return scratch(function(){
+        var t0 = Date.now();
+        var subj = oneSubj();
+        var ses = { id: 'u1', sid: 's1', s: t0 - 3600000, e: t0 - 1800000, upd: 1 };
+        var full = { v: SCHEMA, subjects: subj, sessions: [ses], breaks: [], active: null, clearedAt: 0 };
+        var gone = { v: SCHEMA, subjects: subj, sessions: [], breaks: [], active: null, clearedAt: 0 };
+        store = full; mem = full; hydrated = true;
+        tombstones = Object.create(null); tombDirty = false;
+        return writeAll(full).then(function(){
+          tombstones['u1'] = Date.now(); tombDirty = true;
+          store = gone; mem = gone; save(gone);
+          return flushPersist();
+        }).then(function(){ return hydrateState(); }).then(function(r1){
+          var goneOk = !(r1 && r1.state && r1.state.sessions.length);
+          // what the undo does now
+          store = full; mem = full;
+          delete tombstones['u1']; tombDirty = true;
+          save(full);
+          return flushPersist().then(function(){ return hydrateState(); }).then(function(r2){
+            var backOk = !!(r2 && r2.state && r2.state.sessions.length === 1);
+            add('undo-tombstone-clears', goneOk && backOk,
+              'deleted then reloaded: ' + (goneOk ? 'gone' : 'still there') +
+              '; undone then reloaded: ' + (backOk ? 'back' : 'lost again'));
+          });
+        });
+      });
+    });
+
+    // R1.2: the replace counter only moves forward, whatever this tab knew.
+    step(function(){
+      return scratch(function(){
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        store = st; mem = st; hydrated = true;
+        function ep(){ return STORAGE.dbGet('meta', 'epoch').then(function(r){ return (r && typeof r.n === 'number') ? r.n : 0; }); }
+        var seen = [];
+        function bump(){ replaceEpoch = 0; loadedEpoch = 0; replaceNextWrite = true; return writeAll(st).then(ep).then(function(v){ seen.push(v); }); }
+        return bump().then(bump).then(bump).then(function(){
+          add('replace-epoch-monotonic', seen[0] > 0 && seen[1] > seen[0] && seen[2] > seen[1],
+            'epoch after three replaces with a blank counter each time: ' + seen.join(' -> '));
+        });
+      });
+    });
+
+    // R1.3: a record added before the page finished hydrating must still reach
+    // the store. lastWritten built from the merged copy said it was already
+    // written; built from what was on disk, the delta carries it.
+    step(function(){
+      return scratch(function(){
+        var t0 = Date.now();
+        var subj = oneSubj();
+        var disk = { v: SCHEMA, subjects: subj, sessions: [{ id: 'a1', sid: 's1', s: t0 - 3600000, e: t0 - 1800000, upd: 1 }], breaks: [], active: null, clearedAt: 0 };
+        var early = { id: 'b1', sid: 's1', s: t0 - 1800000, e: t0 - 600000, upd: 1 };
+        var merged = { v: SCHEMA, subjects: subj, sessions: disk.sessions.concat([early]), breaks: [], active: null, clearedAt: 0 };
+        function ids(r){ var o = [], l = (r && r.state && r.state.sessions) || [], i; for(i = 0; i < l.length; i++) o.push(l[i].id); return o; }
+        store = disk; mem = disk; hydrated = true;
+        return writeAll(disk).then(function(){
+          // the old line
+          store = merged; mem = merged;
+          return writeDelta(stampMapOf(merged), merged);
+        }).then(function(){ return hydrateState(); }).then(function(r1){
+          var bad = ids(r1);
+          // the fixed line
+          store = merged; mem = merged;
+          return writeDelta(stampMapOf(disk), merged).then(function(){ return hydrateState(); }).then(function(r2){
+            var good = ids(r2);
+            add('hydration-early-record',
+              bad.indexOf('b1') < 0 && good.indexOf('b1') > -1 && good.indexOf('a1') > -1,
+              'early record with the merged map: ' + (bad.indexOf('b1') > -1 ? 'written' : 'lost') +
+              '; with the disk map: ' + (good.indexOf('b1') > -1 ? 'written' : 'lost'));
+          });
+        });
+      });
+    });
+
+    // R1.5: a restore asks before it replaces the history, and a pre-restore
+    // snapshot that did not land is not a safety net.
+    step(function(){
+      var src = '';
+      var ss = document.getElementsByTagName('script');
+      for(var i = 0; i < ss.length; i++) src += ss[i].textContent || '';
+      var at = src.indexOf('function restoreSnapshot(');
+      var body = at > -1 ? src.slice(at, src.indexOf('\n  function ', at + 1)) : '';
+      var gate = src.indexOf('function safetyGate(');
+      var gateBody = gate > -1 ? src.slice(gate, src.indexOf('\n  function ', gate + 1)) : '';
+      add('restore-needs-snapshot', body.indexOf('safetyGate(') > -1 && gateBody.indexOf('onCancel') > -1,
+        body.length ? ('restore asks first: ' + (body.indexOf('safetyGate(') > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel') > -1)) : 'restoreSnapshot body not found');
+    });
+
+    // R1.5: canon 4 covers the stamps and the settings the import applies, and
+    // the export carries them so its own checksum can be recomputed.
+    step(function(){
+      return scratch(function(){
+        var st = STORAGE.emptyState();
+        st.subjects = [{ id: 'c1', name: 'رياضيات', color: '#d2ae62', goal: 60, weeklyGoal: null, archived: false, upd: 1700000000000 }];
+        st.sessions = [{ id: 's1', sid: 'c1', s: 1700000000000, e: 1700000600000, note: 'x', upd: 1700000600000 }];
+        st.breaks = []; st.active = null; st.clearedAt = 0;
+        var settings = { v: 1, dayGoal: 60, weekGoal: 600, mute: 0, snooze: 0, bannerDismiss: 0,
+          lastExport: 1700000000000, dirtyCount: 3, persisted: 1, migrated: 1 };
+        var counts = { subjects: 1, sessions: 1, breaks: 0 };
+        state = st; store = st; mem = st;
+        var b = exportBody();
+        var carries = !!(b && b.canon === 4 && b.sessions[0] && b.sessions[0].upd === 1700000600000 && b.subjects[0].upd === 1700000000000);
+        var body = { app: 'mzakerati', v: 1, canon: 4, schema: SCHEMA, counts: counts,
+          subjects: st.subjects, sessions: st.sessions, breaks: [], active: null,
+          clearedAt: 0, dayGoal: 60, weekGoal: 600, settings: settings };
+        return sha256Hex(canonicalStateV4(st, 60, 600, null, settings, 0, counts, SCHEMA)).then(function(hex){
+          body.integrity = 'sha256-' + hex;
+          function tamper(fn){ var c = JSON.parse(JSON.stringify(body)); fn(c); return verifyImport(c); }
+          return verifyImport(body).then(function(v1){
+            return tamper(function(c){ c.sessions[0].upd = 1; }).then(function(v2){
+            return tamper(function(c){ c.subjects[0].upd = 5; }).then(function(v3){
+            return tamper(function(c){ c.settings.persisted = 0; }).then(function(v4){
+            return tamper(function(c){ c.counts.sessions = 99; }).then(function(v5){
+              add('canon4-covers-stamps',
+                carries && v1.ok && !v2.ok && !v3.ok && !v4.ok && !v5.ok,
+                'export carries the stamps: ' + carries + ', own file verifies: ' + v1.ok +
+                ', edited session stamp: ' + (v2.ok ? 'accepted' : 'refused') +
+                ', edited subject stamp: ' + (v3.ok ? 'accepted' : 'refused') +
+                ', edited settings flag: ' + (v4.ok ? 'accepted' : 'refused') +
+                ', edited count: ' + (v5.ok ? 'accepted' : 'refused'));
+            });});});});
+          });
+        });
+      });
+    });
+
+    // R1.6: a page reading a newer record deletes nothing.
+    step(function(){
+      var ro0 = readOnlyNewer;
+      readOnlyNewer = true;
+      var p;
+      try{ p = deleteSnapshot('1'); }catch(e){ p = Promise.resolve('threw: ' + e.message); }
+      return Promise.resolve(p).then(function(v){
+        readOnlyNewer = ro0;
+        add('readonly-delete-refused', v === false, 'delete of a snapshot while read-only answered: ' + v);
+      }, function(e){
+        readOnlyNewer = ro0;
+        add('readonly-delete-refused', false, 'threw: ' + String((e && e.message) || e));
       });
     });
 
