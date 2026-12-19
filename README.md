@@ -100,9 +100,9 @@ After the first load it works with no internet at all. The installed icon also c
 - **The live build is v24.6.11** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **103 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **61 of 61 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,063 lines, 588 KB, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
-- **The data never leaves the device.** No account, no sync, no analytics. A second phone starts empty, and the backup file is the only way to move a history between devices.
+- **The data never leaves the device.** No account, no sync, no analytics: the history lives in this browser on this phone, and the backup file is the only way to move it to another device.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
-- **Known limits, by design**: one history per browser, one device at a time (clearing site data wipes it, and the backup file is the way back), and no account anywhere, so there is nothing to sign in to and nothing to sync.
+- **Known limits, by design**: clearing the site's data wipes the history (the backup file is the way back), and with no account there is nothing to sign in to and nothing to sync.
 
 ## How it was built
 
