@@ -66,12 +66,18 @@
               S.db = null; S.dbPromise = null; S.dbState = 'idle';
             };
           }catch(e){}
-          if(S.dbState === 'late'){
+          // A07: `blocked` is the same story as `late`. onblocked fired, the
+          // promise answered null, and the open then succeeded a moment later
+          // (the other tab closed). The old code cached that null for the life
+          // of the page, so every read and every write after it failed until a
+          // reload. A blocked open that later succeeds is a late open.
+          if(S.dbState === 'late' || S.dbState === 'blocked'){
             // D-06: the timeout answered `null` while this request was still
             // running, and that resolved promise used to outlive the real open:
             // every later idbOpen() handed the app null, so the read meant to
             // recover the history never saw a database and saving stayed off
             // until a reload. The real handle replaces it here.
+            S.dbState = 'late';
             S.dbPromise = Promise.resolve(S.db);
             // The app already painted from the mirror. Nothing has been written
             // to this database yet (persistNow refuses while late), so reading it
@@ -133,6 +139,9 @@
             tx.objectStore(storeName).delete(key);
             tx.oncomplete = function(){ res(true); };
             tx.onerror = function(){ res(false); };
+            // A06: an aborted transaction fires onabort, not onerror. Without
+            // this the promise never settled and the caller waited for ever.
+            tx.onabort = function(){ res(false); };
           }catch(e){ res(false); }
         });
       });
@@ -185,7 +194,31 @@
       // D-01: the palette is the app's, handed in through deps. A build that
       // does not pass one still colours a subject instead of throwing.
       var palette = (deps.COLORS && deps.COLORS.length) ? deps.COLORS : ['#D2AE62'];
-      var subjects = [], seenIds = {};
+      // A10: every map keyed by an id the file chose is a null-prototype object.
+      // A plain object answers `toString` and `__proto__` with something that is
+      // not a record, and a subject or session with one of those ids corrupted
+      // the map and hid minutes.
+      var subjects = [], seenIds = Object.create(null);
+      // A10: the ids the app keeps for itself, and the names a plain object
+      // cannot hold. A file may not claim any of them.
+      // Only the app's own sentinels are reserved. A name a plain object cannot
+      // hold is fine now that every id-keyed map is a null-prototype object, and
+      // renaming such a subject would orphan the sessions that point at it.
+      // A10: a null-prototype map, because this one is asked about names like
+      // `toString` and a plain object answers those from its own prototype.
+      var RESERVED = Object.create(null);
+      RESERVED['__none'] = 1;
+      RESERVED['__live'] = 1;
+      function isReservedId(x){ return !!RESERVED[x] || x === OLD_SID; }
+      function freshId(base, seen){
+        var n = 0, out = base;
+        while(seen[out] || isReservedId(out)){
+          n++;
+          out = String(base).slice(0, 18) + '~' + n + Math.random().toString(36).slice(2, 6);
+          if(n > 1000) break;
+        }
+        return out;
+      }
       // U-13: the cap is a guard against a hostile file, not a limit on what the
       // app can produce. 500 subjects is far past any real timetable.
       var srcSubj = Array.isArray(raw.subjects) ? raw.subjects.slice(0, 500) : [];
@@ -193,8 +226,15 @@
       for(var i = 0; i < srcSubj.length; i++){
         var s = srcSubj[i];
         if(!s || typeof s !== 'object'){ report.dropped.badShape++; continue; }
-        var id = String(s.id || '').slice(0, 24);
-        if(!id || seenIds[id]){ report.dropped.badShape++; continue; }
+        var rawId = String(s.id === null || s.id === undefined ? '' : s.id);
+        var id = rawId.slice(0, 24);
+        if(!id || isReservedId(id)){ report.dropped.badShape++; continue; }
+        if(seenIds[id] || rawId.length > 24){
+          // A10: two ids that differ only after the 24th character collapsed into
+          // one subject and the second was dropped in silence. It gets its own id.
+          id = freshId(id, seenIds);
+          report.dropped.duplicate++;
+        }
         var name = String(s.name === null || s.name === undefined ? '' : s.name).trim().slice(0, 24);
         if(!name){ report.dropped.badShape++; continue; }
         seenIds[id] = 1;
@@ -211,7 +251,7 @@
           // identical days, so the fair target for a subject is per week.
           weeklyGoal: numOrNull(s.weeklyGoal, 1, 10080),
           archived: s.archived === true,
-          upd: numStamp(s.upd, 0)
+          upd: (function(u){ return u > now + deps.DAY ? 0 : u; })(numStamp(s.upd, 0))
         });
       }
       function knownSid(sid){ return sid && seenIds[sid] ? sid : null; }
@@ -233,7 +273,7 @@
       // longer than a day of study. Anything else would poison every total.
       // v15: ids are unique across sessions and breaks together (D-04) — a
       // duplicated id used to make edit and delete hit the wrong row.
-      var seenRec = {};
+      var seenRec = Object.create(null);
       function cleanList(arr, allowNullSid){
         var out = [];
         if(!Array.isArray(arr)) return out;
@@ -254,19 +294,29 @@
           if(st > now + deps.DAY){ report.dropped.future++; continue; }          // in the future
           if(en <= st){ report.dropped.endBeforeStart++; continue; }
           if(en - st > deps.MAX_KEEP){ report.dropped.tooLong++; continue; }
+          // A10: a record that ends after the device's clock is not a record of
+          // something that happened. It was accepted, and it then sat in every
+          // total until that date arrived.
+          if(en > now + deps.DAY){ report.dropped.future++; continue; }
           var sid = knownSid(t.sid);
           if(!sid){
             if(allowNullSid) sid = null;                 // a general break has no subject
             else { sid = orphanSubject(); report.dropped.orphanSubject++; }
           }
-          var rid = String(t.id || ('x' + Math.random().toString(36).slice(2))).slice(0, 24);
-          if(seenRec[rid]){
+          var rawRid = String(t.id || ('x' + Math.random().toString(36).slice(2)));
+          var rid = rawRid.slice(0, 24);
+          if(!rid || isReservedId(rid)) rid = freshId('x' + Math.random().toString(36).slice(2, 10), seenRec);
+          if(seenRec[rid] || rawRid.length > 24){
             // keep both records, give the second a fresh id, keep the order
             do { rid = 'x' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3); } while(seenRec[rid]);
             report.dropped.duplicate++;
           }
           seenRec[rid] = 1;
-          var rec = { id: rid, sid: sid, s: st, e: en, upd: numStamp(t.upd, en) };
+          // A10: a stamp from the future is not a stamp. It is capped at the
+          // moment of import, so it cannot win every merge for ever.
+          var up = numStamp(t.upd, en);
+          if(up > now + deps.DAY) up = en;
+          var rec = { id: rid, sid: sid, s: st, e: en, upd: up };
           if(typeof t.note === 'string' && t.note.trim()) rec.note = t.note.trim().slice(0, 40);
           out.push(rec);
         }
@@ -276,6 +326,17 @@
 
       var sessions = cleanList(raw.sessions, false);
       var breaks = cleanList(raw.breaks, true);
+      // A10: the cap is on the history, not on each list. Two lists of 250,000
+      // were 500,000 records behind one "250,000" promise.
+      var total = sessions.length + breaks.length;
+      if(total > 250000){
+        var over = total - 250000;
+        report.dropped.capped += over;
+        while(over > 0 && (sessions.length || breaks.length)){
+          if(sessions.length && (!breaks.length || sessions[0].s <= breaks[0].s)){ sessions.shift(); } else { breaks.shift(); }
+          over--;
+        }
+      }
       report.kept.subjects = subjects.length;
       report.kept.sessions = sessions.length;
       report.kept.breaks = breaks.length;
@@ -380,7 +441,7 @@
         function settle(v){ if(finished) return; finished = true; res(v); }
         try{ del = window.indexedDB.deleteDatabase(name); }catch(e){ settle(null); return; }
         var go = function(){
-          if(started) return;
+          if(started || finished) return;
           started = true;
           deps.DB_NAME = name;
           S.db = null; S.dbPromise = null; S.dbState = 'idle';

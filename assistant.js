@@ -162,6 +162,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
     for(var i = 0; i < list.length; i++) if(t.indexOf(list[i]) > -1) return true;
     return false;
   }
+  // B06: the English name of a common subject, so «start math» reaches رياضيات
+  // instead of falling through to whichever subject is first. A name with no
+  // entry here is asked about, never guessed.
+  var B_EN_SUBJ = {
+    'رياضيات': ['math', 'maths', 'mathematics'], 'فيزياء': ['physics'], 'كيميا': ['chemistry'], 'كيمياء': ['chemistry'],
+    'احياء': ['biology'], 'أحياء': ['biology'], 'انجليزي': ['english'], 'انجليزى': ['english'], 'عربي': ['arabic'],
+    'تاريخ': ['history'], 'برمجه': ['programming', 'coding'], 'برمجة': ['programming', 'coding'], 'علوم': ['science']
+  };
+
   // A subject name only matches on a token boundary, never as a substring, and
   // never when it is shorter than three characters ("ع" matched everything).
   function botFindSubject(st, tokens, raw){
@@ -182,12 +191,29 @@ window.MZK_ASSIST_FACTORY = function(deps){
           if(all) hit = true;
         }
       }
+      if(!hit){
+        var ens = B_EN_SUBJ[nm] || B_EN_SUBJ[list[i].name] || null;
+        if(ens){
+          for(var ei = 0; ei < ens.length; ei++){
+            if(botWordHit(tokens, ens[ei])){ hit = true; break; }
+          }
+        }
+      }
       if(hit){
         if(!best || nm.length > botNorm(best.name).length){ best = list[i]; ties = [list[i]]; }
         else if(nm.length === botNorm(best.name).length){ ties.push(list[i]); }
       }
     }
-    return { sub: best, ties: ties };
+    // B06: a name too short to match safely (AI, IT) is still a name the user
+    // said. It is reported, never matched, so the start path can ask instead of
+    // starting whatever subject happens to be first.
+    var shortHit = [];
+    for(var j = 0; j < list.length; j++){
+      var sn = botNorm(list[j].name);
+      if(!sn || sn.length < 2 || sn.length >= 3) continue;
+      if((' ' + botNorm(raw) + ' ').indexOf(' ' + sn + ' ') > -1) shortHit.push(list[j]);
+    }
+    return { sub: best, ties: ties, shortHit: shortHit };
   }
 
   // ---- period extraction -------------------------------------------------
@@ -196,15 +222,28 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var t0 = deps.midnight(now);
     var out = null;
     var hasLast = botHasPhrase(t, ['اللي فات', 'اللي فاتت', 'الماضي', 'السابق', 'قبل']) || /\b(last|previous)\b/.test(t);
-    if(botHasPhrase(t, ['النهارده', 'اليوم', 'دلوقتي']) || /\btoday\b/.test(t)) out = { kind: 'day', offset: 0 };
-    else if(botHasPhrase(t, ['امبارح', 'امس']) || /\byesterday\b/.test(t)) out = { kind: 'day', offset: -1 };
+    // B05: longest phrase first, and «امس» needs a word boundary: it sits inside
+    // «امسح» (delete), so «امسح آخر جلسة» was read as "yesterday".
+    var yesterdayHit = botHasPhrase(t, ['امبارح']) || /(^|\s)امس(\s|$)/.test(t) || /\byesterday\b/.test(t);
+    if(botHasPhrase(t, ['اول امبارح', 'أول امبارح', 'قبل امبارح'])) out = { kind: 'day', offset: -2 };
+    else if(botHasPhrase(t, ['النهارده', 'اليوم', 'دلوقتي', 'الليله']) || /\btoday\b/.test(t)) out = { kind: 'day', offset: 0 };
+    else if(yesterdayHit) out = { kind: 'day', offset: -1 };
+    else if(botHasPhrase(t, ['الاسبوعين', 'اسبوعين'])){
+      // B05: the last two weeks, not the last one.
+      var f3 = deps.addDays(t0, -13);
+      return { kind: 'lastN', n: 14, from: f3, to: deps.addDays(t0, 1), pFrom: deps.addDays(f3, -14), pTo: f3,
+        label: 'آخر ' + deps.dayCount(14), labelEn: 'the last 14 days', rel: true };
+    }
     else if(/(الشهر|شهر|month)/.test(t)) out = { kind: 'month', offset: hasLast ? -1 : 0 };
     else if(/(الاسبوع|اسبوع|week)/.test(t)) out = { kind: 'week', offset: hasLast ? -1 : 0 };
     else if(/(كل الوقت|من الاول|اجمالي عام|all time|ever)/.test(t)) out = { kind: 'all', offset: 0 };
     // "آخر 7 أيام" / "آخر أسبوعين"
     var mN = /اخر\s+(\d{1,3})\s*(يوم|ايام|day|days)/.exec(t);
     if(mN){
-      var n = Math.min(365, parseInt(mN[1], 10) || 7);
+      var nRaw = parseInt(mN[1], 10);
+      // B05: "the last 0 days" is not a window. It used to be read as seven.
+      if(!(nRaw > 0)) return null;
+      var n = Math.min(365, nRaw);
       var from = deps.addDays(t0, -(n - 1));
       return { kind: 'lastN', n: n, from: from, to: deps.addDays(t0, 1), pFrom: deps.addDays(from, -n), pTo: from,
         label: 'آخر ' + n + ' يوم', labelEn: 'the last ' + n + ' days', rel: true };
@@ -571,7 +610,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var subDayLeft = (sub && sub.goal) ? Math.max(0, sub.goal * 60000 - (kn.today.study.bySubj[sub.id] || 0)) : 0;
     var medDay = botMedianDay(kn);
     if(weekLeft > 0){
-      var daysLeft = deadlineDays > 0 ? deadlineDays : (7 - new Date(kn.now).getDay());
+      // B09: the week starts on Saturday here, so `7 - getDay()` counted the
+      // wrong days every day of the week — nine hours a day on Saturday, four
+      // and a half on Friday, for the same 600-minute goal.
+      var wsPlan = deps.startOfWeek(kn.now);
+      var daysLeft = deadlineDays > 0 ? deadlineDays : Math.max(1, 7 - Math.round((deps.midnight(kn.now) - wsPlan) / 86400000));
       if(daysLeft < 1) daysLeft = 1;
       perDay = Math.ceil(weekLeft / daysLeft);
       targetWhyAr = 'باقي هدف ' + sub.name + ' الأسبوعي';
@@ -710,8 +753,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
   var B_UNTRACKED = [
     { k: ['امتحان', 'امتحانات', 'exam'], what: 'مواعيد الامتحانات', en: 'exam dates', chip: 'ذاكرت قد ايه الاسبوع ده؟' },
     { k: ['صفحه', 'صفحات', 'page'], what: 'عدد الصفحات', en: 'page counts', chip: 'ذاكرت قد ايه النهارده؟' },
+    { k: ['درجاتي', 'درجات', 'درجه', 'درجة', 'grade', 'grades'], what: 'الدرجات', en: 'grades', chip: 'ذاكرت قد ايه الشهر ده؟' },
+    { k: ['فاهم', 'فهمت', 'الاستيعاب', 'دروس', 'درس'], what: 'الفهم أو الدروس', en: 'how much you understood', chip: 'ذاكرت قد ايه الاسبوع ده؟' },
+    { k: ['اخويا', 'اخويا', 'صحابي', 'حد تاني', 'brother'], what: 'مذاكرة حد تاني', en: 'anyone else', chip: 'ذاكرت قد ايه النهارده؟' },
     { k: ['حضور', 'غياب', 'attendance'], what: 'الحضور والغياب', en: 'attendance', chip: 'ذاكرت قد ايه الشهر ده؟' },
-    { k: ['نوم', 'بنام', 'sleep'], what: 'النوم', en: 'sleep', chip: 'امتي اكتر وقت بذاكر فيه؟' },
+    { k: ['نوم', 'بنام', 'نمت', 'نمنا', 'sleep'], what: 'النوم', en: 'sleep', chip: 'امتي اكتر وقت بذاكر فيه؟' },
     { k: ['كتاب', 'كتب', 'book'], what: 'الكتب', en: 'books', chip: 'عدد السجلات' },
     { k: ['منهج', 'ترم', 'curriculum', 'syllabus'], what: 'المنهج والترم', en: 'the syllabus or the term', chip: 'هدف الاسبوع كام؟' },
     { k: ['زمايلي', 'زملاي', 'زملائي', 'اصحابي', 'peers', 'classmates'], what: 'مذاكرة حد تاني', en: 'anyone else', chip: 'متوسط مذاكرتي في اليوم كام؟' }
@@ -831,6 +877,21 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return ms;
   }
   function bHourMs(kn, from, to){ return bHourMsIn(kn.all.byHour, from, to); }
+  // B02: the hour buckets are per window, not per subject, so a subject named
+  // with a daypart is summed from its own records over the same bounds.
+  function bHourMsSubj(st, sid, from, to, now, hFrom, hTo){
+    var ps = deps.periodStats(st, from, to, now, true), ms = 0, its = (ps.study.items || []);
+    for(var i = 0; i < its.length; i++){
+      var it = its[i];
+      if(sid && it.sid !== sid) continue;
+      var d0 = deps.midnight(it.s), d1 = deps.midnight(it.e);
+      for(var d = d0; d <= d1; d = deps.addDays(d, 1)){
+        var ws = Math.max(it.s, d + hFrom * deps.HOUR), we = Math.min(it.e, d + hTo * deps.HOUR);
+        if(we > ws) ms += we - ws;
+      }
+    }
+    return ms;
+  }
 
   function bHead(id, la, le, va, ve, ua, ue){
     var r = botReply(id, 'stat');
@@ -893,6 +954,25 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var ps = deps.periodStats(st, W.from, W.to, now);
     var r;
 
+    // ---- 0. what the sentence is, before what it mentions ----------------
+    // B02: an action is an action, whatever else the sentence says. The daypart
+    // branch used to answer «ابدا رياضيات الصبح» with the morning total and no
+    // start chip at all.
+    if(bIn(t, ['ابدا', 'ابدأ', 'start', 'وقف', 'اقفل', 'خد استراحه', 'اعمل استراحه'])) return null;
+    // B02: a greeting is not a question about the morning.
+    if(bIn(t, ['صباح الخير', 'صباح الفل', 'مساء الخير', 'مساء الفل', 'السلام عليكم', 'اهلا بيك'])) return null;
+    // B05: a day that has not happened has no figure, and saying so is the
+    // answer. It used to be read as today or as the current week.
+    if(bIn(t, ['بكره', 'بكرة', 'غدا', 'غداً', 'الجاي', 'اللي جاي', 'القادم'])){
+      var rf = botReply('honest', 'list');
+      rf.head = { label: S('مفيش بيانات عن بكره', 'No data for the future'), value: null, unit: null };
+      bNote(rf, 'بسجل اللي حصل، مش اللي هيحصل. اسألني عن النهارده أو عن امبارح.',
+        'I record what happened, not what will happen. Ask me about today or yesterday.');
+      rf.chips.push({ t: S('ذاكرت قد ايه النهارده؟', 'How much did I study today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' });
+      rf.slots = { period: 'future', subject: null };
+      return rf;
+    }
+
     // ---- 1. what this app does not track -------------------------------
     var planVerb = bIn(t, ['اعمل', 'خطه', 'خطة', 'اقترح', 'انظم', 'نظملي', 'ازاي اذاكر', 'plan', 'ساعدني', 'عايز خطة']);
     if(!planVerb){
@@ -900,6 +980,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
         if(bIn(t, B_UNTRACKED[ui].k)) return bRefuse(B_UNTRACKED[ui]);
       }
     }
+    // B02: «امتى آخر مرة» asks for a time, not for a total in a window. The
+    // guard sits after the refusal list, so «امتحان الرياضيات امتى؟» is still
+    // refused instead of being answered with a study figure.
+    if(bIn(t, ['اخر مره', 'آخر مره', 'اخر مرة', 'آخر مرة', 'امتى', 'امتي', 'when did'])) return null;
 
     // ---- 2. counts ------------------------------------------------------
     if(!bIn(t, ['عدد السجلات', 'كام سجل']) && bIn(t, ['كام استراحه', 'كام استراحة', 'عدد الاستراحات'])){
@@ -945,7 +1029,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r.slots = { period: W.kind, subject: null };
       return r;
     }
-    if(!sub && subs.length < 2 && !bIn(t, ['ولا']) && bIn(t, ['اجمالي', 'كل الوقت', 'الوقت كله', 'من الاول'])){
+    // B02: "all time" is a window, not an intent. It used to answer every
+    // question that merely mentioned it — «اقل ماده كل الوقت», «افضل يوم كل
+    // الوقت», «توزيع المواد كل الوقت» — with the same grand total. The branch
+    // now only answers a question whose whole subject is the total.
+    var B_OTHER_METRIC = ['اقل', 'اكتر', 'افضل', 'احسن', 'اطول', 'اقصر', 'توزيع', 'فاضيه', 'فاضية', 'منتظم',
+      'نسبه', 'نسبة', 'مقارن', 'متوسط', 'وسيط', 'جلسه', 'جلسة', 'ساعه', 'ساعة', 'يوم', 'ماده', 'مادة',
+      'مواد', 'استراحه', 'استراحة', 'سلسله', 'سلسلة', 'هدف', 'معدل', 'فرق', 'احصائ', 'إحصائ', 'ترتيب', 'مره', 'مرة'];
+    if(!sub && subs.length < 2 && !bIn(t, ['ولا']) && (!per || per.kind === 'all') && !bIn(t, B_OTHER_METRIC) &&
+       bIn(t, ['اجمالي', 'كل الوقت', 'الوقت كله', 'من الاول'])){
       var aw = bAll(st, now), aps = deps.periodStats(st, aw.from, aw.to, now);
       r = bHead('total', 'كل الوقت', 'All time', deps.fmtDur(aps.study.ms), enDur(aps.study.ms), null, null);
       bRow(r, 'الجلسات', 'Sessions', deps.sesCount(aps.study.startedCount), ses2(aps.study.startedCount, true));
@@ -1313,9 +1405,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
       if(!bIn(t, B_HOURS[hi].k)) continue;
       // v24.6.10: the same bounds the comparison uses, so «بالليل» on its own
       // counts the hours after midnight too instead of stopping at 11 م.
-      var hms = bHourMsIn(ps.study.byHour, B_HOURS[hi].from, B_HOURS[hi].to), dAll = (W.kind === 'all');
-      r = bHead('daypart', 'مذاكرة ' + B_HOURS[hi].ar + (dAll ? '' : ' · ' + W.label),
-        'Study ' + B_HOURS[hi].en + (dAll ? '' : ' · ' + W.labelEn),
+      var hms = sub ? bHourMsSubj(st, sub.id, W.from, W.to, now, B_HOURS[hi].from, B_HOURS[hi].to)
+                    : bHourMsIn(ps.study.byHour, B_HOURS[hi].from, B_HOURS[hi].to), dAll = (W.kind === 'all');
+      r = bHead('daypart', 'مذاكرة ' + (sub ? sub.name + ' ' : '') + B_HOURS[hi].ar + (dAll ? '' : ' · ' + W.label),
+        'Study ' + (sub ? 'of ' + sub.name + ' ' : '') + B_HOURS[hi].en + (dAll ? '' : ' · ' + W.labelEn),
         hms > 0 ? deps.fmtDur(hms) : 'مفيش', hms > 0 ? enDur(hms) : 'none',
         dAll ? 'كل الوقت' : null, dAll ? 'all time' : null);
       if(hms > 0){
@@ -1326,7 +1419,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         bNote(r, dAll ? 'مفيش ولا دقيقة مسجلة في النافذة دي على كل الوقت.' : 'مفيش ولا دقيقة مسجلة في النافذة دي في ' + W.basis + '.',
           dAll ? 'Not one minute is logged in that window.' : 'Not one minute is logged in that window in ' + W.labelEn + '.');
       }
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, subject: sub ? sub.id : null };
       return r;
     }
 
@@ -1565,6 +1658,13 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return out;
   }
 
+  // B06: the words that are part of asking to start something, not the name of
+  // what to start. Anything else in the sentence is a name the app did not
+  // recognise, and the start path asks instead of picking a subject.
+  var B_START_STOP = ['ابدا', 'ابدأ', 'start', 'دلوقتي', 'دلوقت', 'حالا', 'جلسه', 'جلسة', 'مذاكره', 'مذاكرة',
+    'هدف', 'دقيقه', 'دقيقة', 'دقايق', 'ساعه', 'ساعة', 'من', 'على', 'في', 'و', 'يا', 'بس', 'كمان', 'تاني',
+    'جديده', 'جديدة', 'عايز', 'عاوز', 'ممكن', 'لو', 'سمحت', 'please', 'now', 'session', 'study', 'مؤقت'];
+
   function botAnswerLegacy(raw, st, now, ctx, knIn){
     ctx = ctx || {};
     var q = botNorm(raw + ' ' + botEn2Ar(raw));
@@ -1593,6 +1693,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
       }
       amb.slots = { period: per.kind, subject: null };
       return amb;
+    }
+
+    // B02: «صباح الخير» is a greeting, not a request for the morning total.
+    if(bIn(q, ['صباح الخير', 'صباح الفل', 'مساء الخير', 'مساء الفل', 'السلام عليكم', 'اهلا بيك'])){
+      var gr = botReply('greeting', 'stat');
+      gr.head = { label: S('أهلاً بيك', 'Hello'), value: S(dur2(kn.today.study.ms, false), dur2(kn.today.study.ms, true)), unit: S('النهارده', 'today') };
+      gr.chips.push({ t: S('ذاكرت قد إيه النهاردة؟', 'How much did I study today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' });
+      gr.chips.push({ t: S('اقترح خطة', 'Suggest a plan'), op: 'ask', q: 'اقترح خطة' });
+      gr.slots = { period: 'day', subject: null };
+      return gr;
     }
 
     var cur = deps.periodStats(st, per.from, per.to, now);
@@ -1742,13 +1852,40 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     if(id === 'last-studied'){
       r = botReply('last-studied', 'stat');
-      var target = sub || kn.subs.filter(function(x){ return x.last; }).sort(function(a, b){ return b.last - a.last; })[0];
+      // B02: a question about the night asks for the last time in that window,
+      // and the running session counts as the last time too.
+      var nightQ = bIn(q, ['بالليل', 'الليل', 'المسا', 'بعد المغرب']);
+      var morningQ = bIn(q, ['الصبح', 'صباح', 'قبل الضهر']);
+      var lastAt = 0, lastSid = null;
+      if(nightQ || morningQ){
+        for(var si2 = 0; si2 < st.sessions.length; si2++){
+          var ss2 = st.sessions[si2];
+          if(ss2.s >= now) continue;
+          if(sub && ss2.sid !== sub.id) continue;
+          var hh2 = new Date(ss2.s).getHours();
+          var inWin = nightQ ? (hh2 >= 17 || hh2 < 4) : (hh2 >= 4 && hh2 < 12);
+          if(inWin && ss2.s > lastAt){ lastAt = ss2.s; lastSid = ss2.sid; }
+        }
+        if(st.active && st.active.type === 'study' && st.active.s < now && (!sub || st.active.sid === sub.id)){
+          var hh3 = new Date(st.active.s).getHours();
+          var inWin3 = nightQ ? (hh3 >= 17 || hh3 < 4) : (hh3 >= 4 && hh3 < 12);
+          if(inWin3 && st.active.s > lastAt){ lastAt = st.active.s; lastSid = st.active.sid; }
+        }
+      }
+      var target = null;
+      if(lastAt){
+        target = { id: lastSid, name: (kn.subs.filter(function(x){ return x.id === lastSid; })[0] || { name: 'مادة قديمة' }).name, last: lastAt };
+      }else if(!nightQ && !morningQ){
+        target = sub || kn.subs.filter(function(x){ return x.last; }).sort(function(a, b){ return b.last - a.last; })[0];
+      }
       if(!target || !target.last){
         r.head = { label: S('آخر مرة', 'Last time'), value: S('لسه مفيش', 'not yet'), unit: null };
+        if(nightQ || morningQ) bNote(r, 'مفيش جلسة مسجلة في النافذة دي.', 'No session is logged in that window.');
       }else{
         r.head = { label: S('آخر مرة ذاكرت', 'Last studied'), value: SR(target.name), unit: S(deps.fmtDayShort(target.last), enDate(target.last)) };
         var dd = deps.calendarDays(deps.midnight(target.last), deps.midnight(now));
-        r.lines.push({ k: S('من', 'Since then'), v: S(day2(dd, false), day2(dd, true)) });
+        // B02: "0 days" is not an answer to "how long ago" on the same day.
+        r.lines.push({ k: S('من', 'Since then'), v: dd === 0 ? S('النهاردة', 'today') : S(day2(dd, false), day2(dd, true)) });
       }
       r.slots = { period: 'all', subject: target ? target.id : null };
       return r;
@@ -1833,6 +1970,46 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     if(id === 'start'){
       r = botReply('start', 'list');
+      // B06: a start is the one action that changes the record by itself, so it
+      // is the one action that must never guess. A negated sentence starts
+      // nothing, a name too short to match is asked about, and an archived
+      // subject is offered back instead of started.
+      if(bIn(q, ['مش عايز', 'مش عاوز', 'مش هبدا', 'لا تبدا', 'لا تبدأ', 'ماتبدا', 'بلاش', 'مش دلوقتي', 'not start', 'dont start', 'do not start'])){
+        r.head = { label: S('مش هبدأ حاجة', 'Nothing started'), value: null, unit: null };
+        r.note = S('تمام، مفيش حاجة اشتغلت. قولي لو غيرت رأيك.', 'Fine, nothing was started.');
+        r.chips.push({ t: S('أنا جاهز', "I'm ready"), op: 'ask', q: 'ابدا' });
+        r.slots = { period: per.kind, subject: null };
+        return r;
+      }
+      var shortNames = (subHit.shortHit || []).filter(function(x){ return !sub || x.id !== sub.id; });
+      var leftover = [];
+      if(!sub){
+        for(var ti = 0; ti < tokens.length; ti++){
+          var tk = tokens[ti];
+          if(tk.length < 2 || /^[0-9]+$/.test(tk)) continue;
+          if(B_START_STOP.indexOf(tk) > -1) continue;
+          leftover.push(tk);
+        }
+      }
+      if(shortNames.length || leftover.length){
+        var askS = botReply('ambiguous', 'list');
+        askS.head = { label: S('تقصد أنهي مادة؟', 'Which subject do you mean?'), value: null, unit: null };
+        var cand = shortNames.length ? shortNames : kn.subs.filter(function(x){ return !x.archived; });
+        for(var ci2 = 0; ci2 < cand.length && ci2 < 5; ci2++){
+          askS.chips.push({ t: S(cand[ci2].name, cand[ci2].name), op: 'start', sid: cand[ci2].id });
+        }
+        bNote(askS, 'مش هبدأ مادة من غير ما أتأكد إنها هي. اختار من اللي تحت.',
+          'I will not start a subject I am not sure about. Pick one below.');
+        askS.slots = { period: per.kind, subject: null };
+        return askS;
+      }
+      if(sub && sub.archived){
+        r.head = { label: S(sub.name + ' مؤرشفة', sub.name + ' is archived'), value: null, unit: null };
+        r.note = S('المادة دي مؤرشفة، فمش هبدأها من غير ما ترجعها الأول.', 'That subject is archived, so I will not start it without bringing it back first.');
+        r.chips.push({ t: S('افتح المواد', 'Open subjects'), op: 'subjects' });
+        r.slots = { period: per.kind, subject: sub.id };
+        return r;
+      }
       var sTarget = sub || (kn.subs.length ? kn.subs[0] : null);
       if(!sTarget){
         r.head = { label: S('ضيف مادة الأول', 'Add a subject first'), value: null, unit: null };
@@ -1972,13 +2149,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // keys, never one intent owned twice.
   var BOT_OWNER = {
     'goal': 'legacy', 'peak-hours': 'legacy', 'best-streak': 'legacy',
-    'total': 'legacy', 'total:all': 'new',
+    'total': 'legacy', 'total:all': 'new', 'total:date': 'new',
     'plan': 'legacy', 'motivate': 'legacy', 'subject-total': 'legacy',
     'current-streak': 'legacy', 'best-day': 'new', 'top-subject': 'legacy',
     'least-subject': 'new', 'last-studied': 'legacy', 'rest-ratio': 'legacy',
     'week-goal': 'legacy', 'backup-status': 'legacy', 'records': 'legacy',
     'tags': 'legacy', 'compare': 'new', 'start': 'legacy', 'stop': 'legacy',
-    'break': 'legacy', 'method': 'legacy', 'unknown': 'legacy', 'honest': 'legacy',
+    'break': 'legacy', 'method': 'legacy', 'unknown': 'legacy',
+    // B01: the honest refusal is the new engine's, and routing it to the legacy
+    // path is what turned «امتحان الرياضيات امتى؟» into a peak-hours figure.
+    'honest': 'new',
     // v24.6.8: the new engine answers these, and the map did not say so, so its
     // reply was discarded and the legacy engine answered «مش فاهم السؤال ده».
     'longest': 'new', 'worst-day': 'new', 'avg': 'new', 'trend': 'new', 'daypart': 'new',
@@ -1990,6 +2170,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
   function botRouteKey(intent, slots){
     if(!intent) return null;
     if(intent === 'total' && slots && slots.period === 'all') return 'total:all';
+    // B01: a named day or a named date is its own reading. The legacy total
+    // ignored the date and answered today, so «ذاكرت قد ايه 11 ديسمبر؟» came
+    // back as today's figure and «يوم الجمعه؟» as nothing at all.
+    if(intent === 'total' && slots && slots.period === 'date') return 'total:date';
     return intent;
   }
   function botOwnerOf(key){ return (key && BOT_OWNER[key]) || 'legacy'; }
@@ -2173,7 +2357,41 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { q: 'start math', fx: 'F1', intent: 'start', contains: ['رياضيات'] , period: 'day', subject: 'q1' },
     // sequences: context carries across turns
     { seq: ['ذاكرت رياضيات امبارح؟', 'وكم الاسبوع ده؟', 'وامبارح؟'], fx: 'F1', intents: ['subject-total', 'subject-total', 'subject-total'],
-      contains: ['رياضيات'], subjectKept: 'q1' }
+      contains: ['رياضيات'], subjectKept: 'q1' },
+
+    /* ---- v24.8 · one case per B01–B09 example this round fixed ---- */
+    // B01: what the app does not track is refused, not answered with a figure.
+    { q: 'امتحان الرياضيات امتى؟', fx: 'F1', intent: 'honest', contains: ['مواعيد الامتحانات'], notContains: ['ساعة'] },
+    { q: 'كام ساعه نمت امبارح؟', fx: 'F1', intent: 'honest', contains: ['النوم'] },
+    { q: 'قريت كام صفحه النهارده؟', fx: 'F1', intent: 'honest', contains: ['عدد الصفحات'] },
+    { q: 'درجاتي في الرياضيات؟', fx: 'F1', intent: 'honest' },
+    // B01: a named day and a named date are their own window.
+    { q: 'ذاكرت قد ايه 11 ديسمبر؟', fx: 'F1', intent: 'total', period: 'date', contains: ['ديسمبر'], notContains: ['النهاردة'] },
+    { q: 'يوم الجمعه؟', fx: 'F1', intent: 'total', period: 'date', contains: ['الجمعة'] },
+    // B02: "all time" is a window, not the answer to every question.
+    { q: 'اقل ماده كل الوقت', fx: 'F1', intent: 'least-subject', contains: ['أقل مادة'] },
+    { q: 'افضل يوم كل الوقت', fx: 'F1', intent: 'best-day', contains: ['أفضل يوم'] },
+    { q: 'اطول جلسه كل الوقت', fx: 'F1', intent: 'longest', contains: ['أطول جلسة'] },
+    { q: 'توزيع المواد كل الوقت', fx: 'F1', intent: 'rank', contains: ['رياضيات'] },
+    { q: 'ايام فاضيه كل الوقت', fx: 'F1', intent: 'gaps' },
+    { q: 'انا منتظم كل الوقت؟', fx: 'F1', intent: 'regular' },
+    // B02: an action keeps its action, a greeting is a greeting, tonight is today.
+    { q: 'ابدا رياضيات الصبح', fx: 'F1', intent: 'start', contains: ['رياضيات'], chips: 1, subject: 'q1' },
+    { q: 'صباح الخير', fx: 'F1', intent: 'greeting', contains: ['أهلاً'], notContains: ['مذاكرة الصبح'] },
+    { q: 'الليله ذاكرت قد ايه؟', fx: 'F1', intent: 'daypart', period: 'day', contains: ['بالليل', 'النهاردة'] },
+    { q: 'ذاكرت رياضيات الصبح النهارده؟', fx: 'F1', intent: 'daypart', period: 'day', subject: 'q1', contains: ['رياضيات'] },
+    { q: 'امتى اخر مره ذاكرت بالليل؟', fx: 'F1', intent: 'last-studied', notContains: ['0 يوم'] },
+    { q: 'اجمالي الاسبوع ده', fx: 'F1', intent: 'total', period: 'week', contains: ['الأسبوع'], notContains: ['كل الوقت'] },
+    // B05: periods, longest phrase first, and no future.
+    { q: 'اول امبارح', fx: 'F1', intent: 'total', period: 'day:-2' },
+    { q: 'الاسبوع الجاي', fx: 'F1', intent: 'honest', contains: ['مفيش بيانات'] },
+    { q: 'بكره', fx: 'F1', intent: 'honest', contains: ['مفيش بيانات'] },
+    { q: 'الاسبوعين اللي فاتوا', fx: 'F1', intent: 'total', period: 'lastN' },
+    { q: 'امسح اخر جلسه', fx: 'F1', intent: 'unknown', notContains: ['أمس'] },
+    // B06: never start a subject the sentence did not clearly name.
+    { q: 'مش عايز ابدا رياضيات', fx: 'F1', intent: 'start', contains: ['مش هبدأ'], notContains: ['هبدأ · رياضيات'] },
+    { q: 'لا تبدا رياضيات', fx: 'F1', intent: 'start', contains: ['مش هبدأ'] },
+    { q: 'ابدا كيميا', fx: 'F1', intent: 'start', contains: ['كيميا'], subject: 'q3' }
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -2195,7 +2413,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.7',
+    version: 'v24.8',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

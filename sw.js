@@ -22,7 +22,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.7';
+var CACHE = 'mzakerati-v24.8';
 var ASSETS = [
   './',
   './index.html',
@@ -46,6 +46,16 @@ var ASSETS = [
   './ibm-plex-arabic-700-latin.woff2'
 ];
 
+// A13: the files without which there is no app. If one of them cannot be
+// cached, the install fails and the healthy old cache stays exactly where it is.
+var CORE = ['./index.html', './storage.js', './assistant.js', './ui.js', './manifest.webmanifest'];
+// A13: the shell is only ever stored for the app's own navigation target. A 200
+// from some other page inside the scope used to overwrite ./index.html.
+function isShellNav(url){
+  var p = url.pathname;
+  return /\/$/.test(p) || /\/index\.html$/.test(p);
+}
+
 function putInCache(req, res){
   if(!res) return Promise.resolve();
   if(!(res.status === 200 || res.type === 'opaque')) return Promise.resolve();
@@ -65,7 +75,10 @@ self.addEventListener('install', function(e){
       // single icon leaves that icon to be filled in later instead of killing
       // the worker install and leaving the app with no offline shell at all
       return Promise.all(ASSETS.map(function(url){
-        return c.add(url).catch(function(){ return null; });
+        return c.add(url).catch(function(){
+          if(CORE.indexOf(url) >= 0) throw new Error('install: ' + url);
+          return null;
+        });
       }));
     })
   );
@@ -140,11 +153,19 @@ self.addEventListener('fetch', function(e){
         }).catch(function(){});
       }, 2500);
       Promise.resolve(e.preloadResponse).catch(function(){ return null; }).then(function(pre){
-        if(pre && pre.status === 200) putInCache('./index.html', pre.clone());
+        if(pre && pre.status === 200 && isShellNav(url)) putInCache('./index.html', pre.clone());
         return pre || fetch(req);
       }).then(function(res){
-        if(res && res.status === 200 && res.type === 'basic') putInCache('./index.html', res.clone());
+        if(res && res.status === 200 && res.type === 'basic' && isShellNav(url)) putInCache('./index.html', res.clone());
         clearTimeout(timer);
+        // A13: a 500 or a 404 from the network is not the app. The cached shell
+        // is, and it used to be ignored because only a thrown fetch reached the
+        // fallback below.
+        if(!res || res.status !== 200){
+          return caches.match('./index.html').then(function(hit){
+            use(hit || res || Response.error());
+          });
+        }
         // The cached shell may already have won the race: the response still
         // lands in the cache above, which is the point of letting it finish.
         use(res);
@@ -160,20 +181,22 @@ self.addEventListener('fetch', function(e){
     return;
   }
 
-  // Local static assets: stale-while-revalidate. The cached copy answers
-  // instantly and the network copy quietly replaces it for the next load.
+  // Local static assets: cache-first, one version at a time. The old rule was
+  // stale-while-revalidate, which quietly pulled a NEW script into a page still
+  // running the OLD one — the mixed versions the update bar exists to prevent.
+  // A release changes CACHE, so the new files arrive with the new worker, and
+  // the page keeps its own version until the user accepts the update.
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(function(hit){
-      var net = fetch(req).then(function(res){
+      if(hit) return hit;
+      return fetch(req).then(function(res){
         putInCache(req, res);
         return res;
-      }).catch(function(){ return null; });
-      if (hit) return hit;
-      return net.then(function(res){
+      }).catch(function(){
         // v24: a script request is never answered with the HTML shell. The
         // shell would parse as JavaScript and throw; Response.error() lets the
         // page's own guard deal with a module that did not arrive.
-        return res || (req.destination === 'script' ? Response.error() : caches.match('./index.html'));
+        return req.destination === 'script' ? Response.error() : caches.match('./index.html');
       });
     })
   );

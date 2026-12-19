@@ -147,8 +147,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.7** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **104 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **61 of 61 cases pass, none marked as a known failure**.
+- **The live build is v24.8** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **114 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **87 of 87 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -247,7 +247,7 @@ What the storage layer enforces:
 
 - **Schema 3, migrated at read time.** A v1 record becomes v2 and then v3, which adds `upd`: a session or a break takes its own end time, a subject takes 0 so any later edit beats it.
 - **A newer record is read-only.** If the stored `v` is higher than this build's `SCHEMA`, the page reads it, never writes it, and says so on screen.
-- **A record is kept only if it is a real interval**: end after start, no longer than 24 hours, starting after 2000, not in the future. A session whose subject is gone keeps its minutes on one archived subject, مادة قديمة (`id: 'old-subject'`). A duplicated id gets a fresh one. The caps (500 subjects, 250,000 records, newest kept) bound what a hostile file can ask for.
+- **A record is kept only if it is a real interval**: end after start, no longer than 24 hours, starting after 2000, and ending no later than a day after the moment of import — a record that ends in the future is not a record of something that happened. A session whose subject is gone keeps its minutes on one archived subject, مادة قديمة (`id: 'old-subject'`). A duplicated id gets a fresh one. The caps (500 subjects, and 250,000 records in total across sessions and breaks, newest kept) bound what a hostile file can ask for.
 - **The rollup is derived data, written with the records it describes.** It is rebuilt at boot when it is missing, when its stored version is below `ROLLUP_V`, or when its `updatedAt` is older than the newest record, so a crash between a record write and a rollup write cannot leave the two disagreeing.
 - **The first frame comes from a small mirror.** `localStorage['study.boot.v2']` holds the running timer, the subject list, the two goals, the mute flag and a revision, which is enough for the home cards to paint before IndexedDB answers.
 - **A slow database does not hold the app hostage.** If the open has not answered in 2.5 seconds, the page paints from the mirror, marks itself late, and merges the stored history when the open lands.
@@ -278,7 +278,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 103 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 114 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -308,7 +308,15 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.7**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8: the data layer stops losing and inventing records
+
+- Cache `mzakerati-v24.8`: a data-integrity round. Snapshots can be restored and deleted again — the store keys them by number and the buttons carried the id as text, so both buttons did nothing while the screen said they worked; the id is converted and validated once, and a delete reports success only when the store said so. A delete is now written with the data as a tombstone, so a second tab can no longer bring a deleted record back, and an import or a restore moves a replace counter that makes the other tab replace instead of merging the old history back. Writes go through one queue with a sequence number, so two writes can no longer double the rollup or let an old result cancel a newer retry. An import cannot start before the history has been read, cannot run without a safety copy unless the user says so, and a file whose verification throws is refused instead of imported. An intentionally empty database no longer resurrects the old `study.v1` copy, and a missing header with records behind it is rebuilt instead of erased. The backup's checksum now covers the clear stamp (`canon: 3`, older shapes still verified), the settings a file carries are applied through a whitelist with bounds, and a signed file is refused on a browser without WebCrypto instead of being accepted unchecked. The app's own sentinel ids are reserved, every id-keyed map is null-prototype, and a record that ends in the future is dropped at import.
+- The assistant stops answering a different question: a topic it does not track (exam dates, sleep, pages, grades) is refused instead of answered with a peak hour or a total; a named day and a named date are their own window; «كل الوقت» is a window, not the answer to «اقل مادة كل الوقت»; a greeting is a greeting and «الليلة» is today's night; «اول امبارح» is two days ago and «بكره» has no figure; and a start never guesses — a short name like «AI», an unrecognised name, an archived subject or a negated sentence asks instead of starting whatever subject is first.
+- The weekly plan spreads the rest of the goal over the days actually left in a week that starts on Saturday, so Saturday is no longer nine hours a day.
+- Reaching a session target is written with the running record, so it no longer rings again after a reload; the frame keeps updating the target and the goal rows on every screen, and a day change under a running timer repaints the day-dependent screen. Editing a session no longer drops its seconds.
+- The offline shell installs atomically: a core file that cannot be cached fails the install and leaves the healthy cache alone, a 404 or a 500 falls back to the cached shell, only the app's own address is stored as the shell, and scripts are served from one version until the update is accepted.
 
 ### v24.7: the time range points the way the line is read
 - Cache `mzakerati-v24.7`: the separator between a session's start and end time points in the direction the line is read. The page is right to left, so the start sits on the right, and U+2192 between the two times is a neutral that never mirrors: «8:08 ص → 8:33 ص» laid out with 8:08 on the right and the arrow aimed back at it, so the row read as «8:33 → 8:08» — the end leading back to the start. The two times keep their logical order; the arrow is ← in this direction and → in a left-to-right one, from one helper that every range goes through.
