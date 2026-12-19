@@ -147,7 +147,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.3** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **The live build is v24.8.4** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **116 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **96 of 96 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
@@ -308,7 +308,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.3**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.4**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.4: Escape keeps the form, a missing module is a screen, and the thumb gets its 44 pixels
+
+- Cache `mzakerati-v24.8.4`: Escape over the «تسيبه من غير ما تحفظ؟» question used to close the question and the form under it, throwing away what was typed; it now takes the «رجوع» branch, exactly like the button.
+- A missing `storage.js` is a screen that says what happened and what to do, not a blank page. The app can read nothing without it, and the old failure said nothing at all.
+- The snapshot buttons in the data card keep their 30px look and get a 44px hit area, the same pattern the card's other buttons already use; the column reserves the left and right safe-area insets, so landscape on a notched phone no longer runs text under the notch.
 
 ### v24.8.3: focus stays where the user is, and the current period stops at today
 

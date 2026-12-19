@@ -201,6 +201,9 @@
   button:active{transform:scale(.975)}
   .wrap{
     max-width:var(--col-max);margin:0 auto;
+    /* D01: in landscape on a notched phone the column ran under the notch. */
+    padding-left:calc(var(--gutter) + env(safe-area-inset-left));
+    padding-right:calc(var(--gutter) + env(safe-area-inset-right));
     /* v23 (9.3): svh as the floor, dvh as the real thing, never lvh. */
     min-height:100svh;min-height:100dvh;display:flex;flex-direction:column;
     /* v24.4: the assistant floats at the bottom right again, so the end of the
@@ -1375,6 +1378,10 @@
     font-size:11px;font-weight:650;
   }
   .snapRow button.warnB{background:rgba(255,107,94,.1);border-color:rgba(255,107,94,.24);color:var(--red)}
+  /* D01: this button is 30px tall and a thumb needs 44. The hit area grows and
+     the button looks exactly the same, the pattern .dA button already uses. */
+  .snapRow button{position:relative}
+  .snapRow button::after{content:'';position:absolute;inset:-7px -3px;border-radius:var(--r-pill)}
   .dNote{font-size:12.5px;color:var(--muted-2);line-height:1.7;margin-top:10px}
 
   /* the confirm sheet replaces every native dialog: same shape as the others */
@@ -1776,7 +1783,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.3';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.4';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2145,6 +2152,20 @@
   // STORAGE call below: that call reads it, and a `var` further down the file
   // is still undefined at this point (v24.6 gave orphan sessions subject undefined).
   var OLD_SID = 'old-subject';
+  // D03: without its storage module the app can read nothing and save nothing,
+  // and the old failure was a blank page with no word about why. This screen
+  // says what happened and what to do; it is the only thing this file can do
+  // when ./storage.js did not arrive.
+  if(!window.MZK_STORAGE){
+    try{
+      document.body.innerHTML = '<div style="max-width:32rem;margin:18vh auto;padding:0 1.4rem;font-family:inherit;color:#f4efe6;text-align:center;line-height:1.9">' +
+        '<div style="font-size:1.15rem;font-weight:700;margin-bottom:.7rem">التطبيق مش قادر يفتح</div>' +
+        '<div>ملف البيانات الأساسي (<code dir="ltr">storage.js</code>) موصلش. التطبيق مش بيقدر يقرأ أو يحفظ من غيره.</div>' +
+        '<div style="margin-top:1rem">افتح التطبيق تاني وانت متصل بالنت، ولو لسه بيحصل كده امسح بيانات الموقع من إعدادات المتصفح وافتحه من جديد.</div>' +
+        '<div style="margin-top:1rem;opacity:.75;font-size:.9rem">بياناتك المحفوظة مش هتتمسح من مجرد إن الشاشة دي ظهرت.</div></div>';
+    }catch(e){}
+    return;
+  }
   // U-18: the database handle and the schema live in storage.js now.
   var STORAGE = window.MZK_STORAGE({
     DB_NAME: DB_NAME, DB_VERSION: DB_VERSION, SCHEMA: SCHEMA, DAY: DAY, MAX_KEEP: MAX_KEEP, OLD_SID: OLD_SID,
@@ -7015,7 +7036,21 @@
     if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
   });
   scrim.addEventListener('click', requestClose);
-  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') requestClose(); });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    // D01: Escape over the discard question answered it with silence — it closed
+    // the confirm sheet and the form under it, throwing away what was typed.
+    // It takes the «رجوع» branch now, the same as the button.
+    var cf = document.getElementById('shConfirm');
+    if(cf && cf.classList.contains('on') && cfOnNo){
+      var noFn = cfOnNo;
+      cfOnYes = null; cfOnNo = null; cfOnAlt = null;
+      closeSheet();
+      try{ noFn(); }catch(err){}
+      return;
+    }
+    requestClose();
+  });
   // v21: the card sheet. The size buttons re-render the preview; save and share
   // both go through the same blob so the two paths can never disagree.
   (function(){
