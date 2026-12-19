@@ -147,8 +147,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.4** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **116 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **96 of 96 cases pass, none marked as a known failure**.
+- **The live build is v24.8.5** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **117 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **97 of 97 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -278,7 +278,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 116 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 117 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -308,7 +308,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.4**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.5**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.5: the copied summary compares like the screen, and the assistant stops calling a median an average
+
+- Cache `mzakerati-v24.8.5`: the copied summary compares a running period against the same elapsed part of the previous one, exactly as the screen does, and its range stops at today like the image. It compared against the whole previous period, so the same numbers disagreed with the screen they were copied from.
+- A settings write that failed is no longer invisible: one retry, then the failure is in the error ring. The ring records the same error at most once a minute instead of once a second when a ticker throws.
+- The assistant calls a median a median («وسيط») in the plan and the method answer, where it printed «متوسط» over a median, and a break that runs into the window counts as one break there instead of zero while its time was counted.
 
 ### v24.8.4: Escape keeps the form, a missing module is a screen, and the thumb gets its 44 pixels
 

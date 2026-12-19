@@ -1729,6 +1729,10 @@
      the first one of a session says one short line so the user knows the tap
      registered at all. */
   var errRing = [], errToastShown = false;
+  // D03: a ticker that throws every second used to write one log row every
+  // second. The ring keeps every occurrence; the database gets a signature at
+  // most once a minute.
+  var errSeen = Object.create(null);
   var LOG_KEEP = 50;
   function pushError(kind, message, where){
     var entry = { at: Date.now(), kind: kind, message: String(message === undefined ? '' : message).slice(0, 200), where: String(where || '').slice(0, 160) };
@@ -1736,6 +1740,9 @@
       errRing.push(entry);
       if(errRing.length > 20) errRing.shift();
     }catch(e){}
+    var sig = entry.kind + '|' + entry.message + '|' + entry.where;
+    if(errSeen[sig] && entry.at - errSeen[sig] < 60000) return;
+    errSeen[sig] = entry.at;
     // Best-effort: a failure to record a failure must not become one. The ring
     // above still holds it for this session, and the checks read `logs`.
     try{
@@ -1783,7 +1790,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.4';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.5';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -4721,7 +4728,18 @@
     prefClear();
     // The durable copy lands after hydration through the same queue a save
     // uses; before that the mirror is the truth and nothing is lost.
-    try{ if(typeof STORAGE.dbPut === 'function' && hydrated && !readOnlyNewer) STORAGE.dbPut(SET_STORE, r, SET_KEY).catch(function(){}); }catch(e){}
+    // D03: the result of this write was thrown away, so a setting that never
+    // reached the disk looked saved. One retry, then it is in the error ring.
+    try{
+      if(typeof STORAGE.dbPut === 'function' && hydrated && !readOnlyNewer){
+        STORAGE.dbPut(SET_STORE, r, SET_KEY).then(function(ok){
+          if(ok) return;
+          return STORAGE.dbPut(SET_STORE, r, SET_KEY).then(function(ok2){
+            if(!ok2) pushError('settings', 'the settings record did not write twice', 'settingsSet');
+          });
+        }).catch(function(){ pushError('settings', 'the settings write threw', 'settingsSet'); });
+      }
+    }catch(e){ pushError('settings', e && e.message, 'settingsSet'); }
     return r;
   }
   function settingsMigrate(){
@@ -8268,19 +8286,25 @@
 
 
   function summaryText(st, cmp, stk, kind){
-    var r = cmp.r, cur = cmp.cur, prev = cmp.prevFull;
+    // C05: the screen compares a running period against the same elapsed part of
+    // the previous one; the copied text compared it against the previous period
+    // in full, so the same numbers disagreed. It reads the same field now, and
+    // the range stops at today like the image does.
+    var r = cmp.r, cur = cmp.cur, prev = cmp.partial ? cmp.prev : cmp.prevFull;
+    var clipEnd = Math.min(r.to, addDays(midnight(Date.now()), 1));
     var lines = [];
     var rng = kind === 'day'
       ? fmtDayLong(r.from)
-      : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(r.to - 1)));
+      : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(clipEnd - 1)));
     lines.push('📊 مذاكرتي — ' + r.label + ' · ' + rng);
     lines.push('⏱️ مذاكرة: ' + fmtDur(cur.study.ms) + ' في ' + sesCount(cur.study.startedCount));
     // C05: this string is copied as plain text, so it carries no markup.
     lines.push('☕ راحة: ' + fmtDur(cur.brk.ms) + ' · ' + pctTxt(cur.breakPct) + ' من إجمالي الوقت');
     if(prev){
       var diff = cur.study.ms - prev.study.ms;
-      lines.push(diff > 0 ? '📈 أكتر من الفترة اللي فاتت بـ ' + fmtDur(diff)
-        : (diff < 0 ? '📉 أقل من الفترة اللي فاتت بـ ' + fmtDur(-diff) : '🔁 نفس الفترة اللي فاتت'));
+      var vsWhat = cmp.partial ? 'نفس المدة من الفترة اللي فاتت' : 'الفترة اللي فاتت';
+      lines.push(diff > 0 ? '📈 أكتر من ' + vsWhat + ' بـ ' + fmtDur(diff)
+        : (diff < 0 ? '📉 أقل من ' + vsWhat + ' بـ ' + fmtDur(-diff) : '🔁 نفس ' + vsWhat));
     }
     var keys = [];
     for(var k in cur.study.bySubj){ if(cur.study.bySubj[k] > 0) keys.push(k); }
@@ -9917,6 +9941,21 @@
         sesDay = day0; screen = scr; store = s0; mem = m0; rev++; accCacheClear();
         try{ refreshScreen(); }catch(e){}
       }
+    });
+
+    // B10: a break that runs into the window is one break there, and its time
+    // is the same slice the total already used.
+    step(function(){
+      var now = new Date(2026, 11, 19, 10, 0, 0).getTime();
+      var t0 = midnight(now) - 86400000;
+      var st = { v: SCHEMA, subjects: oneSubj(), sessions: [],
+        breaks: [{ id: 'b1', sid: null, s: t0 + 23 * HOUR + 30 * 60000, e: t0 + 24 * HOUR + 30 * 60000, upd: 1 }],
+        active: null, clearedAt: 0 };
+      rev++; accCacheClear();
+      var r = botAnswer('كام استراحه النهارده؟', st, now, {});
+      var txt = botPlain(r, false);
+      add('assistant-crossing-break', txt.indexOf('0 استراحة') < 0 && txt.indexOf('30د') > -1,
+        'one 23:30-00:30 break asked about today: ' + txt.replace(/\n/g, ' | ').slice(0, 120));
     });
 
     // A07: the fallback write answers a promise with a result.

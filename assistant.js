@@ -635,7 +635,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       targetWhyEn = "what is left of today's goal";
     }else if(medDay > 0){
       perDay = medDay;
-      targetWhyAr = 'من متوسط أيامك';
+      targetWhyAr = 'من وسيط أيامك';
       targetWhyEn = 'from your average day';
     }
 
@@ -647,7 +647,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var rounded = Math.round(rawLen / 300000) * 300000;
       len = Math.max(20 * 60000, Math.min(90 * 60000, rounded));
       if(len !== rounded){
-        lenTagAr = '(مقترح — متوسطك ' + dur2(rawLen, false) + ')';
+        lenTagAr = '(مقترح — وسيط جلستك ' + dur2(rawLen, false) + ')';
         lenTagEn = '(suggested — your median is ' + dur2(rawLen, true) + ')';
       }else{
         lenTagAr = '(من بياناتك: ' + ses2(botSessionCount(kn, sub), false) + ')';
@@ -994,8 +994,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     // ---- 2. counts ------------------------------------------------------
     if(!bIn(t, ['عدد السجلات', 'كام سجل']) && bIn(t, ['كام استراحه', 'كام استراحة', 'عدد الاستراحات'])){
+      // B10: a break that starts before the window and runs into it is one
+      // break in this window, which is what its time already counted. Counting
+      // only starts made «0 استراحة، وقت الراحة 30د» possible.
       var bc = 0, bi;
-      for(bi = 0; bi < st.breaks.length; bi++){ if(st.breaks[bi].s >= W.from && st.breaks[bi].s < W.to) bc++; }
+      for(bi = 0; bi < st.breaks.length; bi++){ if(st.breaks[bi].e > W.from && st.breaks[bi].s < W.to) bc++; }
       r = bHead('count', 'الاستراحات', 'Breaks', deps.brkCount(bc), bc + (bc === 1 ? ' break' : ' breaks'), W.label, W.labelEn);
       bRow(r, 'وقت الراحة', 'Rest time', deps.fmtDur(deps.periodStats(st, W.from, W.to, now).brk.ms), enDur(deps.periodStats(st, W.from, W.to, now).brk.ms));
       bNote(r, deps.brkCount(bc) + ' مسجلة في ' + W.basis + '.', bc + ' recorded in ' + W.labelEn + '.');
@@ -2124,7 +2127,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var tie;
       if(want.tie === 'session'){
         var med = botMedianSession(kn);
-        tie = S('متوسط جلستك ' + dur2(med, false) + '، فخليها ' + Math.round(med / 60000) + ' + راحة ' + Math.max(5, Math.round((kn.restPerHour || 5 * 60000) / 60000)) + ' د.',
+        tie = S('وسيط جلستك ' + dur2(med, false) + '، فخليها ' + Math.round(med / 60000) + ' + راحة ' + Math.max(5, Math.round((kn.restPerHour || 5 * 60000) / 60000)) + ' د.',
           'Your median session is ' + dur2(med, true) + ', so keep it at ' + Math.round(med / 60000) + ' plus ' + Math.max(5, Math.round((kn.restPerHour || 5 * 60000) / 60000)) + ' minutes of rest.');
       }else if(want.tie === 'peak' && kn.peak >= 0){
         tie = S('أعلى تركيز عندك ' + botPeakLabel(kn, false) + '، حطّ الجزء الصعب هناك.', 'Your focus peaks ' + botPeakLabel(kn, true) + '; put the hard part there.');
@@ -2343,7 +2346,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { q: 'امبارح ذاكرت قد ايه؟', fx: 'F1', intent: 'total', contains: ['أمس'] , period: 'day:-1', notContains: ['النهاردة'] },
     { q: 'امتحان الرياضيات بعد اسبوع، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['رياضيات', 'لكل يوم', 'هدف رياضيات الأسبوعي'] , period: 'week', subject: 'q1' },
     { q: 'نسيت اذاكر خالص', fx: 'F1', intent: 'motivate', contains: ['10 دقايق'] , period: 'day' },
-    { q: 'اقترح خطة', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] , period: 'day' },
+    { q: 'اقترح خطة', fx: 'F1', intent: 'plan', contains: ['راحة', 'من وسيط أيامك'] , period: 'day' },
     // periods
     { q: 'ذاكرت قد ايه النهارده؟', fx: 'F1', intent: 'total', contains: ['2س'] , period: 'day', notContains: ['25د'] },
     { q: 'ذاكرت قد ايه الاسبوع ده؟', fx: 'F1', intent: 'total', contains: ['الأسبوع'], period: 'week', notContains: ['4س 45د'] },
@@ -2390,7 +2393,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // empty state
     { q: 'ذاكرت قد ايه النهارده؟', fx: 'F2', intent: 'total', contains: ['مفيش مذاكرة'] , period: 'day', notContains: ['2س'] },
     { q: 'هدف اليوم كام؟', fx: 'F2', intent: 'goal' , period: 'day' },
-    { q: 'اقترح خطة', fx: 'F2', intent: 'plan', contains: ['راحة', 'افتراضي'], notContains: ['متوسط جلساتك'] , period: 'day' },
+    { q: 'اقترح خطة', fx: 'F2', intent: 'plan', contains: ['راحة', 'افتراضي'], notContains: ['وسيط جلستك'] , period: 'day' },
     { q: 'السلسلة كام؟', fx: 'F2', intent: 'current-streak', contains: ['السلسلة'] , period: 'all' },
     // one short session today
     { q: 'ذاكرت قد ايه النهارده؟', fx: 'F3', intent: 'total', contains: ['25د'] , period: 'day', notContains: ['2س'] },
@@ -2407,7 +2410,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { q: 'كل الوقت', fx: 'F3', intent: 'total', notContains: ['جلسة واحدة'] , period: 'all' },
     // English mode
     { q: 'how much did I study today?', fx: 'F1', intent: 'total', contains: ['النهاردة'] , period: 'day' },
-    { q: 'suggest a plan', fx: 'F1', intent: 'plan', contains: ['راحة', 'من متوسط أيامك'] , period: 'day' },
+    { q: 'suggest a plan', fx: 'F1', intent: 'plan', contains: ['راحة', 'من وسيط أيامك'] , period: 'day' },
     { q: 'my streak', fx: 'F1', intent: 'current-streak', contains: ['السلسلة'] , period: 'all' },
     { q: 'start math', fx: 'F1', intent: 'start', contains: ['رياضيات'] , period: 'day', subject: 'q1' },
     // sequences: context carries across turns
@@ -2456,6 +2459,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { q: 'عايز ارتاح', fx: 'F1', intent: 'break', contains: ['استراحة'] },
     { q: 'اشرحلي', fx: 'F1', intent: 'method', contains: ['دقيقة'] },
     { q: 'شجعني', fx: 'F1', intent: 'motivate', contains: ['10 دقايق'] },
+    // B10: a median is called a median, not an average.
+    { q: 'طريقة بومودورو', fx: 'F1', intent: 'method', contains: ['وسيط'] },
     // B06: never start a subject the sentence did not clearly name.
     { q: 'مش عايز ابدا رياضيات', fx: 'F1', intent: 'start', contains: ['مش هبدأ'], notContains: ['هبدأ · رياضيات'] },
     { q: 'لا تبدا رياضيات', fx: 'F1', intent: 'start', contains: ['مش هبدأ'] },
@@ -2481,7 +2486,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.4',
+    version: 'v24.8.5',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }
