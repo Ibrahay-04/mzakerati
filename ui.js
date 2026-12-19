@@ -68,12 +68,23 @@
       msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
       return d;
     }
-    function sayText(t, who){ sayTextRaw(t, who); botLog.push({ kind: 'text', v: t, who: who }); }
+    // B11: the transcript used to grow for the life of the page — every bubble
+    // stayed in the DOM and in botLog, so a long conversation cost memory and a
+    // re-render cost more. The last exchanges are what this sheet can use.
+    var BOT_LOG_MAX = 40;
+    function trimLog(){
+      while(botLog.length > BOT_LOG_MAX){
+        botLog.shift();
+        if(msgs.firstChild) msgs.removeChild(msgs.firstChild);
+      }
+    }
+    function sayText(t, who){ sayTextRaw(t, who); botLog.push({ kind: 'text', v: t, who: who }); trimLog(); }
     function sayLang(ar, en_, who){
       sayTextRaw(en() ? en_ : ar, who);
       botLog.push({ kind: 'lang', ar: ar, en: en_, who: who });
+      trimLog();
     }
-    function sayHtml(html, reply){ sayHtmlRaw(html); botLog.push({ kind: 'reply', r: reply }); }
+    function sayHtml(html, reply){ sayHtmlRaw(html); botLog.push({ kind: 'reply', r: reply }); trimLog(); }
     function replayBot(){
       if(!msgs) return;
       msgs.textContent = '';
@@ -133,7 +144,14 @@
       var st = deps.load(), now = Date.now(), r = null;
       try{ r = botAnswer(q, st, now, ctx); }catch(e){ r = null; }
       if(!r){ sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.'); return; }
-      sayHtml(botHtml(r, en()), r);
+      // R2.7: a throwing renderer used to end the handler with nothing on
+      // screen and the typed question gone. The reply is shown as text instead,
+      // and the error is visible.
+      var html = '';
+      try{ html = botHtml(r, en()); }
+      catch(e){ html = ''; try{ pushError('bot', 'the assistant renderer threw: ' + (e && e.message), 'ask'); }catch(e2){} }
+      if(html) sayHtml(html, r);
+      else sayText(botPlain(r, en()), 'bot');
       // C-05: context carries until the sheet closes (mzk-bot-open resets it).
       // ctx.turns counts the turns in this conversation; nothing expires them.
       ctx.intent = r.intent;

@@ -147,8 +147,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.8** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **126 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **117 of 117 cases pass, none marked as a known failure**.
+- **The live build is v24.8.9** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **127 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **121 of 121 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -278,7 +278,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 126 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 127 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -308,7 +308,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.8**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.9**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.9: one definition per figure, and names that cannot break the markup
+
+- Cache `mzakerati-v24.8.9`: the assistant answers the question's own window and subject everywhere — «اطول جلسه في رياضيات» is about رياضيات, «كام مره ذاكرت النهارده؟» is a count and not a total, «ايه ترند المذاكرة؟» reaches the trend, and «اسوا يوم» reaches the smallest day. The trend and the projection count their days the same way the plan does.
+- A subject name that is also markup can no longer break a reply: names are marked in one pass with placeholders and the longest name wins, so a subject called «span» or «data-raw» is text and the HTML stays well-formed (new check `bot-mark-names`). A renderer that throws now shows the answer as plain text and records the error instead of losing the question.
+- The assistant corpus is 121 cases and every one of them asserts intent, period and subject, not only the words in the answer.
 
 ### v24.8.8: the plan spends a weekly goal inside the week, and the start hour is one pass
 

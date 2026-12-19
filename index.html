@@ -1790,7 +1790,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.8';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.9';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -10365,6 +10365,31 @@
       var gateBody = gate > -1 ? src.slice(gate, src.indexOf('\n  function ', gate + 1)) : '';
       add('restore-needs-snapshot', body.indexOf('safetyGate(') > -1 && gateBody.indexOf('onCancel') > -1,
         body.length ? ('restore asks first: ' + (body.indexOf('safetyGate(') > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel') > -1)) : 'restoreSnapshot body not found');
+    });
+
+    // R2.7: a subject name that is also markup cannot break the reply. Names are
+    // substituted in one pass now, so «span» and «data-raw» are text, not tags.
+    step(function(){
+      var now = new Date(2026, 11, 19, 21, 30, 0).getTime();
+      var day = midnight(now), H = HOUR;
+      var st = { v: SCHEMA, subjects: [
+          { id: 'x1', name: 'span', color: '#d2ae62', goal: null, weeklyGoal: null, archived: false, upd: 1 },
+          { id: 'x2', name: 'data-raw', color: '#7fb3e8', goal: null, weeklyGoal: null, archived: false, upd: 1 }
+        ],
+        sessions: [{ id: 'z1', sid: 'x1', s: day + 9 * H, e: day + 10 * H, upd: 2 }],
+        breaks: [], active: null, clearedAt: 0 };
+      rev++; accCacheClear();
+      var r = botAnswer('كام مره ذاكرت span؟', st, now, {});
+      var html = botHtml(r, false);
+      var mk = botMarkNames('span and data-raw', ['span', 'data-raw']);
+      var d = document.createElement('div');
+      d.innerHTML = mk;
+      // the only corruption that matters: a span opened inside a marked span
+      var nested = mk.indexOf('<span data-raw><span') > -1 || mk.indexOf('</span></span>') > -1;
+      var spans = d.getElementsByTagName('span').length;
+      add('bot-mark-names', !!mk && !nested && spans === 2 && d.textContent === 'span and data-raw' && html.indexOf('[object Object]') < 0,
+        'names «span» and «data-raw» marked: ' + spans + ' span(s), nested markup: ' + nested +
+        ', text unchanged: ' + (d.textContent === 'span and data-raw'));
     });
 
     // R2.7: the start hour is one pass over the sessions, and it is the earliest

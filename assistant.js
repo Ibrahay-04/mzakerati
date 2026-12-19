@@ -396,10 +396,24 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // the translator and the coverage check both skip them. One helper, used by
   // the chip renderer and by the diagnostics.
   function botMarkNames(text, names){
-    var h = deps.esc(String(text));
-    for(var i = 0; i < (names || []).length; i++){
-      var nm = deps.esc(names[i]);
-      if(nm && h.indexOf(nm) > -1) h = h.split(nm).join('<span data-raw>' + nm + '</span>');
+    // R2.7: each name was substituted into the HTML the previous name had just
+    // written, so a subject called «span» or «data-raw» matched inside that tag
+    // and corrupted the markup. One pass with placeholders, then the tags, and
+    // the longest name first so «رياضيات متقدمة» wins over «رياضيات».
+    var s = String(text), list = (names || []).slice(), i;
+    list.sort(function(a, b){ return String(b).length - String(a).length; });
+    // a placeholder the escaper leaves alone: control characters are stripped
+    var marks = [], PH = '%%mz';
+    for(i = 0; i < list.length; i++){
+      var nm = String(list[i] || '');
+      if(!nm || s.indexOf(nm) < 0) continue;
+      var ph = PH + marks.length + '%%';
+      marks.push(nm);
+      s = s.split(nm).join(ph);
+    }
+    var h = deps.esc(s);
+    for(i = 0; i < marks.length; i++){
+      h = h.split(PH + i + '%%').join('<span data-raw>' + deps.esc(marks[i]) + '</span>');
     }
     return h;
   }
@@ -1111,7 +1125,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r.slots = { period: W.kind, subject: sub.id };
       return r;
     }
-    if(!sub && bIn(t, ['عدد الجلسات', 'كام جلسه', 'كام جلسة', 'كم جلسة'])){
+    if(!sub && bIn(t, ['عدد الجلسات', 'كام جلسه', 'كام جلسة', 'كم جلسة', 'كام مره ذاكرت', 'كام مرة ذاكرت', 'عدد مرات المذاكرة'])){
       r = bHead('count', 'الجلسات', 'Sessions', deps.sesCount(ps.study.startedCount), ses2(ps.study.startedCount, true), W.label, W.labelEn);
       bRow(r, 'إجمالي الوقت', 'Total time', deps.fmtDur(ps.study.ms), enDur(ps.study.ms));
       bNote(r, deps.sesCount(ps.study.startedCount) + ' بدأت في ' + W.basis + '.', ps.study.startedCount + ' session(s) started in ' + W.labelEn + '.');
@@ -1196,7 +1210,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
 
     // ---- 5. trend ------------------------------------------------------
-    if(bIn(t, ['بتحسن', 'بتتحسن', 'اتحسن', 'زادت', 'قلت', 'تطور', 'احسن من الاول', 'مستواي'])){
+    if(bIn(t, ['بتحسن', 'بتتحسن', 'اتحسن', 'زادت', 'قلت', 'تطور', 'احسن من الاول', 'مستواي', 'ترند', 'trend'])){
       var isN = per && per.kind === 'lastN';
       var t7 = isN ? per.from : deps.addDays(deps.midnight(now), -6);
       var tE = isN ? per.to : deps.addDays(deps.midnight(now), 1);
@@ -1265,15 +1279,18 @@ window.MZK_ASSIST_FACTORY = function(deps){
       for(ii = 0; ii < st.sessions.length; ii++){
         var s0 = st.sessions[ii];
         if(s0.s < W.from || s0.s >= W.to || s0.e <= s0.s) continue;
+        // R2.6: «اطول جلسه في رياضيات» is about رياضيات.
+        if(sub && s0.sid !== sub.id) continue;
         if(s0.e - s0.s > best){ best = s0.e - s0.s; bestId = s0; }
       }
-      r = bHead('longest', 'أطول جلسة', 'Longest session', deps.fmtDur(best), enDur(best), W.label, W.labelEn);
+      r = bHead('longest', (sub ? sub.name + ' · ' : '') + 'أطول جلسة', (sub ? sub.name + ' · ' : '') + 'Longest session',
+        deps.fmtDur(best), enDur(best), W.label, W.labelEn);
       if(bestId){
         bRow(r, 'المادة', 'Subject', deps.subjectName(st, bestId.sid), deps.subjectName(st, bestId.sid));
         bRow(r, 'اليوم', 'Day', deps.fmtDayShort(bestId.s), enDate(bestId.s));
       }
       bNote(r, 'أطول جلسة بدأت في ' + W.basis + '، من طول كل سجل.', 'The longest record that started in ' + W.labelEn + '.');
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, subject: sub ? sub.id : null };
       return r;
     }
 
@@ -2727,7 +2744,12 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { q: 'بتبدا مذاكرتي الساعه كام؟', fx: 'F1', intent: 'start-hour' },
     // R2.5: every deadline is read as the days it means.
     { q: 'امتحان الرياضيات بعد اسبوعين، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['فاضل 14 يوم'], subject: 'q1' },
-    { q: 'امتحان فيزياء بعد شهرين، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['فاضل 60 يوم'], subject: 'q2' }
+    { q: 'امتحان فيزياء بعد شهرين، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['فاضل 60 يوم'], subject: 'q2' },
+    // R2.6: one definition per figure, and the question's own window.
+    { q: 'اطول جلسه في رياضيات', fx: 'F1', intent: 'longest', subject: 'q1' },
+    { q: 'ايه ترند المذاكرة؟', fx: 'F1', intent: 'trend' },
+    { q: 'كام مره ذاكرت النهارده؟', fx: 'F1', intent: 'count', period: 'day' },
+    { q: 'متوسط جلسه كام؟', fx: 'F1', intent: 'avg', period: 'all' }
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -2749,7 +2771,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.8',
+    version: 'v24.8.9',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }
