@@ -1628,7 +1628,7 @@
   </div>
   <div class="sesPrev" id="sesPreview" aria-live="polite"></div>
   <div class="field"><label for="sesNote">ملاحظة (اختياري)</label><input id="sesNote" type="text" maxlength="40" autocomplete="off" placeholder="مثلاً: مراجعة الفصل 3"><div class="chipRow" id="sesChips"><button type="button" data-chip="مراجعة">مراجعة</button><button type="button" data-chip="حل مسائل">حل مسائل</button><button type="button" data-chip="محاضرة">محاضرة</button><button type="button" data-chip="تلخيص">تلخيص</button><button type="button" data-chip="تطبيق عملي">تطبيق عملي</button></div></div>
-  <div class="err" id="sesErr"></div>
+  <div class="err" id="sesErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn pri" type="button" id="sesSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="sesDel">مسح الجلسة</button>
 </div>
@@ -1640,7 +1640,7 @@
     <div><label for="endDate">التاريخ</label><input id="endDate" type="date"></div>
     <div><label for="endTime">وقفت الساعة</label><input id="endTime" type="time"></div>
   </div>
-  <div class="err" id="endErr"></div>
+  <div class="err" id="endErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn pri" type="button" id="endSave">احفظ النهاية</button>
   <button class="bigBtn" type="button" id="endCancel">لسه شغالة، سيبها زي ما هي</button>
 </div>
@@ -1776,7 +1776,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.1';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.2';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2048,8 +2048,17 @@
   // v16 (D-01): the translator must never rewrite what the user typed. Anything
   // user-authored is wrapped in this marker and convHtml leaves it alone.
   function raw(html){ return '<span data-raw>' + html + '</span>'; }
-  function esc(str){
+  // C05: a control character or a lone surrogate is not text. It used to reach
+  // the SVG/PNG builder and break it outright; it is removed before anything
+  // renders or escapes the string. Not an XSS rule — a validity one.
+  function xmlSafe(str){
     return String(str === null || str === undefined ? '' : str)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')
+      .replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '$1');
+  }
+  function esc(str){
+    return xmlSafe(str)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
@@ -6096,11 +6105,11 @@
     if(sesOverlap){
       pillHtml += '<button type="button" data-ovoff="1" class="on">متداخلة <b>×</b></button>';
     }
-    pillHtml += '<button type="button" data-flt="" class="' + (sesFilter || sesDay || sesOverlap ? '' : 'on') + '">الكل <b>' + allCount + '</b></button>';
+    pillHtml += '<button type="button" data-flt="" aria-pressed="' + (sesFilter || sesDay || sesOverlap ? 'false' : 'true') + '" class="' + (sesFilter || sesDay || sesOverlap ? '' : 'on') + '">الكل <b>' + allCount + '</b></button>';
     var withRec = state.subjects.filter(function(x){ return bySub[x.id]; });
     for(var oi = 0; oi < withRec.length; oi++){
       var so = withRec[oi];
-      pillHtml += '<button type="button" data-flt="' + esc(so.id) + '" class="' + (sesFilter === so.id ? 'on' : '') + '">' +
+      pillHtml += '<button type="button" data-flt="' + esc(so.id) + '" aria-pressed="' + (sesFilter === so.id ? 'true' : 'false') + '" class="' + (sesFilter === so.id ? 'on' : '') + '">' +
         '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + so.color + ';margin-inline-end:6px;vertical-align:middle"></span>' +
         raw(esc(so.name)) + ' <b>' + bySub[so.id].n + '</b></button>';
     }
@@ -6182,7 +6191,7 @@
       '</div>' +
       '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في آخر 30 يوم (الملاحظات أو المواد)..." aria-label="بحث في الجلسات المعروضة"></div>' +
       '<div class="sesFilters">' + pillHtml + '</div>' +
-      '<div class="sesTot" id="sesTot">' + totHtml + '</div>';
+      '<div class="sesTot" id="sesTot" aria-live="polite">' + totHtml + '</div>';
     // the running interval is the first row, and the ticker keeps its clock moving
     if(state.active){
       var la = state.active, lBrk = la.type === 'break';
@@ -6367,11 +6376,11 @@
     else sesPickSid = rec ? rec.sid : (sesPickSid && subjectById(state, sesPickSid) ? sesPickSid : live[0].id);
     var optHtml = '';
     if(sesMode === 'break'){
-      optHtml += '<button class="pick' + (sesPickSid ? '' : ' on') + '" type="button" data-pick=""><span class="nm">استراحة عامة</span></button>';
+      optHtml += '<button class="pick' + (sesPickSid ? '' : ' on') + '" type="button" data-pick="" aria-pressed="' + (sesPickSid ? 'false' : 'true') + '"><span class="nm">استراحة عامة</span></button>';
     }
     optHtml += live.map(function(s, idx){
       var wide = (idx === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
-      return '<button class="pick' + (s.id === sesPickSid ? ' on' : '') + wide + '" type="button" data-pick="' + esc(s.id) + '">' +
+      return '<button class="pick' + (s.id === sesPickSid ? ' on' : '') + wide + '" type="button" data-pick="' + esc(s.id) + '" aria-pressed="' + (s.id === sesPickSid ? 'true' : 'false') + '">' +
         '<span class="dot" style="background:' + s.color + '"></span><span class="nm">' + raw(esc(s.name)) + '</span></button>';
     }).join('');
     picks.innerHTML = optHtml;
@@ -6629,7 +6638,7 @@
     if(!box) return;
     var list = isBrk ? TGT_PICKS_BREAK : TGT_PICKS_STUDY, out = '';
     for(var i = 0; i < list.length; i++){
-      out += '<button class="pick" type="button" data-t="' + list[i] + '">' + list[i] + ' دقيقة</button>';
+      out += '<button class="pick" type="button" data-t="' + list[i] + '" aria-pressed="false">' + list[i] + ' دقيقة</button>';
     }
     out += '<button class="pick wide" type="button" data-t="0">من غير هدف</button>';
     box.innerHTML = out;
@@ -6649,7 +6658,10 @@
     // "من غير هدف" does not light up either, which tgtPick=0 alone would do.
     var custom = String(document.getElementById('tgtCustom').value || '').trim();
     for(var i = 0; i < btns.length; i++){
-      btns[i].classList.toggle('on', !custom && String(tgtPick) === btns[i].getAttribute('data-t'));
+      var lit = !custom && String(tgtPick) === btns[i].getAttribute('data-t');
+      btns[i].classList.toggle('on', lit);
+      // D01: the chosen preset is a pressed state, not only a colour.
+      btns[i].setAttribute('aria-pressed', lit ? 'true' : 'false');
     }
   }
   function openTargetSheet(){
@@ -8205,7 +8217,8 @@
       : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(r.to - 1)));
     lines.push('📊 مذاكرتي — ' + r.label + ' · ' + rng);
     lines.push('⏱️ مذاكرة: ' + fmtDur(cur.study.ms) + ' في ' + sesCount(cur.study.startedCount));
-    lines.push('☕ راحة: ' + fmtDur(cur.brk.ms) + ' · ' + pctHtml(cur.breakPct) + ' من إجمالي الوقت');
+    // C05: this string is copied as plain text, so it carries no markup.
+    lines.push('☕ راحة: ' + fmtDur(cur.brk.ms) + ' · ' + pctTxt(cur.breakPct) + ' من إجمالي الوقت');
     if(prev){
       var diff = cur.study.ms - prev.study.ms;
       lines.push(diff > 0 ? '📈 أكتر من الفترة اللي فاتت بـ ' + fmtDur(diff)

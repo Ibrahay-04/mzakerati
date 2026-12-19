@@ -147,7 +147,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.1** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **The live build is v24.8.2** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **116 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **96 of 96 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
@@ -308,7 +308,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.1**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.2**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.2: selection states, announced errors, and text that cannot break the image
+
+- Cache `mzakerati-v24.8.2`: the choices in the session, target and filter rows now carry their pressed state (`aria-pressed`), not only a colour, so a screen reader says which one is chosen; the two error lines are `role="alert"` regions and the sessions total announces itself when it changes.
+- The copied summary carries no markup: it printed a literal `<span>` around the rest percentage, and the same number now goes through the plain-text helper the rest of the text uses.
+- A control character or a lone surrogate in a subject name is removed before anything renders it. It used to reach the SVG/PNG builder and break the summary image outright.
 
 ### v24.8.1: the sessions screen, the comparisons, and the branches that ignored a period
 
