@@ -147,8 +147,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.7** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **125 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **110 of 110 cases pass, none marked as a known failure**.
+- **The live build is v24.8.8** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **126 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **117 of 117 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -278,7 +278,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 125 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 126 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -308,7 +308,14 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.7**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.8**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.8: the plan spends a weekly goal inside the week, and the start hour is one pass
+
+- Cache `mzakerati-v24.8.8`: a weekly subject goal is no longer spread over a two-month exam deadline — «امتحان فيزياء بعد شهرين» was telling him «4 د في اليوم» — and «بعد اسبوعين» / «بعد شهرين» / «بعد 3 اسابيع» are 14, 60 and 21 days. A break carries the length that was asked for («استراحه 20 دقيقه» is 20 minutes, and its chip says so), «ابدا استراحه» is a break instead of a clarification question, «متوسط جلسه كام؟» answers the average session, and «اسوا يوم» reaches the smallest day.
+- The projection («لو كملت بالمعدل هوصل؟») counts the days left the same way the plan does, uses the subjects' weekly goals when there is no general one, and answers yes or no at the rate he actually keeps instead of only printing a number.
+- `start-hour` walked every session once per day — quadratic, 52.2 s at 73,020 sessions — and is one pass now: **47 ms** in Chrome on the same 73,020-session fixture. A new check asserts the median and the earliest start it reports.
+- A diagnostics fixture that used the wall clock changed its answer at midnight (one of its records ended in the future); it is anchored in the past and the memo and the brute-force totals agree to the millisecond.
 
 ### v24.8.7: the assistant answers the question that was asked
 

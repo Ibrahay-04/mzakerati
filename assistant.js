@@ -631,7 +631,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // wrong days every day of the week — nine hours a day on Saturday, four
       // and a half on Friday, for the same 600-minute goal.
       var wsPlan = deps.startOfWeek(kn.now);
-      var daysLeft = deadlineDays > 0 ? deadlineDays : Math.max(1, 7 - Math.round((deps.midnight(kn.now) - wsPlan) / 86400000));
+      // R2.5: a weekly goal is spent inside this week. Spreading it over a
+      // 60-day exam deadline turned 4س 20د into «4 د في اليوم» and told him to
+      // study four minutes a day for two months.
+      var weekDaysLeft = Math.max(1, 7 - Math.round((deps.midnight(kn.now) - wsPlan) / 86400000));
+      var daysLeft = deadlineDays > 0 ? Math.min(deadlineDays, weekDaysLeft) : weekDaysLeft;
       if(daysLeft < 1) daysLeft = 1;
       perDay = Math.ceil(weekLeft / daysLeft);
       targetWhyAr = 'باقي هدف ' + sub.name + ' الأسبوعي';
@@ -1014,7 +1018,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // B02: an action is an action, whatever else the sentence says. The daypart
     // branch used to answer «ابدا رياضيات الصبح» with the morning total and no
     // start chip at all.
-    if(bIn(t, ['ابدا', 'ابدأ', 'start', 'وقف', 'اقفل', 'خد استراحه', 'اعمل استراحه'])) return null;
+    if(bIn(t, ['ابدا', 'ابدأ', 'start', 'وقف', 'اقفل', 'خد استراحه', 'اعمل استراحه', 'ابدا استراحه', 'ابدأ استراحة'])) return null;
     // B02: a greeting is not a question about the morning.
     if(bIn(t, ['صباح الخير', 'صباح الفل', 'مساء الخير', 'مساء الفل', 'السلام عليكم', 'اهلا بيك'])) return null;
     // B05: a day that has not happened has no figure, and saying so is the
@@ -1230,6 +1234,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r.slots = { period: W.kind, subject: sub.id };
       return r;
     }
+    // R2.6: «متوسط جلسه كام؟» is a count question about session length.
+    if(!sub && bIn(t, ['متوسط جلسه', 'متوسط الجلسه', 'متوسط الجلسة', 'طول الجلسه', 'طول الجلسة', 'average session'])){
+      var asl = deps.periodStats(st, W.from, W.to, now), asN = asl.study.startedCount, asMs = asl.study.ms;
+      var asAvg = asN > 0 ? Math.round(asMs / asN) : 0;
+      r = bHead('avg', 'متوسط الجلسة', 'Average session', deps.fmtDur(asAvg), enDur(asAvg), W.label, W.labelEn);
+      bRow(r, 'عدد الجلسات', 'Sessions', deps.sesCount(asN), ses2(asN, true));
+      bNote(r, deps.fmtDur(asMs) + ' على ' + deps.sesCount(asN) + ' في ' + W.basis + '.', enDur(asMs) + ' over ' + asN + ' session(s) in ' + W.labelEn + '.');
+      r.slots = { period: W.kind, subject: null };
+      return r;
+    }
     if(bIn(t, ['متوسط']) && bIn(t, ['في اليوم', 'يومي', 'لكل يوم', 'per day'])){
       var isAll = !bIn(t, ['النهارده', 'امبارح', 'الاسبوع', 'الشهر', 'اخر', 'الفترة']);
       var av = isAll ? bAll(st, now) : W, aps = deps.periodStats(st, av.from, av.to, now);
@@ -1265,16 +1279,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     // ---- 8. when the day usually starts -------------------------------
     if(bIn(t, ['بتبدا', 'بتبدأ', 'ابدا مذاكرتي', 'اول ما ابدا', 'الساعه كام عاده', 'بتبدأ الساعة'])){
-      var firsts = {}, kk;
-      for(kk in kn.all.byDay){
-        var hr = null, jj;
-        for(jj = 0; jj < st.sessions.length; jj++){
-          var ss = st.sessions[jj];
-          if(deps.dayKey(ss.s) !== kk) continue;
-          var hh = new Date(ss.s).getHours();
-          if(hr === null || hh < hr) hr = hh;
-        }
-        if(hr !== null) firsts[kk] = hr;
+      // R2.7: this walked every session once per day — quadratic, 52 seconds at
+      // 73,020 sessions. One pass keeps the earliest start of each day.
+      var firsts = {}, kk, jj;
+      for(jj = 0; jj < st.sessions.length; jj++){
+        var ss = st.sessions[jj];
+        if(!(ss.e > ss.s)) continue;
+        var dkk = deps.dayKey(ss.s), hh = new Date(ss.s).getHours();
+        if(firsts[dkk] === undefined || hh < firsts[dkk]) firsts[dkk] = hh;
       }
       var hv = [];
       for(kk in firsts) hv.push(firsts[kk]);
@@ -1486,7 +1498,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r.slots = { period: W.kind, subject: null };
       return r;
     }
-    if(bIn(t, ['اقل يوم', 'اضعف يوم'])){
+    if(bIn(t, ['اقل يوم', 'اضعف يوم', 'اسوا يوم', 'أسوأ يوم', 'وحش يوم', 'worst day'])){
       var sd = bDayKeysBetween(st, W.from, W.to, now);
       r = botReply('worst-day', 'stat');
       if(!sd.length){
@@ -1503,11 +1515,19 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     // ---- 16. projection to the week goal -------------------------------
     if(bIn(t, ['هيتحقق', 'هوصل', 'لو كملت', 'بالمعدل', 'هخلص الهدف'])){
+      // R2.5: every goal source counts. With no general weekly goal, the
+      // subjects' own weekly goals are the target.
       var wgv = deps.weekGoal(), wr = deps.rangeOf('week', st, now, 0);
+      if(!wgv){
+        var subjSum = 0, sgi;
+        for(sgi = 0; sgi < kn.subs.length; sgi++) if(!kn.subs[sgi].archived && kn.subs[sgi].weeklyGoal) subjSum += kn.subs[sgi].weeklyGoal;
+        if(subjSum > 0) wgv = subjSum;
+      }
       var wps2 = deps.periodStats(st, wr.from, wr.to, now);
       var leftMs = wgv * 60000 - wps2.study.ms;
-      var elapsed = bDaysInWindow({ from: wr.from, to: Math.min(wr.to, now + 1) }, now);
-      var remain = Math.max(1, 7 - elapsed);
+      // R2.5: the days left are counted the same way the plan counts them —
+      // including today — so the two answers cannot disagree about the window.
+      var remain = Math.max(1, 7 - Math.round((deps.midnight(now) - deps.startOfWeek(now)) / 86400000));
       r = botReply('projection', 'stat');
       if(!wgv){
         r.head = { label: S('هدف الأسبوع', 'Week goal'), value: S('مفيش هدف', 'no goal'), unit: null };
@@ -1519,8 +1539,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
         r.head = { label: S('محتاج في اليوم', 'You need per day'), value: S(deps.fmtDur(perDay2 * 60000), enDur(perDay2 * 60000)), unit: S('على ' + deps.dayCount(remain), 'over ' + remain + ' day(s)') };
         bRow(r, 'الباقي من الهدف', 'Left of the goal', deps.fmtDur(leftMs), enDur(leftMs));
         bRow(r, 'ذاكرت الأسبوع ده', 'This week', deps.fmtDur(wps2.study.ms), enDur(wps2.study.ms));
-        bNote(r, 'باقي ' + deps.fmtDur(leftMs) + ' على ' + deps.dayCount(remain) + ' فاضلين في الأسبوع.',
-          enDur(leftMs) + ' left over ' + remain + ' remaining day(s) this week.');
+        // R2.5: a projection answers yes or no at the rate he actually keeps.
+        var avgDay2 = botMedianDay(kn);
+        var verdictAr, verdictEn;
+        if(avgDay2 > 0 && perDay2 * 60000 <= avgDay2){ verdictAr = 'أيوه، بمعدلك الحالي توصل'; verdictEn = 'Yes, at your current rate'; }
+        else if(avgDay2 > 0){ verdictAr = 'لأ، محتاج تزود ' + deps.fmtDur(perDay2 * 60000 - avgDay2) + ' في اليوم'; verdictEn = 'Not at your current rate: ' + enDur(perDay2 * 60000 - avgDay2) + ' more per day'; }
+        else { verdictAr = 'لسه مفيش معدل يوم أحسب عليه'; verdictEn = 'No daily rate to project from yet'; }
+        r.head.unit = S(verdictAr, verdictEn);
+        bNote(r, 'باقي ' + deps.fmtDur(leftMs) + ' على ' + deps.dayCount(remain) + ' فاضلين في الأسبوع، ومعدلك اليومي ' + deps.fmtDur(avgDay2) + '.',
+          enDur(leftMs) + ' left over ' + remain + ' remaining day(s) this week, at a daily rate of ' + enDur(avgDay2) + '.');
       }
       r.slots = { period: 'week', subject: null };
       return r;
@@ -1894,7 +1921,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var prev = per.pFrom === null ? null : deps.periodStats(st, per.pFrom, per.pTo, now);
     var en = false;
     var id = scored ? scored.id : null;
-    if(scored && scored.tie && scored.tie.length > 1){
+    // R2.5: «ابدا استراحه» says both a start word and a break word, and the two
+    // tied into a clarification question. It is a break.
+    var forced = bIn(q, ['ابدا استراحه', 'ابدأ استراحة', 'هات استراحه', 'عايز استراحه']);
+    if(forced) id = 'break';
+    if(!forced && scored && scored.tie && scored.tie.length > 1){
       var cl = botReply('clarify', 'list'), cq, qq;
       cl.head = { label: S('تقصد إيه؟', 'Which did you mean?'), value: null, unit: null };
       for(cq = 0; cq < scored.tie.length && cq < 3; cq++){
@@ -2196,6 +2227,12 @@ window.MZK_ASSIST_FACTORY = function(deps){
     if(id === 'plan'){
       var dl = null, mDays = /بعد\s+(\d{1,3})\s*(يوم|ايام|day|days)/.exec(botNorm(raw));
       if(mDays) dl = parseInt(mDays[1], 10);
+      // R2.5: «بعد اسبوعين» is 14 days and «بعد شهرين» is 60, and «بعد 3 اسابيع»
+      // is 21. Every one of them used to fall through to "no deadline".
+      else if(/بعد\s+(اسبوعين|أسبوعين)/.test(botNorm(raw))) dl = 14;
+      else if(/بعد\s+(شهرين)/.test(botNorm(raw))) dl = 60;
+      else if(/بعد\s+(\d{1,2})\s*(اسابيع|أسابيع|weeks)/.test(botNorm(raw))) dl = 7 * parseInt(/بعد\s+(\d{1,2})\s*(اسابيع|أسابيع|weeks)/.exec(botNorm(raw))[1], 10);
+      else if(/بعد\s+(\d{1,2})\s*(شهور|اشهر|أشهر|months)/.test(botNorm(raw))) dl = 30 * parseInt(/بعد\s+(\d{1,2})\s*(شهور|اشهر|أشهر|months)/.exec(botNorm(raw))[1], 10);
       else if(/بعد\s+(اسبوع|week)/.test(botNorm(raw))) dl = 7;
       else if(/بعد\s+(شهر|month)/.test(botNorm(raw))) dl = 30;
       // R2.1: «اقترح خطه لبكره» and «امتحان الرياضيات بكره، اعمل ايه؟» are plans
@@ -2292,9 +2329,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     if(id === 'break'){
       r = botReply('break', 'list');
-      r.head = { label: S('استراحة', 'Break'), value: S('5 د', '5m'), unit: null };
+      // R2.5: «استراحه 20 دقيقه» is a 20-minute break, and the chip used to
+      // carry 5 whatever was said.
+      var bm = /(\d{1,3})\s*(دقيقه|دقيقة|دقايق|دقائق|min|minute)/.exec(botNorm(raw));
+      var bmins = bm ? parseInt(bm[1], 10) : 5;
+      if(!(bmins > 0 && bmins <= 120)) bmins = 5;
+      r.head = { label: S('استراحة', 'Break'), value: S(bmins + ' د', bmins + 'm'), unit: null };
       r.note = S('الراحة جزء من المذاكرة، مش ضدها.', 'Rest is part of studying, not against it.');
-      r.chips.push({ t: S('ابدأ استراحة', 'Start a break'), op: 'break' });
+      r.chips.push({ t: S('ابدأ استراحة ' + bmins + ' د', 'Start a ' + bmins + '-minute break'), op: 'break', mins: bmins });
       r.slots = { period: 'day', subject: null };
       return r;
     }
@@ -2676,7 +2718,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { q: 'ازاي انام كويس قبل الامتحان؟', fx: 'F1', intent: 'method', period: 'day' },
     // R2.3: one matcher, and a start that never guesses.
     { q: 'ذاكرت كيميا قد ايه النهارده؟', fx: 'F1', intent: 'subject-total', period: 'day', subject: 'q3' },
-    { q: 'ابدا', fx: 'F1', intent: 'ambiguous' }
+    { q: 'ابدا', fx: 'F1', intent: 'ambiguous' },
+    // R2.5/R2.6: the break length that was asked for, and an average session.
+    { q: 'استراحه 20 دقيقه', fx: 'F1', intent: 'break', contains: ['20 د'] },
+    { q: 'ابدا استراحه', fx: 'F1', intent: 'break' },
+    { q: 'متوسط جلسه كام؟', fx: 'F1', intent: 'avg', contains: ['متوسط الجلسة'] },
+    { q: 'اسوا يوم', fx: 'F1', intent: 'worst-day' },
+    { q: 'بتبدا مذاكرتي الساعه كام؟', fx: 'F1', intent: 'start-hour' },
+    // R2.5: every deadline is read as the days it means.
+    { q: 'امتحان الرياضيات بعد اسبوعين، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['فاضل 14 يوم'], subject: 'q1' },
+    { q: 'امتحان فيزياء بعد شهرين، اعمل ايه؟', fx: 'F1', intent: 'plan', contains: ['فاضل 60 يوم'], subject: 'q2' }
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -2698,7 +2749,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.7',
+    version: 'v24.8.8',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

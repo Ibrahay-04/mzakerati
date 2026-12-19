@@ -1790,7 +1790,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.7';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.8';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -10365,6 +10365,25 @@
       var gateBody = gate > -1 ? src.slice(gate, src.indexOf('\n  function ', gate + 1)) : '';
       add('restore-needs-snapshot', body.indexOf('safetyGate(') > -1 && gateBody.indexOf('onCancel') > -1,
         body.length ? ('restore asks first: ' + (body.indexOf('safetyGate(') > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel') > -1)) : 'restoreSnapshot body not found');
+    });
+
+    // R2.7: the start hour is one pass over the sessions, and it is the earliest
+    // start of each day, not the earliest record overall.
+    step(function(){
+      var now = new Date(2026, 11, 19, 21, 30, 0).getTime();
+      var day = midnight(now), H = HOUR, D = 86400000;
+      var st = { v: SCHEMA, subjects: [{ id: 'w1', name: 'رياضيات', color: '#d2ae62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
+        sessions: [
+          { id: 'w1a', sid: 'w1', s: day - 3 * D + 9 * H, e: day - 3 * D + 10 * H, upd: 1 },
+          { id: 'w1b', sid: 'w1', s: day - 3 * D + 15 * H, e: day - 3 * D + 16 * H, upd: 1 },
+          { id: 'w2a', sid: 'w1', s: day - 2 * D + 8 * H, e: day - 2 * D + 9 * H, upd: 1 },
+          { id: 'w3a', sid: 'w1', s: day - 1 * D + 10 * H, e: day - 1 * D + 11 * H, upd: 1 }
+        ], breaks: [], active: null, clearedAt: 0 };
+      rev++; accCacheClear();
+      var r = botAnswer('بتبدا مذاكرتي الساعه كام؟', st, now, {});
+      var txt = botPlain(r, false);
+      add('assistant-start-hour', r.intent === 'start-hour' && txt.indexOf('9 ص') > -1 && txt.indexOf('8 ص') > -1,
+        'first starts 9, 8, 10 -> median 9 ص and earliest 8 ص: ' + txt.slice(0, 90));
     });
 
     // R2.1: a tie is a state, not a winner, and it renders as words in both the
