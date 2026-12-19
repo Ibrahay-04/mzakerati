@@ -239,7 +239,10 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.10**.
+Latest release **v24.6.11**.
+
+### v24.6.11: the chart's gutter is measured from its own label
+- Cache `mzakerati-v24.6.11`: the «المتوسط» label on the statistics chart reserves its own width instead of `4ch`. `4ch` is the width of a digit in the bars' font, not the width of that label in its own font at 11px, so the reserve was 45.6px for a 46px label: it cleared the last column by 0.4px with IBM Plex loaded, and the label was 6.3px wider than the reserve while the fallback font was still painting (`font-display:swap`), which put it on top of a column. The gutter is now measured from the label at paint time and re-measured once the web font has loaded, so the label cannot reach a column in any font or language.
 
 ### v24.6.10: the daypart answer covers the afternoon
 - Cache `mzakerati-v24.6.10`: «الصبح ولا بالليل» counts three windows, not two. The afternoon, 12 م-5 م, was in neither side, so study that sits between 3 and 5 ع was invisible to the answer and a store with study only in those hours was told «مفيش بيانات». Morning 4 ص-12 م, afternoon 12 م-5 م and night 5 م-4 ص now tile the day with no gap and no overlap, one table of bounds drives the sums, the labels and the winner, and each line prints the bounds its total is counted from.

@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.10';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.11';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -5321,6 +5321,31 @@
   }
 
   var statsRange = null;
+  // v24.6.11 (A-06): the gutter is the label's own width, measured, not a
+  // constant. `4ch` is the width of a digit in the *bars'* font, which is not
+  // the width of «المتوسط» in its own font at 11px: with IBM Plex loaded the
+  // two land 0.4px apart, and while the fallback font is still painting
+  // (font-display:swap) the label is 6.3px wider than the gutter and sits on
+  // the last column. Measuring the label makes the reserve true for any font,
+  // any language and whatever text the label carries.
+  function syncChartGutter(root){
+    try{
+      var host = root || document;
+      var bars = host.querySelector('.bars'), lbl = host.querySelector('.avgLine span');
+      if(!bars || !lbl) return 0;
+      var w = lbl.getBoundingClientRect().width;
+      if(!(w > 0)) return 0;
+      var g = Math.ceil(w) + 4;                 // the label's width, plus a breath
+      bars.style.paddingRight = g + 'px';
+      return g;
+    }catch(e){ return 0; }
+  }
+  // The web font lands after the first paint and the label is narrower in it
+  // than in the fallback, so the reserve is measured again once the swap is done.
+  if(document.fonts && document.fonts.ready && document.fonts.ready.then){
+    document.fonts.ready.then(function(){ syncChartGutter(); });
+  }
+
   function renderStats(){
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
@@ -5631,6 +5656,7 @@
 
     app.innerHTML = L(html);
     staggerIn(app);
+    syncChartGutter(app);
     paintedSig = screenSig();
 
     // The ring sweeps in: every segment starts at the full circumference and
