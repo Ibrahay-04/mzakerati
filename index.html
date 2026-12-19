@@ -1776,7 +1776,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.1';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2762,10 +2762,15 @@
         // A day's session count is per subject. The day total was added to
         // every subject that studied that day, so a day with two subjects
         // counted each session twice (his subjects screen read 42 against 22).
-        if(!d.sessBySubj) d.sessBySubj = {};
-        var sk = rec.sid || '__none';
-        var sn = (d.sessBySubj[sk] || 0) + sign;
-        if(sn > 0) d.sessBySubj[sk] = sn; else delete d.sessBySubj[sk];
+        // C02: and a session that crosses midnight belongs to its start day, the
+        // same rule the direct scan uses. It used to be counted on both days
+        // here and once there, so the two paths disagreed by one per crossing.
+        if(startsToday){
+          if(!d.sessBySubj) d.sessBySubj = {};
+          var sk = rec.sid || '__none';
+          var sn = (d.sessBySubj[sk] || 0) + sign;
+          if(sn > 0) d.sessBySubj[sk] = sn; else delete d.sessBySubj[sk];
+        }
       }
       if(kind !== 'break'){
         for(var h = 0; h < 24; h++) d.byHour[h] = (d.byHour[h] || 0) + sign * acc.byHour[h];
@@ -6035,8 +6040,12 @@
       }
     }
     // v16 (A-09): a day from the week strip opens this screen filtered to it.
+    // C03: a record that runs past midnight belongs to the day it touches as
+    // well, so a session 23:00-01:00 appears on both days it covers. The day's
+    // own figure is counted from the part that falls inside it, below.
+    var dayFrom = sesDay ? parseDay(sesDay) : 0, dayTo = sesDay ? addDays(dayFrom, 1) : 0;
     if(sesDay){
-      items = items.filter(function(it){ return dayKey(it.s) === sesDay; });
+      items = items.filter(function(it){ return it.s < dayTo && it.e > dayFrom; });
     }
     // v16 (B-12): the records the data card counted as overlapping.
     var ovInfo = findOverlaps(state);
@@ -6054,6 +6063,17 @@
       bySub[fk].n++; bySub[fk].ms += (items[fi].e - items[fi].s);
       allStudy += (items[fi].e - items[fi].s);
       allCount++;
+    }
+    // C03: the day header used to read a total only the subject filter ever
+    // filled, so opening a day from the week strip printed «0د · 0 جلسة» over
+    // rows that were right there. The day's minutes are its own slice.
+    var dayTotal = 0, dayCount = 0;
+    if(sesDay){
+      for(var dj = 0; dj < items.length; dj++){
+        if(items[dj].kind !== 'study') continue;
+        var clipped = Math.min(items[dj].e, dayTo) - Math.max(items[dj].s, dayFrom);
+        if(clipped > 0){ dayTotal += clipped; if(items[dj].s >= dayFrom) dayCount++; }
+      }
     }
     var fltTotal = 0, fltCount = 0;
     if(sesFilter){
@@ -6090,14 +6110,16 @@
     var totHtml = sesOverlap
       ? 'السجلات المتداخلة: <b>' + fmtDur(ovInfo.ms) + '</b> محسوبة مرتين · ' + sesCount(ovInfo.recs)
       : (sesDay
-        ? fmtDayLong(parseDay(sesDay)) + ' · <b>' + fmtDur(fltTotal) + '</b> · ' + sesCount(fltCount)
+        ? fmtDayLong(parseDay(sesDay)) + ' · <b>' + fmtDur(dayTotal) + '</b> · ' + sesCount(dayCount)
         : (sesFilter
           ? 'المادة المختارة: <b>' + fmtDur(fltTotal) + '</b> · ' + sesCount(fltCount)
           : 'إجمالي المذاكرة: <b>' + fmtDur(allStudy) + '</b> · ' + sesCount(allCount)));
 
     var groups = [], curKey = null, cur = null;
     for(var q = 0; q < items.length; q++){
-      var k = dayKey(items[q].s);
+      // C03: a day opened from the week strip lists everything that touched it
+      // under that day, including the part of a session that ran into it.
+      var k = sesDay || dayKey(items[q].s);
       if(k !== curKey){ curKey = k; cur = { key: k, ms: 0, brk: 0, list: [] }; groups.push(cur); }
       cur.list.push(items[q]);
       // v16 (B-06): the header is the day's summary, so it keeps the breaks the
@@ -6158,7 +6180,7 @@
         '<button class="bigBtn pri" type="button" id="addSes">+ سجّل جلسة فاتت</button>' +
         '<button class="bigBtn" type="button" id="addBrk">+ سجّل استراحة فاتت</button>' +
       '</div>' +
-      '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في الملاحظات أو المواد..." aria-label="بحث في الجلسات"></div>' +
+      '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في آخر 30 يوم (الملاحظات أو المواد)..." aria-label="بحث في الجلسات المعروضة"></div>' +
       '<div class="sesFilters">' + pillHtml + '</div>' +
       '<div class="sesTot" id="sesTot">' + totHtml + '</div>';
     // the running interval is the first row, and the ticker keeps its clock moving
@@ -9781,6 +9803,45 @@
       var txt = botPlain(r, false);
       add('assistant-saturday-plan', txt.indexOf('7 أيام') > -1 && txt.indexOf('1س 25د') > -1,
         'on a Saturday with 600 minutes left the plan says: ' + txt.replace(/\n/g, ' | ').slice(0, 200));
+    });
+
+    // C02: a session that crosses midnight is one session for its subject in
+    // both paths — the day rollup and the direct scan.
+    step(function(){
+      var t0 = midnight(Date.now()) - 86400000;
+      var st = STORAGE.emptyState();
+      st.subjects = oneSubj();
+      st.sessions = [{ id: 'x1', sid: 's1', s: t0 + 23 * HOUR, e: t0 + 25 * HOUR, upd: 1 }];
+      var ru = rollupRebuild(st), fromRollup = 0, k;
+      for(k in ru.days) fromRollup += (ru.days[k].sessBySubj && ru.days[k].sessBySubj.s1) || 0;
+      var ps = periodStats(st, t0, addDays(t0, 2), Date.now());
+      var fromScan = ps.study.subjCount.s1 || 0;
+      add('cross-midnight-count', fromRollup === fromScan && fromScan === 1,
+        'one 23:00-01:00 session: the day rollup counts ' + fromRollup + ', the direct scan counts ' + fromScan);
+    });
+
+    // C03: a day opened from the week strip counts the part of a crossing
+    // session that falls inside it, and never prints 0 over its own rows.
+    step(function(){
+      var t0 = midnight(Date.now());
+      var st = STORAGE.emptyState();
+      st.subjects = oneSubj();
+      st.sessions = [{ id: 'c1', sid: 's1', s: t0 - HOUR, e: t0 + HOUR, upd: 1 }];
+      var s0 = store, m0 = mem, scr = screen, day0 = sesDay;
+      store = st; mem = st;
+      try{
+        screen = 'sessions';
+        sesDay = dayKey(t0);
+        renderSessions();
+        var totEl = document.getElementById('sesTot');
+        var tot = totEl ? String(totEl.textContent || '') : '';
+        var rows = document.querySelectorAll('.sesRow[data-open]').length;
+        add('sessions-day-total', rows >= 1 && tot.indexOf('0د ·') < 0 && tot.indexOf('1س') > -1,
+          'a 23:00-01:00 session opened on its second day: header "' + tot.replace(/\s+/g, ' ').slice(0, 60) + '", rows ' + rows);
+      }finally{
+        sesDay = day0; screen = scr; store = s0; mem = m0; rev++; accCacheClear();
+        try{ refreshScreen(); }catch(e){}
+      }
     });
 
     // A07: the fallback write answers a promise with a result.

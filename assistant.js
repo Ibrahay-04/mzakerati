@@ -423,10 +423,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { id: 'compare', kw: [[6, ['مقارنه', 'مقارنة', 'compare', 'قارن']], [2, ['افضل من', 'احسن من', 'better than']]] },
     { id: 'plan', kw: [[6, ['خطه', 'خطة', 'plan', 'اقترح', 'اعمل ايه', 'اعمل إيه', 'انظم', 'نظملي']], [3, ['امتحان', 'exam', 'بعد اسبوع', 'بعد يوم']]] },
     { id: 'stop', kw: [[6, ['وقف', 'اقفل الجلسه', 'انهي', 'stop', 'end session']]] },
-    { id: 'break', kw: [[5, ['استراحه', 'استراحة', 'break']], [3, ['عايز استراحه', 'خد استراحه', 'عايز راحه', 'خد راحه', 'دقايق راحه', 'وقت راحه', 'take a break', 'take a rest']]] },
+    { id: 'break', kw: [[5, ['استراحه', 'استراحة', 'break']], [3, ['عايز استراحه', 'خد استراحه', 'عايز راحه', 'خد راحه', 'دقايق راحه', 'وقت راحه', 'عايز ارتاح', 'محتاج ارتاح', 'take a break', 'take a rest']]] },
     { id: 'start', kw: [[5, ['ابدا', 'ابدأ', 'شغل', 'start']], [2, ['ابدا جلسه', 'ابدأ جلسه', 'جلسه جديده', 'start a session', 'start session']]] },
-    { id: 'method', kw: [[4, ['ازاي', 'إزاي', 'how do i', 'how to']], [4, ['طريقه', 'طريقة', 'method', 'فاينمان', 'بومودورو', 'لايتنر', 'تكرار متباعد', 'التكرار المتباعد', 'تكرار', 'spaced', 'leitner', 'feynman']], [3, ['احفظ', 'مذاكره صح', 'study better', 'انسي', 'forget', 'تركيز', 'focus', 'مراجعه', 'review']]] },
-    { id: 'motivate', kw: [[5, ['مش قادر', 'مش عارف اذاكر', 'زهقت', 'كسل', 'تعبان', 'motivate', 'حمسني', 'حمّسني', 'نسيت اذاكر', 'مليش نفس', 'تعبت']]] },
+    { id: 'method', kw: [[4, ['ازاي', 'إزاي', 'how do i', 'how to', 'اشرحلي', 'اشرح لي']], [4, ['طريقه', 'طريقة', 'method', 'فاينمان', 'بومودورو', 'لايتنر', 'تكرار متباعد', 'التكرار المتباعد', 'تكرار', 'spaced', 'leitner', 'feynman']], [3, ['احفظ', 'مذاكره صح', 'study better', 'انسي', 'forget', 'تركيز', 'focus', 'مراجعه', 'review']]] },
+    { id: 'motivate', kw: [[5, ['مش قادر', 'مش عارف اذاكر', 'زهقت', 'كسل', 'تعبان', 'motivate', 'حمسني', 'حمّسني', 'نسيت اذاكر', 'مليش نفس', 'تعبت', 'شجعني', 'شجعنى']]] },
     { id: 'total', kw: [[4, ['ذاكرت', 'درست', 'studied', 'study time']], [2, ['قد ايه', 'كام', 'how much', 'total']]] }
   ];
 
@@ -934,7 +934,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var per = botPeriod(raw, st, now) || bDateWin(t, now) || bWeekdayWin(t, now);
     var short = toks.length <= 3 || /^و/.test(botNorm(raw));
     var inheritedSub = false;
-    if(!sub && ctx && ctx.subject && short){
+    // B03: same rule in the reasoning layer: no subject carried into a plan or a
+    // start, and only into a short follow-up.
+    var actionQn = bIn(t, ['خطه', 'خطة', 'plan', 'اقترح', 'ابدا', 'ابدأ', 'start', 'نظملي', 'انظم']);
+    if(!sub && ctx && ctx.subject && short && !actionQn){
       var cs = st.subjects.filter(function(x){ return x.id === ctx.subject; })[0];
       if(cs){ sub = cs; inheritedSub = true; }
     }
@@ -1264,32 +1267,50 @@ window.MZK_ASSIST_FACTORY = function(deps){
       twoWins.push({ kind: twoWins[0].kind, from: pw.from, to: pw.to, pFrom: pw.pFrom, pTo: pw.pTo,
         label: pw.label, labelEn: botPeriodEn(twoWins[0].kind, -1, pw, now), basis: pw.label, offset: -1 });
     }
-    if(subs.length > 1 && (bIn(t, ['ولا', 'احسن من', 'مقارنه', 'مقارنة', 'اكتر من', 'vs']) || twoWins.length >= 2)){
+    // B07: «قارن بين رياضيات وفيزياء» names two subjects and no window, and the
+    // verb was not in this list, so it fell to the legacy engine and compared
+    // today with yesterday across all subjects.
+    if(subs.length > 1 && (bIn(t, ['ولا', 'احسن من', 'مقارنه', 'مقارنة', 'اكتر من', 'vs', 'قارن', 'بين']) || twoWins.length >= 2)){
       var cw = twoWins.length ? twoWins[0] : W;
       var cps = deps.periodStats(st, cw.from, cw.to, now);
       var ea = subs[0].sub, eb = subs[1].sub;
       var am = cps.study.bySubj[ea.id] || 0, bm = cps.study.bySubj[eb.id] || 0;
-      var bigger = am >= bm ? ea : eb, biggerMs = am >= bm ? am : bm;
-      r = bHead('compare', cw.label, cw.labelEn, bigger.name, bigger.name, deps.fmtDur(biggerMs), enDur(biggerMs));
+      // B07: a tie is a state, not a winner. 60 minutes each used to name the
+      // first subject as the one studied more.
+      var tieSubs = (am === bm);
+      var bigger = am > bm ? ea : (bm > am ? eb : null), biggerMs = tieSubs ? am : (am > bm ? am : bm);
+      r = bHead('compare', cw.label, cw.labelEn,
+        tieSubs ? S('متعادلين', 'level') : bigger.name, tieSubs ? S('متعادلين', 'level') : bigger.name,
+        deps.fmtDur(biggerMs), enDur(biggerMs));
       bRow(r, ea.name, ea.name, deps.fmtDur(am), enDur(am));
       bRow(r, eb.name, eb.name, deps.fmtDur(bm), enDur(bm));
-      bNote(r, 'المادتين على نفس الفترة ' + cw.basis + '، من إجمالي وقت كل مادة.',
-        'Both subjects over ' + cw.labelEn + '.');
-      r.slots = { period: cw.kind, subject: ea.id };
+      bNote(r, (tieSubs ? 'المادتين متساويتين في ' : 'المادتين على نفس الفترة ') + cw.basis + '، من إجمالي وقت كل مادة.' +
+        (twoWins.length > 1 ? ' المقارنة على «' + cw.basis + '» بس.' : ''),
+        (tieSubs ? 'Level over ' : 'Both subjects over ') + cw.labelEn + '.' +
+        (twoWins.length > 1 ? ' Compared on ' + cw.label + ' only.' : ''));
+      r.slots = { period: cw.kind, subject: tieSubs ? null : bigger.id };
       return r;
     }
 
     // ---- 14. two windows, one comparison -------------------------------
     if(twoWins.length >= 2 && bIn(t, ['قارن', 'مقارنه', 'مقارنة', 'ولا', 'باللي فات', 'اكتر', 'احسن', 'افضل', 'compare'])){
       var w1 = twoWins[0], w2 = twoWins[1];
-      var m1 = deps.periodStats(st, w1.from, w1.to, now).study.ms;
-      var m2 = deps.periodStats(st, w2.from, w2.to, now).study.ms;
+      var p1 = deps.periodStats(st, w1.from, w1.to, now), p2 = deps.periodStats(st, w2.from, w2.to, now);
+      // B07: a subject named with two windows is compared inside that subject.
+      // It used to compare all subjects and ignore the name.
+      var m1 = sub ? (p1.study.bySubj[sub.id] || 0) : p1.study.ms;
+      var m2 = sub ? (p2.study.bySubj[sub.id] || 0) : p2.study.ms;
       var dl = m1 - m2;
-      r = bHead('compare', w1.label, w1.labelEn, deps.fmtDur(m1), enDur(m1),
-        (dl >= 0 ? '+' : '−') + deps.fmtDur(Math.abs(dl)), (dl >= 0 ? '+' : '−') + enDur(Math.abs(dl)));
+      var tieWin = (dl === 0);
+      r = bHead('compare', (sub ? sub.name + ' · ' : '') + w1.label, (sub ? sub.name + ' · ' : '') + w1.labelEn,
+        deps.fmtDur(m1), enDur(m1),
+        tieWin ? S('زي بعض', 'level') : ((dl > 0 ? '+' : '−') + deps.fmtDur(Math.abs(dl))),
+        tieWin ? S('زي بعض', 'level') : ((dl > 0 ? '+' : '−') + enDur(Math.abs(dl))));
       bRow(r, w2.label, w2.labelEn, deps.fmtDur(m2), enDur(m2));
-      bNote(r, (dl >= 0 ? 'أكتر بـ ' : 'أقل بـ ') + deps.fmtDur(Math.abs(dl)) + ' من ' + w2.basis + '.',
-        (dl >= 0 ? 'Up ' : 'Down ') + enDur(Math.abs(dl)) + ' on ' + w2.labelEn + '.');
+      bNote(r, tieWin ? 'الفترتين زي بعض بالظبط' + (sub ? ' في ' + sub.name : '') + '.'
+        : ((dl > 0 ? 'أكتر بـ ' : 'أقل بـ ') + deps.fmtDur(Math.abs(dl)) + ' من ' + w2.basis + (sub ? ' في ' + sub.name : '') + '.'),
+        tieWin ? 'The two windows are level' + (sub ? ' for ' + sub.name : '') + '.'
+        : ((dl > 0 ? 'Up ' : 'Down ') + enDur(Math.abs(dl)) + ' on ' + w2.labelEn + (sub ? ' for ' + sub.name : '') + '.'));
       r.slots = { period: w1.kind, subject: sub ? sub.id : null };
       return r;
     }
@@ -1671,6 +1692,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var tokens = botTokens(q);
     var subHit = botFindSubject(st, tokens, raw);
     var per = botPeriod(raw, st, now);
+    var perNamed = !!per;   // B08: did the question name a window, or is this the default?
     var kn = knIn || botKnowledge(st, now);
     var scored = botScore(q, tokens, subHit);
 
@@ -1682,7 +1704,12 @@ window.MZK_ASSIST_FACTORY = function(deps){
     if(!per) per = { kind: 'day', offset: 0, from: deps.midnight(now), to: deps.addDays(deps.midnight(now), 1),
       pFrom: deps.addDays(deps.midnight(now), -1), pTo: deps.midnight(now), label: 'النهاردة', labelEn: 'today' };
     var sub = subHit.sub ? kn.subs.filter(function(x){ return x.id === subHit.sub.id; })[0] : null;
-    if(!sub && ctx.subject && (!subHit.sub || inherited)) sub = kn.subs.filter(function(x){ return x.id === ctx.subject; })[0] || null;
+    // B03: a subject carries over only into a short follow-up, and never into a
+    // plan or a start. «ذاكرت رياضيات امبارح؟» then «ذاكرت قد ايه النهارده؟» used
+    // to answer about mathematics, and «اقترح خطة» planned mathematics.
+    var shortFollow = tokens.length <= 3 || /^و/.test(botNorm(raw));
+    var actionQ = bIn(q, ['خطه', 'خطة', 'plan', 'اقترح', 'ابدا', 'ابدأ', 'start', 'نظملي', 'انظم']);
+    if(!sub && ctx.subject && shortFollow && !actionQ && (!subHit.sub || inherited)) sub = kn.subs.filter(function(x){ return x.id === ctx.subject; })[0] || null;
     var subSt = sub ? st.subjects.filter(function(x){ return x.id === sub.id; })[0] : null;
     if(subHit.ties.length > 1){
       var amb = botReply('ambiguous', 'list');
@@ -1761,6 +1788,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
     if(id === 'week-goal'){
       r = botReply('week-goal', 'stat');
       var wg = kn.weekGoal;
+      // B08: the app keeps one goal, not a history of goals. A question about a
+      // past week was answered with today's number as if it were that week's.
+      if(per.kind === 'week' && per.offset < 0){
+        r.head = { label: S('هدف ' + per.label, 'The goal of ' + per.labelEn), value: S('مفيش سجل', 'not recorded'), unit: null };
+        r.note = S('بحفظ الهدف الحالي بس، مش هدف كل أسبوع. الهدف الحالي ' + (wg ? min2(wg, false) : 'مش متحدد') + '.',
+          'I keep the current goal only, not a goal per week. The current one is ' + (wg ? min2(wg, true) : 'not set') + '.');
+        r.slots = { period: 'week', subject: null };
+        return r;
+      }
       if(!wg){
         r.head = { label: S('هدف الأسبوع', 'Week goal'), value: S('مفيش هدف', 'no goal'), unit: null };
         r.chips.push({ t: S('حدّد هدف أسبوعي', 'Set a week goal'), op: 'goal' });
@@ -1802,22 +1838,34 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     if(id === 'peak-hours'){
       r = botReply('peak-hours', 'stat');
-      if(kn.peak < 0){
+      // B08: the peak was always all-time, so «امتى اكتر وقت الاسبوع ده؟»
+      // answered from the whole history with no sign of it. A named period is
+      // measured from its own hours, and the reply says which window it read.
+      var pkHour = kn.peak, pkMs = kn.peakMs, pkScoped = !!(perNamed && per.kind && per.kind !== 'all');
+      if(pkScoped){
+        var hb = (cur.study.byHour || []), bestH = -1, bestMs = -1;
+        for(var hh2 = 0; hh2 < 24; hh2++){ if((hb[hh2] || 0) > bestMs){ bestMs = hb[hh2] || 0; bestH = hh2; } }
+        if(bestMs > 0){ pkHour = bestH; pkMs = bestMs; }
+      }
+      if(pkHour < 0){
         r.head = { label: S('أكتر ساعة', 'Peak hour'), value: S('لسه مفيش', 'not yet'), unit: null };
         r.note = S('سجّل شوية جلسات وأنا أقولك أحسن وقت.', 'Log a few sessions and I will tell you.');
       }else{
-        var pw = botWindow(kn);
-        r.head = { label: S('أكتر ساعة بتذاكر فيها', 'Your peak hour'), value: S(deps.hourLabel(kn.peak), hourLabelEn(kn.peak)), unit: null };
-        r.lines.push({ k: S('إجمالي الساعة دي', 'Total in that hour'), v: S(dur2(kn.peakMs, false), dur2(kn.peakMs, true)) });
+        var pw = pkScoped ? { ok: false, why: 'scoped' } : botWindow(kn);
+        r.head = { label: S('أكتر ساعة بتذاكر فيها' + (pkScoped ? ' · ' + per.label : ''), 'Your peak hour' + (pkScoped ? ' · ' + per.labelEn : '')),
+          value: S(deps.hourLabel(pkHour), hourLabelEn(pkHour)), unit: null };
+        r.lines.push({ k: S('إجمالي الساعة دي', 'Total in that hour'), v: S(dur2(pkMs, false), dur2(pkMs, true)) });
         if(pw.ok){
           r.lines.push({ k: S('أحسن ساعتين متصلتين', 'Best two-hour window'), v: S(botWindowLabel(pw, false), botWindowLabel(pw, true)) });
           r.lines.push({ k: S('إجمالي الساعتين', 'Total in that window'), v: S(dur2(pw.ms, false), dur2(pw.ms, true)) });
           // the window need not contain the peak hour; when it does not, say both
-          var hasPeak = (pw.start === kn.peak) || (((pw.start + 1) % 24) === kn.peak);
+          var hasPeak = (pw.start === pkHour) || (((pw.start + 1) % 24) === pkHour);
           if(!hasPeak){
-            r.note = S('أعلى ساعة لوحدها ' + deps.hourLabel(kn.peak) + '، وأحسن نافذة ' + botWindowLabel(pw, false) + '.',
-              'Your peak hour on its own is ' + hourLabelEn(kn.peak) + ', and the best window is ' + botWindowLabel(pw, true) + '.');
+            r.note = S('أعلى ساعة لوحدها ' + deps.hourLabel(pkHour) + '، وأحسن نافذة ' + botWindowLabel(pw, false) + '.',
+              'Your peak hour on its own is ' + hourLabelEn(pkHour) + ', and the best window is ' + botWindowLabel(pw, true) + '.');
           }
+        }else if(pw.why === 'scoped'){
+          r.note = S('الساعات محسوبة على ' + (per.basis || per.label) + ' بس.', 'The hours are counted over ' + per.labelEn + ' only.');
         }else if(pw.why === 'flat'){
           r.note = S('الساعات اللي حواليها فاضية، فمفيش نافذة أوسع.', 'The hours around it are empty, so there is no wider window.');
         }else{
@@ -1902,7 +1950,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // pctTxt(); these two hand-built the string and left the sign to the bidi
       // algorithm. The reply is rendered as escaped text, so pctTxt() — the
       // U+2066/2069 isolation — is the one that applies here.
-      r.head = { label: S('راحة من إجمالي الوقت', 'Rest of total time'), value: S(deps.pctTxt(share), deps.pctTxt(share)), unit: null };
+      // B08: the share always had a period and never said which one, so a
+      // question with no period read «0%» over today and looked like a claim
+      // about the whole history.
+      r.head = { label: S('راحة من إجمالي الوقت · ' + per.label, 'Rest of total time · ' + per.labelEn), value: S(deps.pctTxt(share), deps.pctTxt(share)), unit: null };
       r.lines.push({ k: S('راحة لكل ساعة مذاكرة', 'Rest per study hour'), v: S(dur2(perH, false), dur2(perH, true)) });
       r.lines.push({ k: S('وقت الراحة', 'Rest time'), v: S(dur2(brk.ms, false), dur2(brk.ms, true)) });
       r.slots = { period: per.kind, subject: sub ? sub.id : null };
@@ -2388,6 +2439,19 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { q: 'بكره', fx: 'F1', intent: 'honest', contains: ['مفيش بيانات'] },
     { q: 'الاسبوعين اللي فاتوا', fx: 'F1', intent: 'total', period: 'lastN' },
     { q: 'امسح اخر جلسه', fx: 'F1', intent: 'unknown', notContains: ['أمس'] },
+    // B03: a subject named in one question does not answer the next general one.
+    { seq: ['ذاكرت رياضيات امبارح؟', 'ذاكرت قد ايه النهارده؟'], fx: 'F1', intents: ['subject-total', 'total'] },
+    // B07: two subjects, one window, and a declared tie.
+    { q: 'قارن بين رياضيات وفيزياء', fx: 'F1', intent: 'compare', contains: ['رياضيات', 'فيزياء'] },
+    { q: 'قارن رياضيات الاسبوع ده باللي فات', fx: 'F1', intent: 'compare', subject: 'q1', contains: ['رياضيات', 'الأسبوع'] },
+    // B08: a period is passed to every branch, a past goal is not invented, and
+    // the method/rest/encouragement asks are their own intents.
+    { q: 'امتى اكتر وقت الاسبوع ده؟', fx: 'F1', intent: 'peak-hours', contains: ['الأسبوع ده'] },
+    { q: 'هدف الاسبوع اللي فات', fx: 'F1', intent: 'week-goal', contains: ['مفيش سجل'] },
+    { q: 'نسبه الراحه', fx: 'F1', intent: 'rest-ratio', contains: ['النهاردة'] },
+    { q: 'عايز ارتاح', fx: 'F1', intent: 'break', contains: ['استراحة'] },
+    { q: 'اشرحلي', fx: 'F1', intent: 'method', contains: ['دقيقة'] },
+    { q: 'شجعني', fx: 'F1', intent: 'motivate', contains: ['10 دقايق'] },
     // B06: never start a subject the sentence did not clearly name.
     { q: 'مش عايز ابدا رياضيات', fx: 'F1', intent: 'start', contains: ['مش هبدأ'], notContains: ['هبدأ · رياضيات'] },
     { q: 'لا تبدا رياضيات', fx: 'F1', intent: 'start', contains: ['مش هبدأ'] },
@@ -2413,7 +2477,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8',
+    version: 'v24.8.1',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

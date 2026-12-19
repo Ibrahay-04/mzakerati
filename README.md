@@ -147,8 +147,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **114 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **87 of 87 cases pass, none marked as a known failure**.
+- **The live build is v24.8.1** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **116 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **96 of 96 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -278,7 +278,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 114 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 116 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -308,7 +308,14 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.1**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.1: the sessions screen, the comparisons, and the branches that ignored a period
+
+- Cache `mzakerati-v24.8.1`: opening a day from the week strip prints that day's own figure. The header read a total only the subject filter ever filled, so it said «0د · 0 جلسة» above rows that were right there; it is now counted from the part of each record that falls inside the day, and a session that runs past midnight appears on both days it covers instead of only the day it started. The search box says what it searches (the loaded window, not the whole history).
+- A comparison declares a tie: two subjects with the same minutes say «متعادلين» instead of naming the first as the one studied more, two windows with the same total say «زي بعض» instead of «أكتر بـ0د», «قارن بين رياضيات وفيزياء» compares the two subjects in one window instead of today against yesterday, and «قارن رياضيات الاسبوع ده باللي فات» stays inside that subject.
+- Branches that ignored the period now read it: the peak hour is measured over the week or month the question named and says so, a question about a past week's goal gets «مفيش سجل» instead of the current goal dressed as that week's, the rest ratio names the window it measured, and «عايز ارتاح», «اشرحلي» and «شجعني» reach the break, method and encouragement answers instead of «مش فاهم».
+- A subject no longer carries into a general question or a plan: «ذاكرت رياضيات امبارح؟» then «ذاكرت قد ايه النهارده؟» answers today's total, and «اقترح خطة» is not a mathematics plan.
 
 ### v24.8: the data layer stops losing and inventing records
 
