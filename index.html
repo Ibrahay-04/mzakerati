@@ -1776,7 +1776,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.2';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.3';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -6024,7 +6024,20 @@
     screen = 'sessions'; pushSheetHistory('screen:sessions'); renderSessions();
   }
 
+  // D01: a re-render replaces the element the user was standing on. Its
+  // identity is read first and focus is put back afterwards, so a keyboard user
+  // is not dropped at the top of the page after filtering or deleting.
+  function focusKeyOf(el){
+    if(!el || !el.getAttribute) return null;
+    if(el.id) return '#' + el.id;
+    var a = el.getAttribute('data-open'); if(a) return '[data-open="' + a + '"]';
+    var f = el.getAttribute('data-flt'); if(f !== null) return '[data-flt="' + f + '"]';
+    var k = el.getAttribute('data-pick'); if(k !== null) return '[data-pick="' + k + '"]';
+    var t = el.getAttribute('data-t'); if(t !== null) return '[data-t="' + t + '"]';
+    return null;
+  }
   function renderSessions(){
+    var focusKey = focusKeyOf(document.activeElement);
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
     var now = Date.now();
@@ -6237,6 +6250,12 @@
     if(dayOff) dayOff.addEventListener('click', function(){ sesDay = null; haptic(10); renderSessions(); });
     var ovOff = app.querySelector('[data-ovoff]');
     if(ovOff) ovOff.addEventListener('click', function(){ sesOverlap = false; haptic(10); renderSessions(); });
+    if(focusKey){
+      try{
+        var backEl = document.querySelector(focusKey);
+        if(backEl && backEl.focus && backEl !== document.activeElement) backEl.focus({ preventScroll: true });
+      }catch(e){}
+    }
     var searchEl = document.getElementById('sesSearch');
     if(searchEl){
       var totEl = document.getElementById('sesTot');
@@ -7362,7 +7381,11 @@
           deleteSnapshot(id).then(function(ok){ paintDataCard(); showToast(ok ? 'اتمسحت النسخة' : 'مش قادر أمسح النسخة — جرّب تاني'); });
         });
       }
-    }).catch(function(){});
+    }).catch(function(){
+      // D03: a failed read left the card on «بيتحمّل…» for ever. It says so now.
+      var box2 = document.getElementById('dSnaps');
+      if(box2) box2.innerHTML = L('<div class="snapEmpty">مش قادر أقرأ النسخ دلوقتي — جرّب تفتح الكارت تاني.</div>');
+    });
   }
   function bindDataCard(){
     var ex = document.getElementById('dExport');
@@ -8254,12 +8277,16 @@
     }
     // a contiguous run of days ending at the period end, capped at 30 so the
     // bars stay readable on a year-long period
-    var end = midnight(r.to), start = Math.max(midnight(r.from), addDays(end, -29));
+    // C05: the current week or month runs to its end on the calendar, but the
+    // days after today have no figure yet. They were drawn as zero bars and the
+    // range named them; the series and the range stop at today instead.
+    var clipEnd = Math.min(r.to, addDays(midnight(Date.now()), 1));
+    var end = midnight(clipEnd), start = Math.max(midnight(r.from), addDays(end, -29));
     var series = [];
-    for(var t = start; t < r.to; t = addDays(t, 1)){ series.push(cur.study.byDay[dayKey(t)] || 0); }
+    for(var t = start; t < clipEnd; t = addDays(t, 1)){ series.push(cur.study.byDay[dayKey(t)] || 0); }
     var rng = kind === 'day'
       ? fmtDayLong(r.from)
-      : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(r.to - 1)));
+      : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(clipEnd - 1)));
     return {
       label: r.label, range: rng,
       total: fmtDur(ms),

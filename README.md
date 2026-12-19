@@ -147,7 +147,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.2** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **The live build is v24.8.3** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **116 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **96 of 96 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
@@ -308,7 +308,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.2**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.3**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.3: focus stays where the user is, and the current period stops at today
+
+- Cache `mzakerati-v24.8.3`: filtering, deleting or editing on the sessions screen no longer drops keyboard focus back to the top of the page — the control the user was on is found again after the re-render and focused. A failed read of the snapshot list says so instead of leaving the card on «بيتحمّل…» for ever.
+- The summary image and its range stop at today: the current week or month used to draw its remaining days as zero bars and name them in the range.
+- The assistant's conversation in the sheet keeps its last 40 bubbles instead of growing for the life of the page, and its answer cache now keys on the two goals, so a goal change is not served from the previous minute's answer.
 
 ### v24.8.2: selection states, announced errors, and text that cannot break the image
 

@@ -291,8 +291,12 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // revision and the minute, which is what makes it safe: a write bumps rev.
   var knCache = { key: '', kn: null }, knBuilds = 0;
   function botKnowledge(st, now){
+    // B11: the goals are part of the answer and are not in the store's revision,
+    // so changing the day goal used to leave the old one in the cache for up to
+    // a minute. They are in the key now.
     var key = (deps.getRev ? deps.getRev() : '?') + '|' + Math.floor(now / 60000) + '|' +
-      (st && st.sessions ? st.sessions.length : 0) + '|' + (st && st.subjects ? st.subjects.length : 0);
+      (st && st.sessions ? st.sessions.length : 0) + '|' + (st && st.subjects ? st.subjects.length : 0) + '|' +
+      (deps.dayGoal ? deps.dayGoal() : 0) + '|' + (deps.weekGoal ? deps.weekGoal() : 0);
     if(knCache.key === key && knCache.kn) return knCache.kn;
     knBuilds++;
     var t0 = deps.midnight(now), ws = deps.startOfWeek(now);
@@ -2477,7 +2481,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.2',
+    version: 'v24.8.3',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }
