@@ -486,6 +486,17 @@
           deps.DB_NAME = name;
           S.db = null; S.dbPromise = null; S.dbState = 'idle';
           idbOpen().then(function(d){
+            // R1.7: the caller gave up after five seconds. A connection that
+            // arrives later must not become the app's database: it is closed and
+            // the real one is put back.
+            if(finished){
+              try{ if(d) d.close(); }catch(e){}
+              if(deps.DB_NAME === name){
+                deps.DB_NAME = saved.name;
+                S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise;
+              }
+              return;
+            }
             if(!d){ deps.DB_NAME = saved.name; S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise; settle(null); return; }
             settle(function restore(){
               return new Promise(function(done){
@@ -499,7 +510,10 @@
             });
           });
         };
-        del.onsuccess = del.onerror = go;
+        del.onsuccess = go;
+        // R1.7: a deletion that failed left the old scratch database in place,
+        // and opening it gave the checks a dirty store to write into.
+        del.onerror = function(){ if(!finished){ deps.DB_NAME = saved.name; settle(null); } };
         del.onblocked = go;
         setTimeout(function(){
           if(finished) return;

@@ -1790,7 +1790,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.6';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.7';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2194,7 +2194,12 @@
   var tombDirty = false;
   var loadedEpoch = 0;                   // the replace counter read from the store
   var replaceEpoch = 0;                  // this page's copy of it
-  function markGone(id){ if(id){ tombstones[id] = Date.now(); tombDirty = true; } }
+  var tombRemoved = Object.create(null);   // ids this tab brought back, so a merge keeps them out
+  function markGone(id){ if(id){ tombstones[id] = Date.now(); delete tombRemoved[id]; tombDirty = true; } }
+  // R1.1 / R1.4: bringing a record back is a change to the tombstone record like
+  // any other. The id leaves the map AND is marked as removed here, so the merge
+  // with what another tab wrote does not put it back.
+  function unmarkGone(id){ if(id){ delete tombstones[id]; tombRemoved[id] = 1; tombDirty = true; } }
   function tombRecord(){
     var ids = [], k;
     for(k in tombstones) ids.push([k, tombstones[k] || 1]);
@@ -2450,6 +2455,7 @@
       });
     });
   }
+  var quarantineReported = false;
   function loadAll(){
     return STORAGE.idbOpen().then(function(d){
       if(!d) return null;
@@ -2502,9 +2508,18 @@
             // U-12: the records were written by this app, through this
             // validator, so boot checks each one cheaply instead of rebuilding
             // the whole history.
+            var beforeS = out.sessions.length, beforeB = out.breaks.length, beforeJ = out.subjects.length;
             out.subjects = out.subjects.filter(function(x){ return x && typeof x.id === 'string' && x.id; });
             out.sessions = filterRecords(out.sessions, false);
             out.breaks = filterRecords(out.breaks, true);
+            // R1.7: a record the validator refused used to disappear from the
+            // screen while staying in the store for ever, with nothing said. It
+            // is reported once per boot, so the user knows something is there.
+            var rejected = (beforeS - out.sessions.length) + (beforeB - out.breaks.length) + (beforeJ - out.subjects.length);
+            if(rejected > 0 && !quarantineReported){
+              quarantineReported = true;
+              pushError('load', rejected + ' stored records could not be read', 'loadAll');
+            }
             out.sessions.sort(function(a, b){ return a.s - b.s; });
             out.breaks.sort(function(a, b){ return a.s - b.s; });
             // the stamp says how fresh the days are; without it every boot
@@ -2681,7 +2696,18 @@
             // issued. A transaction that aborted then left the tombstones
             // unmarked, so the next delta never wrote them and a deleted record
             // came back. It clears in oncomplete now.
-            if(tombChanged){ stores.meta.put(tombRecord(), 'tomb'); }
+            if(tombChanged){
+              // R1.4: this tab wrote its whole tombstone map, so a delete made in
+              // another tab was erased by the next write here. The stored record
+              // is read inside the same transaction and the two are merged.
+              var tget = stores.meta.get('tomb');
+              tget.onsuccess = function(){
+                var cur = (tget.result && tget.result.ids) || {}, mine = tombRecord().ids, k2;
+                for(k2 in cur) if(mine[k2] === undefined && !tombRemoved[k2]) mine[k2] = cur[k2];
+                stores.meta.put({ v: 1, ids: mine }, 'tomb');
+              };
+              tget.onerror = function(){ stores.meta.put(tombRecord(), 'tomb'); };
+            }
             // U-11: only the days this write touched are written, so the rollup
             // never makes a write cost the history. The stamp says how fresh it
             // is; the boot self-heal rebuilds it when it is behind a record.
@@ -2710,7 +2736,7 @@
             }
           }
           tx.oncomplete = function(){
-            if(tombChanged) tombDirty = false;
+            if(tombChanged){ tombDirty = false; tombRemoved = Object.create(null); }
             for(var w = 0; w < writes.length; w++){
               var kind = writes[w][0], rec = writes[w][1];
               prevMap[kind][rec.id] = kind === 'subjects' ? (rec.upd || 0) : stampOfRec(rec);
@@ -3160,6 +3186,10 @@
     try{
       localStorage.setItem(MIRROR_KEY, JSON.stringify({
         active: st.active || null, subjects: st.subjects || [], dayGoal: dayGoal(), weekGoal: weekGoal(), mute: isMuted(),
+        // R1.6: the clear stamp and the moment the timer was closed travel with
+        // the mirror, so a device killed between stopping a timer and writing
+        // the record cannot bring that timer back from the mirror.
+        clearedAt: STORAGE.numStamp(st.clearedAt, 0), closedAt: st.active ? 0 : Date.now(),
         rev: rev, at: Date.now()
       }));
     }catch(e){}
@@ -3171,7 +3201,8 @@
       if(!raw) return null;
       var m = JSON.parse(raw);
       if(!m || typeof m !== 'object') return null;
-      var partial = { v: 1, subjects: m.subjects || [], sessions: [], breaks: [], active: m.active || null };
+      var partial = { v: 1, subjects: m.subjects || [], sessions: [], breaks: [], active: m.active || null,
+        clearedAt: STORAGE.numStamp(m.clearedAt, 0) };
       // the mirror has no history yet: totals stay 0 until IndexedDB answers
       return STORAGE.normalizeState(partial);
     }catch(e){ return null; }
@@ -3281,6 +3312,24 @@
   function queuedWrite(fn){
     var p = writeChain.then(fn, fn);
     writeChain = p.then(function(){}, function(){});
+    return p;
+  }
+  // R1.4: the record stores have one queue (writeChain). The snapshot store and
+  // the settings record are separate stores with their own sequences, so two
+  // snapshot writes cannot interleave and two settings writes cannot land out of
+  // order. They are separate chains rather than the record queue because a
+  // safety snapshot is taken before a queued replace, and putting it on the same
+  // chain would have it wait for the write it is protecting.
+  var snapChain = Promise.resolve();
+  function queuedSnap(fn){
+    var p = snapChain.then(fn, fn);
+    snapChain = p.then(function(){}, function(){});
+    return p;
+  }
+  var settingsChain = Promise.resolve();
+  function queuedSettings(fn){
+    var p = settingsChain.then(fn, fn);
+    settingsChain = p.then(function(){}, function(){});
     return p;
   }
   function persistNow(st){
@@ -3509,7 +3558,7 @@
     // D-03: the three counts are stored next to the state, so listing a snapshot
     // never needs to read the state back.
     var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length };
-    return STORAGE.dbPut('snapshots', { label: label || 'pre', at: Date.now(), counts: counts, state: st }).then(function(ok){
+    return queuedSnap(function(){ return STORAGE.dbPut('snapshots', { label: label || 'pre', at: Date.now(), counts: counts, state: st }); }).then(function(ok){
       if(!ok) return false;
       return snapKeys().then(function(keys){
         if(keys.length <= keep) return true;
@@ -3718,7 +3767,13 @@
   }else if(window.addEventListener){
     // fallback for browsers without BroadcastChannel: the mirror write in one
     // tab is a storage event in the other
-    window.addEventListener('storage', function(e){ if(e && e.key === MIRROR_KEY) storePull(); });
+    window.addEventListener('storage', function(e){
+      if(!e) return;
+      if(e.key === MIRROR_KEY) storePull();
+      // R1.6: another tab changed a setting. This one re-reads the record
+      // instead of keeping a copy that is now wrong.
+      else if(e.key === SET_PING) settingsReload();
+    });
   }
 
   // Always hands back a usable state, synchronously. Before IndexedDB answers
@@ -4768,6 +4823,8 @@
     // every change, so it must stay small.
     try{ localStorage.setItem(SET_MIRROR, JSON.stringify({ dayGoal: settingsRec.dayGoal, weekGoal: settingsRec.weekGoal, mute: settingsRec.mute })); }catch(e){}   // ls-ok: the mirror
   }
+  var settingsTouched = false;   // this tab changed a setting since it opened (R1.6)
+  var SET_PING = 'study.settings.ping';
   function settingsGet(name){ return settingsLoad()[name]; }
   // A copy, so a caller that keeps the record (the backup body) cannot be
   // changed by the next write.
@@ -4777,6 +4834,7 @@
     if(readOnlyNewer) return;
     var r = settingsLoad(), k;
     for(k in patch) if(k !== 'v' && r[k] !== undefined || k === 'v') r[k] = patch[k];
+    settingsTouched = true;
     settingsMirror();
     // D-05: from this write on the record owns the settings; the legacy keys
     // are no longer read, whatever is left in them.
@@ -4788,15 +4846,54 @@
     // reached the disk looked saved. One retry, then it is in the error ring.
     try{
       if(typeof STORAGE.dbPut === 'function' && hydrated && !readOnlyNewer){
-        STORAGE.dbPut(SET_STORE, r, SET_KEY).then(function(ok){
+        // R1.6: the whole record was written from this tab's copy, so a goal
+        // changed in another tab was undone by a mute toggled here. The stored
+        // record is read first and only the fields in this patch replace it.
+        var mine = settingsCopy();
+        var write = function(){
+          return queuedSettings(function(){ return STORAGE.dbGet(SET_STORE, SET_KEY); }).then(function(remote){
+            var out = mine, kk;
+            if(remote && !remote.__error && remote.v){
+              out = {};
+              for(kk in remote) out[kk] = remote[kk];
+              for(kk in patch) if(kk === 'v' || out[kk] !== undefined) out[kk] = mine[kk];
+            }
+            out.migrated = 1;
+            return queuedSettings(function(){ return STORAGE.dbPut(SET_STORE, out, SET_KEY); }).then(function(ok){
+              if(ok){ settingsRec = out; settingsMirror(); settingsPing(); }
+              return ok;
+            });
+          });
+        };
+        write().then(function(ok){
           if(ok) return;
-          return STORAGE.dbPut(SET_STORE, r, SET_KEY).then(function(ok2){
+          return write().then(function(ok2){
             if(!ok2) pushError('settings', 'the settings record did not write twice', 'settingsSet');
           });
         }).catch(function(){ pushError('settings', 'the settings write threw', 'settingsSet'); });
       }
     }catch(e){ pushError('settings', e && e.message, 'settingsSet'); }
     return r;
+  }
+  function settingsPing(){
+    try{ localStorage.setItem(SET_PING, String(Date.now())); }catch(e){}   // ls-ok: the cross-tab signal
+  }
+  function settingsReload(){
+    settingsRec = null;
+    settingsLoad();
+    prefClear();
+    if(typeof STORAGE.dbGet === 'function'){
+      STORAGE.dbGet(SET_STORE, SET_KEY).then(function(rec){
+        if(rec && !rec.__error && rec.v){
+          var mine = settingsLoad(), k;
+          for(k in mine) if(rec[k] !== undefined) mine[k] = rec[k];
+          settingsRec = mine;
+          settingsMirror();
+          prefClear();
+          try{ render(); }catch(e){}
+        }
+      }).catch(function(){});
+    }
   }
   function settingsMigrate(){
     if(typeof STORAGE.dbGet !== 'function') return Promise.resolve({ migrated: false });
@@ -4806,10 +4903,19 @@
       // settings from the mirror on a transient error wiped the export history.
       if(rec && rec.__error) return { migrated: false, error: true };
       if(rec && rec.v){
-        for(var k in mine) if(rec[k] !== undefined) mine[k] = rec[k];
-        settingsRec = mine;
-        settingsMirror();
-        prefClear();
+        // R1.6: a setting the user changed before this read finished was
+        // overwritten by the stored copy. This tab's values win when it changed
+        // one; otherwise the stored record is the authority.
+        if(!settingsTouched){
+          for(var k in mine) if(rec[k] !== undefined) mine[k] = rec[k];
+          settingsRec = mine;
+          settingsMirror();
+          prefClear();
+        }else{
+          return STORAGE.dbPut(SET_STORE, settingsCopy(), SET_KEY).then(function(){
+            return { migrated: false };
+          });
+        }
         // D-05: the stored record is the authority from here on.
         mine.migrated = 1;
         markSettingsMigrated();
@@ -8701,10 +8807,7 @@
         // R1.1: the undo removed the id from this tab's map only, so meta/tomb
         // still held it and the next reload deleted the record again. Removing
         // it is a change like any other, and it goes out with this write.
-        if(lastAction.rec && lastAction.rec.id){
-          delete tombstones[lastAction.rec.id];
-          tombDirty = true;
-        }
+        if(lastAction.rec && lastAction.rec.id) unmarkGone(lastAction.rec.id);
         lastAction.rec.upd = STORAGE.updNow();
         if(lastAction.mode === 'break') state.breaks.push(lastAction.rec);
         else state.sessions.push(lastAction.rec);
@@ -9894,14 +9997,14 @@
       var s0 = store, m0 = mem, h0 = hydrated, c0 = activeClearedAt, l0 = lastActiveS;
       // R1: the data-layer checks touch the tombstones and the replace counter,
       // so they are part of what a scratch run puts back.
-      var t0m = tombstones, td0 = tombDirty, ep0 = replaceEpoch, lw0 = lastWritten, ro0 = readOnlyNewer;
+      var t0m = tombstones, td0 = tombDirty, ep0 = replaceEpoch, lw0 = lastWritten, ro0 = readOnlyNewer, tr0 = tombRemoved;
       key0 = STATE_KEY;
       lsSave();
       STATE_KEY = 'diag-audit';
       hydrated = true;
       function back(){
         STATE_KEY = key0; store = s0; mem = m0; hydrated = h0; activeClearedAt = c0; lastActiveS = l0;
-        tombstones = t0m; tombDirty = td0; replaceEpoch = ep0; lastWritten = lw0; readOnlyNewer = ro0;
+        tombstones = t0m; tombDirty = td0; replaceEpoch = ep0; lastWritten = lw0; readOnlyNewer = ro0; tombRemoved = tr0;
         rev++; accCacheClear(); lsBack();
         try{ adoptForDiagnostics(s0); }catch(e){}
         return Promise.resolve();
@@ -10045,6 +10148,33 @@
       });
     });
 
+    // R2.3: a two-letter subject name answers a question about itself, and the
+    // same matcher is used by both engines.
+    step(function(){
+      var now = new Date(2026, 11, 19, 21, 30, 0).getTime();
+      var day = midnight(now), H = HOUR;
+      var st = { v: SCHEMA, subjects: [
+        { id: 'm1', name: 'رياضيات', color: '#d2ae62', goal: null, weeklyGoal: null, archived: false, upd: 1 },
+        { id: 'm2', name: 'AI', color: '#8fd6a8', goal: null, weeklyGoal: null, archived: false, upd: 1 },
+        { id: 'm3', name: 'كيميا', color: '#d59fb3', goal: null, weeklyGoal: null, archived: true, upd: 1 }
+      ], sessions: [
+        { id: 'q1', sid: 'm2', s: day + 9 * H, e: day + 10 * H, upd: 2 },
+        { id: 'q2', sid: 'm3', s: day + 11 * H, e: day + 12 * H, upd: 2 }
+      ], breaks: [], active: null, clearedAt: 0 };
+      rev++; accCacheClear();
+      var ai = botAnswer('ذاكرت AI قد ايه النهارده؟', st, now, {});
+      var arch = botAnswer('ذاكرت كيميا قد ايه النهارده؟', st, now, {});
+      var cnt = botAnswer('كام مره ذاكرت كيميا؟', st, now, {});
+      var ast = botAnswer('ابدا كيميا', st, now, {});
+      var astTxt = botPlain(ast, false);
+      var ok = ai.slots && ai.slots.subject === 'm2' && arch.slots && arch.slots.subject === 'm3' && cnt.slots && cnt.slots.subject === 'm3' &&
+        ast.intent === 'start' && astTxt.indexOf('مؤرشفة') > -1;
+      add('assistant-subject-one-matcher', ok,
+        'two-letter AI: ' + (ai.slots && ai.slots.subject) + ', archived كيميا in a total: ' + (arch.slots && arch.slots.subject) +
+        ', the same subject in a count: ' + (cnt.slots && cnt.slots.subject) +
+        ', starting an archived subject says so: ' + (astTxt.indexOf('مؤرشفة') > -1));
+    });
+
     // B06: a start never guesses. A name too short to match (AI) is asked about.
     step(function(){
       var now = new Date(2026, 11, 19, 21, 30, 0).getTime();
@@ -10165,7 +10295,7 @@
           var goneOk = !(r1 && r1.state && r1.state.sessions.length);
           // what the undo does now
           store = full; mem = full;
-          delete tombstones['u1']; tombDirty = true;
+          unmarkGone('u1');
           save(full);
           return flushPersist().then(function(){ return hydrateState(); }).then(function(r2){
             var backOk = !!(r2 && r2.state && r2.state.sessions.length === 1);
@@ -10235,6 +10365,28 @@
       var gateBody = gate > -1 ? src.slice(gate, src.indexOf('\n  function ', gate + 1)) : '';
       add('restore-needs-snapshot', body.indexOf('safetyGate(') > -1 && gateBody.indexOf('onCancel') > -1,
         body.length ? ('restore asks first: ' + (body.indexOf('safetyGate(') > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel') > -1)) : 'restoreSnapshot body not found');
+    });
+
+    // R2.1: a tie is a state, not a winner, and it renders as words in both the
+    // HTML and the plain text — the value was wrapped in S() twice and the screen
+    // printed «[object Object]».
+    step(function(){
+      var now = new Date(2026, 11, 19, 21, 30, 0).getTime();
+      var day = midnight(now), H = HOUR;
+      var st = { v: SCHEMA, subjects: [
+          { id: 't1', name: 'رياضيات', color: '#d2ae62', archived: false, upd: 1 },
+          { id: 't2', name: 'فيزياء', color: '#7fb3e8', archived: false, upd: 1 }],
+        sessions: [{ id: 'y1', sid: 't1', s: day + 9 * H, e: day + 10 * H, upd: 2 },
+                   { id: 'y2', sid: 't2', s: day + 11 * H, e: day + 12 * H, upd: 2 }],
+        breaks: [], active: null, clearedAt: 0 };
+      rev++; accCacheClear();
+      var r = botAnswer('قارن بين رياضيات وفيزياء النهارده', st, now, {});
+      var html = botHtml(r, false), plain = botPlain(r, false);
+      add('assistant-tie-renders',
+        r.intent === 'compare' && html.indexOf('متعادلين') > -1 && plain.indexOf('متعادلين') > -1 &&
+        html.indexOf('[object Object]') < 0 && plain.indexOf('[object Object]') < 0,
+        '60د each: html says «متعادلين» ' + (html.indexOf('متعادلين') > -1) + ', plain says it ' +
+        (plain.indexOf('متعادلين') > -1) + ', [object Object] in either: ' + (html.indexOf('[object Object]') > -1 || plain.indexOf('[object Object]') > -1));
     });
 
     // R1.5: canon 4 covers the stamps and the settings the import applies, and
@@ -10345,15 +10497,19 @@
 
     // 2. the revision-keyed memo against brute force, midnight + hour crossing
     var fake = { v: 1, subjects: [{ id: 'd1', name: 'a', color: '#D2AE62', goal: null, archived: false }], sessions: [], breaks: [], active: null };
-    var base = today - DAY;
+    // R3: the fixture used to start yesterday, so after midnight one of its
+    // records ended in the future and the two paths disagreed by 1 ms. It starts
+    // three days back now, and the window covers it, so the answer no longer
+    // depends on the hour the suite runs at.
+    var base = today - 3 * DAY;
     fake.sessions = [
       { id: 'm1', sid: 'd1', s: base + 23 * HOUR + 30 * 60000, e: base + 25 * HOUR + 15 * 60000 },
       { id: 'm2', sid: 'd1', s: base + 9 * HOUR + 10 * 60000, e: base + 10 * HOUR + 50 * 60000 }
     ];
     var tnow = Date.now();
     fake.active = { type: 'study', sid: 'd1', s: tnow - 12 * 60000 };
-    var memo = accStudy(fake, base, base + 3 * DAY, tnow);
-    var brute = accumulate(withLive(fake.sessions, fake.active, tnow), base, base + 3 * DAY);
+    var memo = accStudy(fake, base, base + 4 * DAY, tnow);
+    var brute = accumulate(withLive(fake.sessions, fake.active, tnow), base, base + 4 * DAY);
     add('memo-vs-bruteforce',
       dEq(memo.byDay, brute.byDay) && dEq(memo.byHour, brute.byHour) && dEq(memo.bySubj, brute.bySubj) && memo.ms === brute.ms,
       'memo ' + memo.ms + 'ms vs brute ' + brute.ms + 'ms across ' + Object.keys(brute.byDay).length + ' days');
@@ -11645,6 +11801,11 @@
           if(plain.indexOf(c.notContains[n]) > -1) return 'contains "' + c.notContains[n] + '"';
         }
         if(c.chips && (r.chips || []).length < c.chips) return 'chips ' + (r.chips || []).length + ' < ' + c.chips;
+        // R2.7: a case that declares a period or a subject was only checked for
+        // the words in its answer, so a reply about the wrong window passed. The
+        // slots are asserted now.
+        if(c.period && !(r.slots && r.slots.period === c.period)) return 'period ' + (r.slots && r.slots.period) + ' != ' + c.period;
+        if(c.subject && !(r.slots && r.slots.subject === c.subject)) return 'subject ' + (r.slots && r.slots.subject) + ' != ' + c.subject;
         return null;
       }
       for(var i = 0; i < BOT_CORPUS.length; i++){

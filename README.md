@@ -147,8 +147,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.6** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **123 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **97 of 97 cases pass, none marked as a known failure**.
+- **The live build is v24.8.7** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **125 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **110 of 110 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -278,7 +278,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 123 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 125 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -308,7 +308,14 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.6**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.7**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.7: the assistant answers the question that was asked
+
+- Cache `mzakerati-v24.8.7`: a tie is a state, not a winner — «قارن بين رياضيات وفيزياء النهارده» at 60 minutes each rendered `[object Object]` and now says «متعادلين» / «زي بعض» in both the HTML and the plain text. A plan for tomorrow is a plan: «اقترح خطه لبكره» and «امتحان الرياضيات بكره، اعمل ايه؟» get a one-day plan with «فاضل 1 يوم», while «ذاكرت قد ايه بكره؟» still refuses a future figure. The «امتى» guard no longer sends «كسرت السلسله امتى؟» to the peak hour and «امتى افضل يوم؟» to a clarification question. The refusal for what the app does not track needs the sentence to actually ask about it, so «ذاكرت درس الرياضيات قد ايه النهارده؟», «فهمت الدرس، ذاكرت قد ايه؟» and «ذاكرت رياضيات قد ايه عشان الدرجات؟» answer the total, and «ازاي انام كويس قبل الامتحان؟» reaches the study advice.
+- One subject matcher for both engines: a two-letter name («AI») answers a question about itself, an archived subject is no longer invisible («ذاكرت كيميا قد ايه النهارده؟» agrees with «كام مره ذاكرت كيميا؟»), and a bare «ابدا» asks which subject instead of starting the most-studied one, while «ابدا كيميا» says the subject is archived.
+- A named window is answered inside that window: «ايه اكتر ماده ذاكرتها الشهر اللي فات؟» is about last month, «افضل يوم الاسبوع اللي فات» is about last week, and an empty window says so instead of answering all time. Two windows joined by «ولا» are compared («انهارده ولا امبارح اكتر؟»). Month and weekday names match as whole words, so «ممارسه» is not March and «الاحداث» is not Sunday; Persian digits read as numbers; «من 28/12 لـ3/1» crosses the year; a fraction with a time word is a duration, not a date; naming today's weekday means today; and «20 اكتوبر 2025» keeps its year.
+- The corpus now asserts `period` and `subject`, not only the words in the answer, and it grew from 97 cases to 110.
 
 ### v24.8.6: the data layer holds its own under a reload, a second tab and a clock change
 
