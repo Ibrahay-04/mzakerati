@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.10** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **The live build is v24.8.11** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **127 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **121 of 121 cases pass, none marked as a known failure**.
-- **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **Four scripts and a service worker**: `index.html` (12,385 lines, 657 KB on disk), `assistant.js` (2,801), `storage.js` (535), `ui.js` (189), `sw.js` (187). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -190,7 +190,7 @@ Read these in this order and the rest follows. The structure below is the one th
 | `index.html` | 11,114 lines (587 KB) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
 | `storage.js` | 420 lines | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 171 lines | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 2,203 lines | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `assistant.js` | 2,801 lines | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 180 lines | The precache list, network-first navigation with a 2.5 second cap, stale-while-revalidate for assets, and the cache name. |
 | `manifest.webmanifest` | | Install metadata, the statistics shortcut, splash colours. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
@@ -220,9 +220,9 @@ Object stores:
 - `subjects`: keyPath `id`.
 - `sessions`: keyPath `id`, index `byStart` on `s`.
 - `breaks`: keyPath `id`, index `byStart` on `s`.
-- `meta`: three out-of-line keys. `main` holds `{v, active, clearedAt}`. `rollup` holds the rollup's own `{v, updatedAt}`. `settings` holds the two goals, mute, snooze, last export, the change counter, the backup-banner flags and the persisted flag.
+- `meta`: five out-of-line keys. `main` holds `{v, active, clearedAt}`. `rollup` holds the rollup's own `{v, updatedAt}`. `settings` holds the two goals, mute, snooze, last export, the change counter, the backup-banner flags and the persisted flag. `tomb` holds the ids deleted on this device (`{v, ids}`), so a second tab cannot bring one back. `epoch` holds the replace counter (`{v, n}`), which only ever moves forward and makes a tab that knows an older value replace instead of merging its history back.
 - `rollup`: keyPath `k`, one record per local day: `{k, studyMs, brkMs, byHour[24], bySubj{sid: ms}, sessBySubj{sid: count}, sessions, breaks, startedSessions, startedBreaks, longest, longestFull, longestBreak, longestBreakFull}`. `sessions`/`breaks` count a record's slices on that day, so a session that crosses midnight is one slice on each; `startedSessions`/`startedBreaks` count the records that began on it, which is the number a person reads as "how many sessions". The shape version is `ROLLUP_V = 4`.
-- `snapshots`: autoIncrement `id`, `{label, at, state}`.
+- `snapshots`: autoIncrement `id`, `{label, at, counts, state}`. `counts` holds the three record counts, so listing snapshots never reads a whole state back.
 - `logs`: autoIncrement `id`, the error ring, written out so the error that blanked a screen survives a reload.
 - `state`: the v1 whole-state record. Nothing writes it any more; it stays as the fallback for a build still open in another tab.
 
@@ -308,7 +308,12 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.10**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.11**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.11: a failed snapshot read says so, and the README says what the code does
+
+- Cache `mzakerati-v24.8.11`: a snapshot list that could not be read used to be shown as «مفيش نسخ سابقة لسه» — the same message as a device with no snapshots — so a user could believe their safety copies were gone. The card says the read failed and what to try instead.
+- README corrected from measurement: the real file sizes and line counts (`index.html` is 12,385 lines / 657 KB, past the 620 KB target the v24 split was made against, and the page says so instead of claiming the ceiling is met), the assistant corpus at 121 cases, the snapshot record documented with its `counts`, and `meta/tomb` and `meta/epoch` documented next to the rest of the store.
 
 ### v24.8.10: a session belongs to the day it started, in every count
 

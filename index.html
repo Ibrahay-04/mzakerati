@@ -1790,7 +1790,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.10';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.11';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -3577,7 +3577,9 @@
   function listSnapshots(){
     return STORAGE.dbAll('snapshots').then(function(all){
       var out = [];
-      if(!all || all.__error) return out;   // D-13: a failed read is not "no snapshots"
+      // D-13/D-03: a failed read is not "no snapshots". The array carries the
+      // flag, so the card can say so instead of printing the empty message.
+      if(!all || all.__error){ out.__error = true; return out; }
       for(var i = 0; i < all.length; i++){
         var r = all[i] || {}, st = r.state || {}, c = r.counts;
         // D-03: a snapshot written by this build carries its counts. One written
@@ -3593,7 +3595,7 @@
       }
       out.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
       return out;
-    }).catch(function(){ return []; });
+    }).catch(function(){ var e = []; e.__error = true; return e; });
   }
   function restoreSnapshot(id){
     // A09: a newer record is read-only, restore included.
@@ -7568,6 +7570,9 @@
     listSnapshots().then(function(list){
       var box = document.getElementById('dSnaps');
       if(!box) return;
+      // R4/D03: a read that failed says so; "no snapshots yet" is a different
+      // thing and the user cannot tell them apart otherwise.
+      if(list.__error){ box.innerHTML = L('<div class="snapEmpty">مش قادر أقرأ النسخ دلوقتي — جرّب تفتح الشاشة تاني.</div>'); return; }
       if(!list.length){ box.innerHTML = L('<div class="snapEmpty">مفيش نسخ سابقة لسه.</div>'); return; }
       var out = '';
       for(var i = 0; i < list.length; i++){
