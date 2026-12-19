@@ -1731,7 +1731,7 @@
       STORAGE.dbPut('logs', { at: entry.at, kind: entry.kind, message: entry.message, where: entry.where }).then(function(ok){
         if(!ok) return;
         return STORAGE.dbAll('logs').then(function(all){
-          if(all.length <= LOG_KEEP) return;
+          if(!all || all.__error || !all.length || all.length <= LOG_KEEP) return;
           all.sort(function(a, b){ return a.id - b.id; });
           var drop = all.slice(0, all.length - LOG_KEEP);
           for(var i = 0; i < drop.length; i++){
@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.5';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.6';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2124,6 +2124,9 @@
   // U-18: the database handle and the schema live in storage.js now.
   var STORAGE = window.MZK_STORAGE({
     DB_NAME: DB_NAME, DB_VERSION: DB_VERSION, SCHEMA: SCHEMA, DAY: DAY, MAX_KEEP: MAX_KEEP, OLD_SID: OLD_SID,
+    // D-01: the palette the normaliser colours a subject with. It lives here,
+    // and normalize() used to read the bare name from another file's scope.
+    COLORS: COLORS,
     // a thunk: lateReopen is declared below and only ever called from inside
     lateReopen: function(){ return lateReopen(); }
   });
@@ -2170,17 +2173,27 @@
   // what this tab already has in memory, write the union once, and only then
   // let writes through.
   function lateReopen(){
-    STORAGE.state.dbState = 'open';
     var mine = store;
     hydrateState().then(function(res){
-      if(!res || !res.state){ return; }
+      STORAGE.state.dbState = 'open';
+      // D-06: the open landed, but the read behind it may not have. Calling this
+      // a healthy state on a failed read is what turned a slow database into a
+      // lost session, silently. The banner says so and the write stays parked.
+      if(!res || !res.state){
+        saveHealth = 'degraded';
+        paintSaveWarning(SAVE_FAIL_MSG);
+        return;
+      }
       var merged = mergeStates(mine || STORAGE.emptyState(), res.state);
       store = merged; mem = merged;
       rev++; accCacheClear();
       replaceNextWrite = true;
       persistNow(merged);
       if(!sheetOpen()) refreshScreen();
-    }).catch(function(){});
+    }).catch(function(){
+      saveHealth = 'degraded';
+      paintSaveWarning(SAVE_FAIL_MSG);
+    });
   }
 
   // Union of two states, by record id. Used by the late open, by cross-tab
@@ -2356,7 +2369,7 @@
               // this release fixes wrote one per subject record ('NaN-NaN-NaN');
               // it is ignored here so an existing store heals on the next boot.
               if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(row.k)) continue;
-              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0 };
+              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, startedSessions: row.startedSessions || 0, startedBreaks: row.startedBreaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0 };
               rollupState.days[row.k] = day;
             }
             rollupFirst = '9999-12-31'; rollupLast = '0000-00-00';
@@ -2420,7 +2433,7 @@
           roll.clear();
           for(var dk in ru.days){
             var day = ru.days[dk];
-            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, longest: day.longest, longestFull: day.longestFull };
+            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull };
             roll.put(row);
           }
           meta.put({ v: ROLLUP_V, updatedAt: ru.updatedAt }, 'rollup');
@@ -2481,7 +2494,7 @@
     function snapshotDay(k){
       if(k in touched) return;
       var d = rollupState && rollupState.days[k];
-      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), sessions: d.sessions, breaks: d.breaks, longest: d.longest, longestFull: d.longestFull } : null;
+      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), sessions: d.sessions, breaks: d.breaks, startedSessions: d.startedSessions || 0, startedBreaks: d.startedBreaks || 0, longest: d.longest, longestFull: d.longestFull } : null;
     }
     // R-01: `writes` is keyed by store name ('sessions', 'breaks', 'subjects'),
     // while the two aggregate functions below take a record kind and test for
@@ -2532,7 +2545,7 @@
             for(var dk2 in touched){
               var day2 = rollupState.days[dk2];
               if(!day2){ roll.delete(dk2); continue; }
-              roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessBySubj: day2.sessBySubj || {}, sessions: day2.sessions, breaks: day2.breaks, longest: day2.longest, longestFull: day2.longestFull });
+              roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessBySubj: day2.sessBySubj || {}, sessions: day2.sessions, breaks: day2.breaks, startedSessions: day2.startedSessions || 0, startedBreaks: day2.startedBreaks || 0, longest: day2.longest, longestFull: day2.longestFull });
             }
             stores.meta.put({ v: ROLLUP_V, updatedAt: Date.now() }, 'rollup');
           }
@@ -2565,6 +2578,10 @@
             prevMap.clearedAt = STORAGE.numStamp(next.clearedAt, 0);
             lastWritten = prevMap;
             lastWriteRecords = count;
+            // D-04: the transaction committed, so the records in `next` are the
+            // truth. A delete, or an edit that rewrote an existing record, is the
+            // only thing that can lower a maximum; every other write leaves it.
+            if(allTimeAgg && (dels.length > 0 || olds.length > dels.length)) recomputeLongestOnly(next, allTimeAgg);
             finish({ ok: true, records: count });
             // Stopping a timer paints before the deferred delta updates the rollup.
             // Repaint the idle home once the changed day totals have committed.
@@ -2603,9 +2620,13 @@
   var rollupLast = '0000-00-00';    // the latest day it holds: a window is "all time" only if it reaches this day
 
   function zeros24(){ var a = []; for(var i = 0; i < 24; i++) a.push(0); return a; }
-  var ROLLUP_V = 2;   // 2: each day carries its own per-subject session counts
+  var ROLLUP_V = 3;   // 3: each day carries the sessions that STARTED on it (D-03); 2 added per-subject counts
   function emptyRollup(){ return { v: ROLLUP_V, updatedAt: 0, days: {} }; }
-  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: {}, sessBySubj: {}, sessions: 0, breaks: 0, longest: 0, longestFull: 0 }; }
+  // D-03: `sessions`/`breaks` count the record's SLICES on that day, so a
+  // session that crosses midnight is one slice on each day. `startedSessions`
+  // and `startedBreaks` count the records that began on that day: that is the
+  // number a user reads as "how many sessions", and it is what a window adds up.
+  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: {}, sessBySubj: {}, sessions: 0, breaks: 0, startedSessions: 0, startedBreaks: 0, longest: 0, longestFull: 0 }; }
   // The local day keys a record touches. A midnight crossing and a 23 or 25
   // hour day both fall out of addDays(), which is calendar arithmetic.
   function dayKeysOf(rec){
@@ -2635,9 +2656,16 @@
       var acc = newAcc(false);
       addInterval(acc, rec, dayStart, dayEnd, Infinity);
       var dur = acc.ms;
-      if(kind === 'break'){ d.brkMs += sign * dur; d.breaks += sign; }
+      // D-03: the same test this function already makes for longestFull — did
+      // this record start inside this day — decides the started counters.
+      var startsToday = rec.s >= dayStart && rec.s < dayEnd;
+      if(kind === 'break'){
+        d.brkMs += sign * dur; d.breaks += sign;
+        if(startsToday) d.startedBreaks = (d.startedBreaks || 0) + sign;
+      }
       else {
         d.studyMs += sign * dur; d.sessions += sign;
+        if(startsToday) d.startedSessions = (d.startedSessions || 0) + sign;
         // A day's session count is per subject. The day total was added to
         // every subject that studied that day, so a day with two subjects
         // counted each session twice (his subjects screen read 42 against 22).
@@ -2697,19 +2725,29 @@
   }
   // A window that starts and ends at local midnight is answered from the day
   // buckets, in the same shape a scan returns.
+  // D-02: one pass, both totals. This answered study only, so the caller had
+  // nothing to read for breaks and zeroed them: every break in a day, week or
+  // month window read 0 while all-time (the running total) was right.
   function rollupWindow(ru, from, to){
-    var r = { ms: 0, count: 0, startedCount: 0, longest: 0, longestFull: 0,
-      byDay: {}, byHour: zeros24(), bySubj: {}, subjCount: {}, items: null };
+    var r = { studyMs: 0, brkMs: 0, sessions: 0, startedSessions: 0, breaks: 0, startedBreaks: 0,
+      byDay: {}, brkByDay: {}, byHour: zeros24(), bySubj: {}, subjCount: {},
+      longest: 0, longestFull: 0, longestBreak: 0 };
     if(!ru) return r;
     var t = from, guard = 0;
     while(t < to && guard++ < 40000){
       var k = dayKey(t);
       var d = ru.days[k];
       if(d){
-        r.ms += d.studyMs;
-        r.count += d.sessions;
-        r.startedCount += d.sessions;
+        r.studyMs += d.studyMs;
+        r.brkMs += d.brkMs;
+        // D-03: a window counts the sessions that started in it, not the
+        // midnight slices of one session that happened to fall in it.
+        r.sessions += d.startedSessions || 0;
+        r.startedSessions += d.startedSessions || 0;
+        r.breaks += d.startedBreaks || 0;
+        r.startedBreaks += d.startedBreaks || 0;
         r.byDay[k] = (r.byDay[k] || 0) + d.studyMs;
+        r.brkByDay[k] = (r.brkByDay[k] || 0) + d.brkMs;
         for(var h = 0; h < 24; h++) r.byHour[h] += d.byHour[h] || 0;
         for(var sid in d.bySubj){
           r.bySubj[sid] = (r.bySubj[sid] || 0) + d.bySubj[sid];
@@ -2734,7 +2772,7 @@
           roll.clear();
           for(var dk in rollupState.days){
             var day = rollupState.days[dk];
-            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, longest: day.longest, longestFull: day.longestFull });
+            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull });
           }
           tx.objectStore('meta').put({ v: ROLLUP_V, updatedAt: rollupState.updatedAt }, 'rollup');
           tx.oncomplete = function(){ res(true); };
@@ -2807,6 +2845,25 @@
       if(c2 > 0) t.subjCount[sid2] = c2; else delete t.subjCount[sid2];
     }
   }
+  // D-04: a maximum cannot be subtracted. Deleting the 2-hour session, or
+  // shortening it, left "longest session" at 2h until the next reload, because
+  // allTimeApply has no sign < 0 branch for a maximum. One pass over the records
+  // in hand recomputes it; this runs only on a mutation that can lower one.
+  function recomputeLongestOnly(st, agg){
+    if(!st || !agg) return;
+    var s = agg.study, b = agg.breaks, i, r, d;
+    s.longest = 0; s.longestFull = 0; b.longest = 0; b.longestFull = 0;
+    for(i = 0; i < st.sessions.length; i++){
+      r = st.sessions[i]; d = r.e - r.s;
+      if(d > s.longest) s.longest = d;
+      if(d > s.longestFull) s.longestFull = d;
+    }
+    for(i = 0; i < st.breaks.length; i++){
+      r = st.breaks[i]; d = r.e - r.s;
+      if(d > b.longest) b.longest = d;
+      if(d > b.longestFull) b.longestFull = d;
+    }
+  }
   // The same running total, built from the day buckets instead of from every
   // record: a boot at ten years sums 3,649 days, not 82,000 records.
   function allTimeFromRollup(){
@@ -2816,11 +2873,14 @@
       var d = rollupState.days[k];
       if(!d) continue;
       any = true;
-      study.ms += d.studyMs; study.count += d.sessions; study.startedCount += d.sessions;
+      // D-03: the count is the records that started, and "longest" is the whole
+      // record, not its longest daily slice. Read the other way, "Longest
+      // session" reported 60 minutes after a reload and 120 after a save.
+      study.ms += d.studyMs; study.count += (d.startedSessions || 0); study.startedCount += (d.startedSessions || 0);
       study.byDay[k] = d.studyMs;
-      if(d.longest > study.longest) study.longest = d.longest;
+      if(d.longestFull > study.longest) study.longest = d.longestFull;
       if(d.longestFull > study.longestFull) study.longestFull = d.longestFull;
-      brk.ms += d.brkMs; brk.count += d.breaks; brk.startedCount += d.breaks;
+      brk.ms += d.brkMs; brk.count += (d.startedBreaks || 0); brk.startedCount += (d.startedBreaks || 0);
       brk.byDay[k] = d.brkMs;
       for(var h = 0; h < 24; h++) study.byHour[h] += d.byHour[h] || 0;
       for(var sid in d.bySubj){
@@ -2868,9 +2928,14 @@
   // was for one version, so a revert loses nothing.
   function migrateV1ToV2(){
     return STORAGE.dbGet('meta', STATE_KEY).then(function(meta){
+      // D-13: a read that failed is not an empty database. Treated as one, the
+      // migration would find no record, take the legacy key as the truth and
+      // replace the stored history with it.
+      if(meta && meta.__error) return { failed: true };
       if(meta && typeof meta.v === 'number' && meta.v > SCHEMA){ readOnlyNewer = true; return { newer: true }; }
       if(meta) return { migrated: false };
       return STORAGE.dbGet('state', STATE_KEY).then(function(old){
+        if(old && old.__error) return { failed: true };
         var legacy = legacyParse();
         var src = null;
         if(old && typeof old === 'object'){
@@ -2957,6 +3022,7 @@
       // app reads through loadAll() from then on.
       return migrateV1ToV2().then(function(mig){
         if(mig && mig.newer) return { source: 'newer', state: null };
+        if(mig && mig.failed) return { source: 'failed', state: null };
         return loadAllRetry(0).then(function(st){
           // D-05: a read that never answered is not an empty database.
           if(!st) return { source: 'failed', state: null };
@@ -3197,6 +3263,7 @@
   function listSnapshots(){
     return STORAGE.dbAll('snapshots').then(function(all){
       var out = [];
+      if(!all || all.__error) return out;   // D-13: a failed read is not "no snapshots"
       for(var i = 0; i < all.length; i++){
         var r = all[i] || {}, st = r.state || {}, c = r.counts;
         // D-03: a snapshot written by this build carries its counts. One written
@@ -3216,7 +3283,7 @@
   }
   function restoreSnapshot(id){
     return STORAGE.dbGet('snapshots', id).then(function(rec){
-      if(!rec || !rec.state) return false;
+      if(!rec || rec.__error || !rec.state) return false;
       var st = STORAGE.normalizeState(rec.state);
       if(!st) return false;
       return snapshot('pre-restore').then(function(){
@@ -3565,8 +3632,14 @@
     }
     if(live && !wantItems && rollupState && isMidnight(from) && (isMidnight(to) || to === (now || Date.now()) + 1)){
       var rw = rollupWindow(rollupState, from, to);
-      if(kind !== 'study'){ rw.ms = 0; rw.count = 0; rw.startedCount = 0; rw.byDay = {}; rw.byHour = zeros24(); rw.bySubj = {}; rw.subjCount = {}; }
-      return rw;
+      // D-02: the same shape a scan returns, for both kinds. The break side used
+      // to be zeroed here, because rollupWindow never summed a break at all.
+      if(kind === 'study') return { ms: rw.studyMs, count: rw.sessions, startedCount: rw.startedSessions,
+        longest: rw.longest, longestFull: rw.longestFull, byDay: rw.byDay, byHour: rw.byHour,
+        bySubj: rw.bySubj, subjCount: rw.subjCount, items: null };
+      return { ms: rw.brkMs, count: rw.breaks, startedCount: rw.startedBreaks,
+        longest: rw.longestBreak, longestFull: 0, byDay: rw.brkByDay, byHour: zeros24(),
+        bySubj: {}, subjCount: {}, items: null };
     }
     if(listHasFuture(kind, st, now)) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
     // A foreign state has no revision of its own to key on, so it is not
@@ -4311,9 +4384,15 @@
      through one function, carried in the backup, and mirrored for the three
      values the first paint needs before IndexedDB answers. */
   var SET_STORE = 'meta', SET_KEY = 'settings', SET_MIRROR = 'study.settings.v1';
+  // D-05: the eight old keys are a migration source, read on the boot that has
+  // no record and no mirror. This flag says that boot has happened.
+  var LEGACY_SETTINGS_DONE = 'study.settings.migrated';
   var settingsRec = null;
   function settingsDefaults(){
-    return { v: 1, dayGoal: 0, weekGoal: 0, mute: 0, snooze: 0, lastExport: 0, dirtyCount: 0, bannerDismiss: 0, persisted: 0 };
+    return { v: 1, dayGoal: 0, weekGoal: 0, mute: 0, snooze: 0, lastExport: 0, dirtyCount: 0, bannerDismiss: 0, persisted: 0, migrated: 0 };
+  }
+  function markSettingsMigrated(){
+    try{ localStorage.setItem(LEGACY_SETTINGS_DONE, '1'); }catch(e){}   // ls-ok: the migration flag
   }
   function settingsLoad(){
     if(settingsRec) return settingsRec;
@@ -4325,8 +4404,14 @@
         for(k in out) if(k !== 'v' && m && m[k] !== undefined) out[k] = m[k];
       }
     }catch(e){}
-    // The old keys are still the source until the record exists, and they are
-    // left in place for one version so a downgrade still reads them.
+    // D-05: the old keys used to be applied on every boot, after the mirror, so
+    // they overwrote every newer value: a goal changed in the UI came back as the
+    // old one on the next reload, and clearing it never stuck. They are the
+    // source once, on the boot that has neither a record nor a mirror, and they
+    // are still left on the device so a downgrade keeps reading them.
+    var legacyDone = false;
+    try{ legacyDone = localStorage.getItem(LEGACY_SETTINGS_DONE) === '1'; }catch(e){}   // ls-ok: the migration flag
+    if(legacyDone || raw){ settingsRec = out; return out; }
     try{
       var g = parseInt(localStorage.getItem('study.dayGoal'), 10); if(isFinite(g) && g > 0) out.dayGoal = g;   // ls-ok: the migration source
       var w = parseInt(localStorage.getItem('study.weekGoal'), 10); if(isFinite(w) && w > 0) out.weekGoal = w;   // ls-ok: the migration source
@@ -4354,6 +4439,9 @@
     var r = settingsLoad(), k;
     for(k in patch) if(k !== 'v' && r[k] !== undefined || k === 'v') r[k] = patch[k];
     settingsMirror();
+    // D-05: from this write on the record owns the settings; the legacy keys
+    // are no longer read, whatever is left in them.
+    if(!r.migrated){ r.migrated = 1; markSettingsMigrated(); }
     prefClear();
     // The durable copy lands after hydration through the same queue a save
     // uses; before that the mirror is the truth and nothing is lost.
@@ -4364,14 +4452,23 @@
     if(typeof STORAGE.dbGet !== 'function') return Promise.resolve({ migrated: false });
     var mine = settingsLoad();
     return STORAGE.dbGet(SET_STORE, SET_KEY).then(function(rec){
+      // D-13: a read that failed is not a missing record. Overwriting the stored
+      // settings from the mirror on a transient error wiped the export history.
+      if(rec && rec.__error) return { migrated: false, error: true };
       if(rec && rec.v){
         for(var k in mine) if(rec[k] !== undefined) mine[k] = rec[k];
         settingsRec = mine;
         settingsMirror();
         prefClear();
+        // D-05: the stored record is the authority from here on.
+        mine.migrated = 1;
+        markSettingsMigrated();
         return { migrated: false };
       }
-      return STORAGE.dbPut(SET_STORE, mine, SET_KEY).then(function(ok){ return { migrated: !!ok }; });
+      return STORAGE.dbPut(SET_STORE, mine, SET_KEY).then(function(ok){
+        if(ok){ mine.migrated = 1; markSettingsMigrated(); }
+        return { migrated: !!ok };
+      });
     }).catch(function(){ return { migrated: false }; });
   }
   // v15: three settings are read on every mirror write and every render. They
@@ -7061,6 +7158,36 @@
       weekGoal: wg || null
     });
   }
+  // D-08: the checksum covered the records and the two goals, while the file
+  // also carries the running timer and the settings record: editing `active.s`
+  // or `settings.mute` in the file was accepted as untouched. canon: 2 covers
+  // both, and the two older shapes are still checked below, so an old backup
+  // imports exactly as it did.
+  function canonActive(a){
+    if(!a || typeof a !== 'object') return null;
+    var sid = (typeof a.sid === 'string' && a.sid) ? a.sid : null;
+    return [a.type === 'break' ? 'break' : 'study', sid, STORAGE.numStamp(a.s, 0),
+      STORAGE.numStamp(a.target, 0), a.targetHit === true ? 1 : 0,
+      typeof a.note === 'string' ? a.note : ''];
+  }
+  function canonSettings(s){
+    var d = (s && typeof s === 'object') ? s : {};
+    function pos(v, cap){ var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0; if(x < 0) x = 0; return x > cap ? cap : x; }
+    return { dayGoal: pos(d.dayGoal, 1440), weekGoal: pos(d.weekGoal, 10080),
+      mute: d.mute ? 1 : 0, snooze: pos(d.snooze, 1e15), bannerDismiss: d.bannerDismiss ? 1 : 0 };
+  }
+  function canonicalStateV2(st, dg, wg, active, settings){
+    return JSON.stringify({
+      canon: 2,
+      subjects: st.subjects.map(function(x){ return canonSubj(x, true); }),
+      sessions: st.sessions.map(canonRec),
+      breaks: st.breaks.map(canonRec),
+      dayGoal: dg || null,
+      weekGoal: wg || null,
+      active: canonActive(active),
+      settings: canonSettings(settings)
+    });
+  }
   // v11.1 signed a canonical form with no weekly fields. A backup made by that
   // build still has to import, so the old form stays for the fallback check.
   function canonicalStateV111(st, dg){
@@ -7089,19 +7216,29 @@
   // Older v1 backups carry no checksum: they import exactly as they always did.
   function verifyImport(data){
     if(!data || typeof data !== 'object') return Promise.resolve({ ok: false, why: 'bad' });
-    if(typeof data.integrity !== 'string' || !/^sha256-[0-9a-f]{64}$/i.test(data.integrity)) return Promise.resolve({ ok: true, legacy: true });
+    // D-14: a file with no checksum at all is a v1 backup and imports as it
+    // always did. A file that carries an `integrity` field and not a checksum
+    // is not an old backup: it is a damaged or edited one, and it used to be
+    // waved through as "legacy".
+    if(typeof data.integrity === 'undefined') return Promise.resolve({ ok: true, legacy: true });
+    if(typeof data.integrity !== 'string' || !/^sha256-[0-9a-f]{64}$/i.test(data.integrity)) return Promise.resolve({ ok: false, why: 'bad' });
     var norm = STORAGE.normalizeState(data);
     if(!norm) return Promise.resolve({ ok: false, why: 'bad' });
     var want = data.integrity.replace(/^sha256-/, '').toLowerCase();
     var dg = goalFromBackup(data), wg = weekGoalFromBackup(data);
-    return sha256Hex(canonicalState(norm, dg, wg)).then(function(hex){
-      if(!hex) return { ok: true, unchecked: true };
-      if(want === hex) return { ok: true };
-      // A v11.1 backup carries no weekly fields in its canonical form: check
-      // that shape too before calling the file tampered.
-      return sha256Hex(canonicalStateV111(norm, dg)).then(function(oldHex){
-        if(oldHex && want === oldHex) return { ok: true, legacy: true };
-        return { ok: false, why: 'tampered' };
+    // D-08: newest shape first, then the two older ones, so a file from any
+    // build this app ever wrote still imports.
+    return sha256Hex(canonicalStateV2(norm, dg, wg, data.active, data.settings)).then(function(hex2){
+      if(!hex2) return { ok: true, unchecked: true };
+      if(want === hex2) return { ok: true };
+      return sha256Hex(canonicalState(norm, dg, wg)).then(function(hex){
+        if(hex && want === hex) return { ok: true };
+        // A v11.1 backup carries no weekly fields in its canonical form: check
+        // that shape too before calling the file tampered.
+        return sha256Hex(canonicalStateV111(norm, dg)).then(function(oldHex){
+          if(oldHex && want === oldHex) return { ok: true, legacy: true };
+          return { ok: false, why: 'tampered' };
+        });
       });
     });
   }
@@ -7155,6 +7292,9 @@
     var dg = dayGoal() || null, wg = weekGoal() || null;
     return {
         app: 'mzakerati', v: 1,
+        // D-08: which canonical shape the checksum was taken over. Older builds
+        // wrote no such field, which is how their files are still recognised.
+        canon: 2,
         // v15: the file says which build made it and how much it holds, so an
         // import from a future version can be refused politely instead of
         // landing half-understood.
@@ -7170,9 +7310,17 @@
   }
   function doExport(){
     state = load();
-    if(!state) return Promise.resolve();
+    // D-16: a state that has not been read yet is not an empty history. This
+    // used to return a resolved promise and nothing else: the user tapped
+    // "backup" and the app did nothing at all, without a word.
+    if(!state || (!hydrated && STORAGE.isBlank(state))){
+      showToast('مش قادر أقرأ بياناتك دلوقتي — استنى لحظة وجرّب تاني');
+      return Promise.resolve();
+    }
     var dg = dayGoal() || null, wg = weekGoal() || null;
-    var canon = canonicalState(state, dg, wg);
+    // D-08: the hash is taken over exactly what the file carries, timer and
+    // settings included.
+    var canon = canonicalStateV2(state, dg, wg, state.active, settingsCopy());
     return sha256Hex(canon).then(function(hex){
       var body = exportBody();
       if(hex) body.integrity = 'sha256-' + hex;
@@ -7224,21 +7372,35 @@
         if(data && typeof data === 'object' && Array.isArray(data.sessions)) norm = STORAGE.normalize(data);
       }catch(e){}
       var s = norm ? norm.state : null;
-      if(!s || (!s.subjects.length && !s.sessions.length && !s.breaks.length)){
+      // D-15: a file this app wrote that carries settings, goals or a running
+      // timer and no records yet is a valid backup — a new user's first export
+      // is exactly that. The emptiness test stays for a file that is not ours at
+      // all; the checksum below still decides whether it is intact.
+      var ours = !!(data && typeof data === 'object' && data.app === 'mzakerati');
+      if(!s || (!ours && !s.subjects.length && !s.sessions.length && !s.breaks.length)){
         fileIn.value = '';
         showToast('الملف مش صالح');
         return;
       }
       // The checksum is checked before anything is touched: a tampered or
       // truncated file stops here, and an old unsigned backup still imports.
-      verifyImport(data).then(function(v){
-        if(!v.ok){
-          fileIn.value = '';
-          showToast('الملف متغيّر أو ناقص — مش هيتستورد');
-          return;
-        }
-        takeImport(s, data, norm.report);
-      }).catch(function(){ takeImport(s, data, norm.report); });
+      // D-01 / D-14: verifyImport reads the file through the normaliser and the
+      // crypto call, and either can throw on a shape it did not expect. A throw
+      // used to end this handler before any promise existed: no message, and a
+      // button that looks broken. It is a rejected file now.
+      try{
+        verifyImport(data).then(function(v){
+          if(!v.ok){
+            fileIn.value = '';
+            showToast('الملف متغيّر أو ناقص — مش هيتستورد');
+            return;
+          }
+          takeImport(s, data, norm.report);
+        }).catch(function(){ takeImport(s, data, norm.report); });
+      }catch(e){
+        fileIn.value = '';
+        showToast('الملف مش صالح');
+      }
     };
 
     function doImport(s, data, openAsk){
@@ -7248,23 +7410,18 @@
       snapshot('import').then(function(){
       tombstones = Object.create(null);
       replaceNextWrite = true;
-      save(s);
-      // A fresh import is not a backlog: clear the nudge counters so the backup
-      // banner doesn't fire right after the user restored a file, and bring the
-      // day goal back with the data it belongs to.
+      // D-07: the file's settings are collected here and applied only once the
+      // records have actually been replaced. Written first, a failed replace
+      // left the old history on screen under the new goals, with no warning.
       // U-21: the backup carries the settings record. A file from an older
       // build has only dayGoal and weekGoal, and those keep working.
-      try{
-        settingsSet({ dirtyCount: 0, bannerDismiss: 0 });
-        if(data && data.settings && typeof data.settings === 'object'){
-          var patch = {}, sk;
-          for(sk in settingsDefaults()) if(sk !== 'v' && data.settings[sk] !== undefined) patch[sk] = data.settings[sk];
-          settingsSet(patch);
-        }else if(data && typeof data.dayGoal === 'number' && data.dayGoal > 0 && data.dayGoal <= 1440){
-          settingsSet({ dayGoal: Math.round(data.dayGoal) });
-        }
-        saveWeekGoal(weekGoalFromBackup(data) || 0);
-      }catch(e){}
+      var pendingPatch = { dirtyCount: 0, bannerDismiss: 0 }, sk;
+      if(data && data.settings && typeof data.settings === 'object'){
+        for(sk in settingsDefaults()) if(sk !== 'v' && data.settings[sk] !== undefined) pendingPatch[sk] = data.settings[sk];
+      }else if(data && typeof data.dayGoal === 'number' && data.dayGoal > 0 && data.dayGoal <= 1440){
+        pendingPatch.dayGoal = Math.round(data.dayGoal);
+      }
+      save(s);
       fileIn.value = '';
       // The old subject filter may point at an id this backup never had, which
       // would leave the sessions screen looking empty after a restore.
@@ -7273,14 +7430,30 @@
       // D-09: the same rule as restoreSnapshot: paint, then wait for the write
       // before saying the data came back. A failed replace leaves the warning to
       // speak instead of a success message over an unchanged database.
-      var w = flushPersist();
-      var done = function(ok){
-        if(!ok){ fileIn.value = ''; return; }
-        showToast('رجعت ' + sesCount(s.sessions.length));
+      var done = function(r){
+        if(!r || !r.ok){
+          // D-07: nothing landed, so nothing else changes either. The goals the
+          // file carried are not applied, and the failure is said out loud.
+          paintSaveWarning(SAVE_FAIL_MSG);
+          showToast(SAVE_FAIL_MSG);
+          return;
+        }
+        // A fresh import is not a backlog: clear the nudge counters so the backup
+        // banner doesn't fire right after the user restored a file, and bring the
+        // day goal back with the data it belongs to.
+        try{
+          settingsSet(pendingPatch);
+          saveWeekGoal(weekGoalFromBackup(data) || 0);
+        }catch(e){}
+        // D-15: a backup with settings and no records is a valid file, and
+        // "restored 0 sessions" is not what happened to it.
+        if(!s.sessions.length && !s.subjects.length) showToast('مفيش جلسات في النسخة — رجعت الإعدادات بس');
+        else showToast('رجعت ' + sesCount(s.sessions.length));
         if(openAsk) setTimeout(openEndSheet, 120);
       };
-      if(w) w.then(function(r){ done(!!(r && r.ok)); });
-      else done(true);
+      var w = flushPersist();
+      if(w) w.then(done);
+      else done({ ok: true });
       });
     }
 
@@ -9021,6 +9194,41 @@
     var memoAll = accAll(fake, 'study', tnow);
     add('all-index-vs-bruteforce', memoAll.byDay[dayKey(base)] === brute.byDay[dayKey(base)], 'day bucket ' + (memoAll.byDay[dayKey(base)] || 0) + 'ms');
 
+    // D-02/D-03: the rollup shortcut is only reachable from the live store, and
+    // every check above hands in a fixture instead, which is how a break window
+    // read 0د for a month without one check failing. This one drives the live
+    // path: the store is the fixture, the rollup is rebuilt from it, and the
+    // window is a whole-day range that is not the whole history.
+    var lvStore = store, lvRollup = rollupState, lvFirst = rollupFirst, lvLast = rollupLast;
+    try{
+      var lvFix = { v: SCHEMA,
+        subjects: [{ id: 'd1', name: 'a', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
+        sessions: [
+          { id: 'lv1', sid: 'd1', s: base + 8 * HOUR, e: base + 9 * HOUR, upd: base + 9 * HOUR },
+          { id: 'lv2', sid: 'd1', s: base + 23 * HOUR, e: base + 25 * HOUR, upd: base + 25 * HOUR },
+          /* a day far outside the window, so the window is not the whole rollup
+             and the day-bucket path is the one that answers */
+          { id: 'lv0', sid: 'd1', s: base - 40 * DAY + 8 * HOUR, e: base - 40 * DAY + 9 * HOUR, upd: base - 40 * DAY + 9 * HOUR }
+        ],
+        breaks: [{ id: 'lv3', sid: null, s: base + 9 * HOUR, e: base + 9 * HOUR + 20 * 60000, upd: base + 9 * HOUR + 20 * 60000 }],
+        active: null, clearedAt: 0 };
+      store = lvFix;
+      rollupState = rollupRebuild(lvFix);
+      rollupFirst = '9999-12-31'; rollupLast = '0000-00-00';
+      for(var lk in rollupState.days){ if(lk < rollupFirst) rollupFirst = lk; if(lk > rollupLast) rollupLast = lk; }
+      rev++; accCacheClear();
+      var lvFrom = base, lvTo = base + 3 * DAY, lvNow = base + 4 * DAY;
+      var lvRollB = accBreak(lvFix, lvFrom, lvTo, lvNow), lvScanB = accumulate(lvFix.breaks, lvFrom, lvTo, lvNow);
+      var lvRollS = accStudy(lvFix, lvFrom, lvTo, lvNow), lvScanS = accumulate(lvFix.sessions, lvFrom, lvTo, lvNow);
+      add('rollup-window-live',
+        lvRollB.ms === lvScanB.ms && lvRollB.ms === 20 * 60000 &&
+        lvRollS.ms === lvScanS.ms && lvRollS.count === 2 && lvRollS.startedCount === 2,
+        'break ' + Math.round(lvRollB.ms / 60000) + 'د via rollup vs ' + Math.round(lvScanB.ms / 60000) + 'د scanned · study ' +
+        Math.round(lvRollS.ms / 60000) + 'د vs ' + Math.round(lvScanS.ms / 60000) + 'د · sessions ' + lvRollS.count + ', started ' + lvRollS.startedCount);
+    }catch(e){ add('rollup-window-live', false, String((e && e.message) || e)); }
+    store = lvStore; rollupState = lvRollup; rollupFirst = lvFirst; rollupLast = lvLast;
+    rev++; accCacheClear();
+
     // 3. clash detection across study, breaks and the live timer
     var cs = {
       v: 1,
@@ -10478,6 +10686,8 @@
   // here, with the assistant's surface and the app helpers it reaches for.
   if(BOT && window.MZK_UI_FACTORY){
     window.MZK_UI_FACTORY().wireBot(BOT, {
+      // D-10: ui.js reports a broken sheet through the app's own error ring.
+      pushError: pushError,
       load: load, haptic: haptic, startSubject: startSubject, subjectName: subjectName,
       setTarget: setTarget, stopAll: stopAll, toggleBreak: toggleBreak, closeSheet: closeSheet,
       openStats: openStats, openSessions: openSessions, openSubjects: openSubjects,

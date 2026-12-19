@@ -22,7 +22,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.6.5';
+var CACHE = 'mzakerati-v24.6.6';
 var ASSETS = [
   './',
   './index.html',
@@ -54,6 +54,11 @@ function putInCache(req, res){
 }
 
 self.addEventListener('install', function(e){
+  // D-11: on a first visit nothing controls the page, so a worker that waits
+  // intercepts nothing and the first session has no offline shell at all — the
+  // README promised one after the first load. Claim only when there is no
+  // active worker: an UPDATE still waits for the "new version" bar, untouched.
+  if(!self.registration.active){ try{ self.skipWaiting(); }catch(err){} }
   e.waitUntil(
     caches.open(CACHE).then(function(c){
       // one asset at a time: a transient 404 or a dropped connection on a

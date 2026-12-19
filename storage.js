@@ -56,7 +56,23 @@
         };
         req.onsuccess = function(){
           S.db = req.result;
+          // D-06: a second tab, or a browser that upgrades the schema under an
+          // open connection, asks this one to let go. Without a handler the
+          // other side waits in onblocked for ever and this side writes to a
+          // connection the browser has already retired.
+          try{
+            S.db.onversionchange = function(){
+              try{ S.db.close(); }catch(e){}
+              S.db = null; S.dbPromise = null; S.dbState = 'idle';
+            };
+          }catch(e){}
           if(S.dbState === 'late'){
+            // D-06: the timeout answered `null` while this request was still
+            // running, and that resolved promise used to outlive the real open:
+            // every later idbOpen() handed the app null, so the read meant to
+            // recover the history never saw a database and saving stayed off
+            // until a reload. The real handle replaces it here.
+            S.dbPromise = Promise.resolve(S.db);
             // The app already painted from the mirror. Nothing has been written
             // to this database yet (persistNow refuses while late), so reading it
             // now and merging is safe: the stored history wins over the mirror.
@@ -84,8 +100,11 @@
           try{
             var r = d.transaction(storeName, 'readonly').objectStore(storeName).get(key);
             r.onsuccess = function(){ res(r.result === undefined ? null : r.result); };
-            r.onerror = function(){ res(null); };
-          }catch(e){ res(null); }
+            // D-13: a read that failed and a key that is not there are different
+            // answers. This resolved null for both, and settingsMigrate read the
+            // failure as "no record" and overwrote the stored one from the mirror.
+            r.onerror = function(){ res({ __error: true }); };
+          }catch(e){ res({ __error: true }); }
         });
       });
     }
@@ -125,8 +144,9 @@
           try{
             var r = d.transaction(storeName, 'readonly').objectStore(storeName).getAll();
             r.onsuccess = function(){ res(r.result || []); };
-            r.onerror = function(){ res([]); };
-          }catch(e){ res([]); }
+            // D-13: same rule as dbGet: a failed read says so.
+            r.onerror = function(){ res({ __error: true }); };
+          }catch(e){ res({ __error: true }); }
         });
       });
     }
@@ -162,6 +182,9 @@
       // runs the previous build against the same database.
       if(srcVer > deps.SCHEMA) return { state: null, report: report, newer: true };
 
+      // D-01: the palette is the app's, handed in through deps. A build that
+      // does not pass one still colours a subject instead of throwing.
+      var palette = (deps.COLORS && deps.COLORS.length) ? deps.COLORS : ['#D2AE62'];
       var subjects = [], seenIds = {};
       // U-13: the cap is a guard against a hostile file, not a limit on what the
       // app can produce. 500 subjects is far past any real timetable.
@@ -178,7 +201,7 @@
         subjects.push({
           id: id,
           name: name,
-          color: cleanColor(s.color) || COLORS[subjects.length % COLORS.length],
+          color: cleanColor(s.color) || palette[subjects.length % palette.length],
           goal: numOrNull(s.goal, 1, 1440),
           // v12: a weekly target per subject. A university week is not seven
           // identical days, so the fair target for a subject is per week.
@@ -261,7 +284,11 @@
         if(as !== null && as > 946684800000 && as <= now + 60000){
           var asid = knownSid(a.sid);
           var live = null;
-          if(at === 'study' && asid) live = { type: 'study', sid: asid, s: as };
+          // D-09: a running timer whose subject was deleted is the same case as
+          // a saved session whose subject was deleted, and that one keeps its
+          // minutes on «مادة قديمة». Dropping the timer threw the time away with
+          // no record at all. orphanSubject() runs at most once per normalise.
+          if(at === 'study') live = { type: 'study', sid: asid || orphanSubject(), s: as };
           if(at === 'break') live = { type: 'break', sid: asid, s: as };
           if(live){
             // additive only: the stored shape stays the study.v1 one, so old
@@ -341,13 +368,21 @@
       var saved = { db: S.db, dbState: S.dbState, dbPromise: S.dbPromise, name: deps.DB_NAME };
       return new Promise(function(res){
         var del;
-        try{ del = window.indexedDB.deleteDatabase(name); }catch(e){ res(null); return; }
+        // D-12: deleteDatabase fires onblocked and then onsuccess, so a blocked
+        // deletion that later succeeded ran this twice: two connections to the
+        // scratch database, one leaked, and the store deleted under a live
+        // connection. It runs once, and a deletion that never answers gives up.
+        var started = false, finished = false;
+        function settle(v){ if(finished) return; finished = true; res(v); }
+        try{ del = window.indexedDB.deleteDatabase(name); }catch(e){ settle(null); return; }
         var go = function(){
+          if(started) return;
+          started = true;
           deps.DB_NAME = name;
           S.db = null; S.dbPromise = null; S.dbState = 'idle';
           idbOpen().then(function(d){
-            if(!d){ deps.DB_NAME = saved.name; S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise; res(null); return; }
-            res(function restore(){
+            if(!d){ deps.DB_NAME = saved.name; S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise; settle(null); return; }
+            settle(function restore(){
               return new Promise(function(done){
                 try{ if(S.db) S.db.close(); }catch(e){}
                 deps.DB_NAME = saved.name;
@@ -361,6 +396,11 @@
         };
         del.onsuccess = del.onerror = go;
         del.onblocked = go;
+        setTimeout(function(){
+          if(finished) return;
+          deps.DB_NAME = saved.name;
+          settle(null);
+        }, 5000);
       });
     }
     return {

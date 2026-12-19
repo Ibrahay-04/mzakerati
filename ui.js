@@ -12,9 +12,19 @@
     // exports only pure functions. The body is moved, not edited: everything it
     // reached for is an alias at the top.
     function wireBot(BOT, app){
+      // D-10: the surface the sheet needs, with a fallback for each piece the
+      // assistant may not export. A missing S threw inside setChips on the first
+      // greeting; a missing markNames threw on the first chip.
+      function escHtml(t){
+        return String(t === null || t === undefined ? '' : t).replace(/[&<>"]/g, function(c){
+          return c === '&' ? '&amp;' : (c === '<' ? '&lt;' : (c === '>' ? '&gt;' : '&quot;'));
+        });
+      }
       var botAnswer = BOT.answer, botHtml = BOT.html, botPlain = BOT.plain,
-          botKnowledge = BOT.knowledge, botMarkNames = BOT.markNames, botPeriod = BOT.period,
-          coverage = BOT.coverage, S = BOT.S;
+          botKnowledge = BOT.knowledge, botPeriod = BOT.period,
+          coverage = BOT.coverage,
+          S = BOT.S || function(ar){ return ar; },
+          botMarkNames = BOT.markNames || escHtml;
       var load = app.load, haptic = app.haptic, startSubject = app.startSubject, subjectName = app.subjectName,
           setTarget = app.setTarget, stopAll = app.stopAll, toggleBreak = app.toggleBreak, closeSheet = app.closeSheet,
           openStats = app.openStats, openSessions = app.openSessions, openSubjects = app.openSubjects,
@@ -24,7 +34,20 @@
       var deps = app;
     var msgs = document.getElementById('botMsgs'), chips = document.getElementById('botChips'),
         inp = document.getElementById('botIn'), sh = document.getElementById('shBot'), greeted = false;
+    // D-10: every node below is dereferenced on the first greeting. A sheet with
+    // one id renamed threw here, inside the boot block that also publishes
+    // window.APP, so the tracker and the diagnostics went down with the sheet.
+    // A missing sheet now says so and leaves the rest of the app alone.
+    if(!msgs || !chips || !inp || !sh){
+      try{ if(deps.pushError) deps.pushError('ui', 'assistant sheet markup missing', 'wireBot'); }catch(e){}
+      return;
+    }
     var ctx = { period: null, subject: null, intent: null, turns: 0 };
+    // D-10: this language layer is an inactive stub. Since v20
+    // window.MZK_LANG.active() always answers false, so every English literal
+    // below is dead and the mzk-lang replay never fires. It is left in place and
+    // marked rather than deleted in a defect round; the assistant's own copy
+    // still carries both languages.
     function en(){ try{ return !!(window.MZK_LANG && window.MZK_LANG.active()); }catch(e){ return false; } }
     // v18 (I5): the transcript is a static region too. It used to be written
     // in whichever language was active at the time and then left there, so
@@ -137,7 +160,8 @@
       ctx.period = null; ctx.subject = null; ctx.intent = null; ctx.turns = 0;
     });
     document.addEventListener('mzk-lang', function(){ try{ replayBot(); }catch(e){} });
-    document.getElementById('botSend').addEventListener('click', function(){ ask(inp.value); });
+    var sendBtn = document.getElementById('botSend');
+    if(sendBtn) sendBtn.addEventListener('click', function(){ ask(inp.value); });
     inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); ask(inp.value); } });
     // exposed for the diagnostics corpus, and only there
     window.MZK_BOT = { ask: ask, answer: botAnswer, html: botHtml, plain: botPlain, knowledge: botKnowledge, coverage: coverage };

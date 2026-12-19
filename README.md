@@ -239,7 +239,24 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.5**.
+Latest release **v24.6.6**.
+
+### v24.6.6: sixteen defects, from the break total to the backup hash
+- Cache `mzakerati-v24.6.6`: breaks count in the day, week and month windows again. They read 0د everywhere except all time, so «راحة اليوم», the focus/break bar, «وقت الراحة» and «راحة لكل ساعة» were wrong on every screen that was not all-time.
+- A session that crosses midnight is one session, not two: the count, the average and "longest session" now agree whichever way the app reaches them, and "longest session" no longer drops from 2س to 1س on a reload.
+- Deleting or shortening a session lowers "longest session" straight away instead of at the next reload.
+- A daily or weekly goal you change stays changed, and clearing it sticks: the old per-value keys are read once, at migration, and never again.
+- A backup's checksum now covers the running timer and the settings, so a file whose timer or goal was edited by hand is refused instead of imported.
+- A backup that holds only settings, goals or a running timer imports instead of being called an invalid file, and it says so: «مفيش جلسات في النسخة — رجعت الإعدادات بس».
+- An import applies the file's goals and settings only after the records have been replaced, and says so when the replace fails instead of leaving the old history under new goals.
+- A slow database no longer costs the session: the history is read when the open finally lands, saving starts again, and a read that fails leaves the warning up instead of declaring the app healthy.
+- A running timer whose subject was deleted keeps running and stops into «مادة قديمة», like a saved session would.
+- A subject with no colour imports instead of stopping the import in silence, and a file that cannot be read says «الملف مش صالح» rather than nothing at all.
+- A failed read is no longer read as an empty one: the stored settings record is not overwritten from the mirror, and the migration does not replace the history with the legacy key.
+- Exporting while the data has not been read says «مش قادر أقرأ بياناتك دلوقتي» instead of doing nothing.
+- The assistant sheet can no longer take the app down with it: a missing element is reported in the error ring and the tracker boots normally.
+- The first load now claims the offline shell immediately; an update still waits for the "new version" bar.
+- The diagnostics gained a check that reads a day window through the live rollup and compares it with the same records scanned, which is the path the sixteen defects hid in.
 
 ### v24.6.5: a break counts as a break
 - Cache `mzakerati-v24.6.5`: a break's minutes go to the break total instead of the study total. Recording one used to add its length to the day's study time and to the day's session count, and to the all-time figures, until the day's totals were rebuilt; deleting one took the minutes off study instead.
