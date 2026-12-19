@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.11** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
-- **127 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **121 of 121 cases pass, none marked as a known failure**.
-- **Four scripts and a service worker**: `index.html` (12,385 lines, 657 KB on disk), `assistant.js` (2,801), `storage.js` (535), `ui.js` (189), `sw.js` (187). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
+- **The live build is v24.8.12** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 121-case corpus.
+- **Four scripts and a service worker**: `index.html` (12,965 lines, 705 KB on disk), `assistant.js` (2,801), `storage.js` (580), `ui.js` (189), `sw.js` (186). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -308,7 +308,14 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.11**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.12**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.12: diagnostics cannot harm live data, and every write shares one queue
+
+- Cache `mzakerati-v24.8.12`: a data-integrity round (S1). Diagnostics flush a pending edit instead of cancelling it, drain every write queue before and after the scratch-database swap, restore every live global, and prove purity by hashing the real stores' content — snapshots, logs and settings included — instead of counting records. `swapDb` carries a generation token: a blocked delete is never opened over, and a late scratch open closes itself instead of running the app against the scratch database.
+- Undo before commit survives a cross-tab pull, tombstones are no longer evicted at 2,000, commit handlers clear only what they committed, and `writeAll` merges stored tombstones in-transaction. The localStorage fallback carries its replace epoch and tombstones inside `study.v1`, so a fallback import cannot be resurrected by another tab. `lastWritten` is built only from on-disk records on every path, CSV export refuses before hydration, and an emptied database no longer reacquires the mirror's subjects.
+- One queue for records, rollup, tombstones, epoch, snapshots and settings; snapshots are cloned at gate time; settings read-modify-write is one queued task, syncs cross-tab in BroadcastChannel browsers, and a pre-hydration patch rides in the mirror; `flushPersist` awaits the in-flight write; same-day rollup rows merge in-transaction; the mirror carries the just-closed session until its write confirms; read-only unarchive/undo refuse instead of reporting success.
+- The backup checksum enforces its declared `canon` version and rejects applied values that only verify after clamping; import/restore change live memory only after the replace commits, with the dirty/banner reset winning over the file. Normalisation keeps long-id and reserved-id subjects' sessions, clamps future stamps to now, and the 250,000-record cap keeps the newest by start time. Stored subjects/active are validated on load and rejected records are quarantined with a visible note. Discard is clock-guarded, an unsigned export is never written silently, the summary image waits for the chosen size, and service-worker fallbacks stay inside the current version's cache.
 
 ### v24.8.11: a failed snapshot read says so, and the README says what the code does
 

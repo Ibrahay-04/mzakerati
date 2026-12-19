@@ -12,12 +12,13 @@
     // The three bindings this file owns. They are properties rather than
     // closure variables so the app can read them where it already did
     // (STORAGE.state.db), which is the only shape of this move that is a move.
-    var S = { db: null, dbState: 'idle', dbPutCalls: 0, dbPromise: null, normalizeCalls: 0, updSeq: 0 };
+    var S = { db: null, dbState: 'idle', dbPutCalls: 0, dbPromise: null, normalizeCalls: 0, updSeq: 0, gen: 0, swapped: false, swapActive: false };
     // The one subject id the normaliser invents, shared with the check that
     // reads it.
     var OLD_SID = deps.OLD_SID;
     function idbOpen(){
       if(S.dbPromise) return S.dbPromise;
+      var myGen = S.gen;
       S.dbState = 'pending';
       S.dbPromise = new Promise(function(res){
         var IDB = window.indexedDB;
@@ -55,15 +56,20 @@
           }catch(e){}
         };
         req.onsuccess = function(){
+          // S1.2: an open that answers after a swap superseded it belongs to
+          // the old database name. It must never become the app's handle or
+          // fire lateReopen against the scratch database.
+          if(myGen !== S.gen){ try{ req.result.close(); }catch(e){} done(null); return; }
           S.db = req.result;
           // D-06: a second tab, or a browser that upgrades the schema under an
           // open connection, asks this one to let go. Without a handler the
           // other side waits in onblocked for ever and this side writes to a
           // connection the browser has already retired.
           try{
-            S.db.onversionchange = function(){
-              try{ S.db.close(); }catch(e){}
-              S.db = null; S.dbPromise = null; S.dbState = 'idle';
+            var openedDb = S.db;
+            openedDb.onversionchange = function(){
+              try{ openedDb.close(); }catch(e){}
+              if(S.db === openedDb){ S.db = null; S.dbPromise = null; S.dbState = 'idle'; }
             };
           }catch(e){}
           // A07: `blocked` is the same story as `late`. onblocked fired, the
@@ -71,7 +77,7 @@
           // (the other tab closed). The old code cached that null for the life
           // of the page, so every read and every write after it failed until a
           // reload. A blocked open that later succeeds is a late open.
-          if(S.dbState === 'late' || S.dbState === 'blocked'){
+          if((S.dbState === 'late' || S.dbState === 'blocked') && !S.swapped){
             // D-06: the timeout answered `null` while this request was still
             // running, and that resolved promise used to outlive the real open:
             // every later idbOpen() handed the app null, so the read meant to
@@ -88,11 +94,12 @@
           }
           done(S.db);
         };
-        req.onerror = function(){ S.dbState = 'blocked'; done(null); };
-        req.onblocked = function(){ S.dbState = 'blocked'; done(null); };
+        req.onerror = function(){ if(myGen === S.gen) S.dbState = 'blocked'; done(null); };
+        req.onblocked = function(){ if(myGen === S.gen) S.dbState = 'blocked'; done(null); };
         // A wedged database must never hold the app hostage — but a late answer
         // must not be allowed to overwrite the record it was meant to read.
         setTimeout(function(){
+          if(myGen !== S.gen){ done(null); return; }
           if(S.dbState === 'pending') S.dbState = 'late';
           done(S.db || null);
         }, 2500);
@@ -258,7 +265,12 @@
         var name = String(s.name === null || s.name === undefined ? '' : s.name).trim().slice(0, 24);
         if(!name){ report.dropped.badShape++; continue; }
         seenIds[id] = 1;
-        if(wasReserved) renamedSid[rawId] = id;
+        // S1.6: every repaired id is recorded, long ids included, so sessions
+        // follow their subject instead of landing on the orphan. When two
+        // subjects claim the same raw id the first repair wins the mapping:
+        // sessions naming that id cannot be told apart, and silently sending
+        // them to the last subject was the old behaviour.
+        if((wasReserved || rawId.length > 24) && rawId && renamedSid[rawId] === undefined) renamedSid[rawId] = id;
         subjects.push({
           id: id,
           name: name,
@@ -272,7 +284,7 @@
           // identical days, so the fair target for a subject is per week.
           weeklyGoal: numOrNull(s.weeklyGoal, 1, 10080),
           archived: s.archived === true,
-          upd: (function(u){ return u > now + deps.DAY ? 0 : u; })(numStamp(s.upd, 0))
+          upd: (function(u){ return u > now ? now : u; })(numStamp(s.upd, 0))
         });
       }
       function knownSid(sid){
@@ -288,9 +300,10 @@
       var oldSubj = null;
       function orphanSubject(){
         if(!oldSubj){
-          // R1.7: with no stamp the synthetic subject lost every merge and could
-          // not be renamed or archived. It is stamped when it is created.
-          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8b8778', goal: null, weeklyGoal: null, archived: true, upd: now };
+          // S1.6: the synthetic subject carries no stamp of its own. Stamping
+          // it with the moment of the read let it defeat an older legitimate
+          // rename/archive in a merge; a real edit stamps it through updNow.
+          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8b8778', goal: null, weeklyGoal: null, archived: true, upd: 0 };
           seenIds[OLD_SID] = 1;
           subjects.push(oldSubj);
         }
@@ -312,7 +325,18 @@
         // heavy user reaches 60,000 in a few years.
         var cap = Math.min(arr.length, 250000);
         if(arr.length > cap) report.dropped.capped += arr.length - cap;
-        for(var j = arr.length - cap; j < arr.length; j++){
+        // S1.6: the cap keeps the newest records by start time, whatever
+        // order the file listed them in. Taking the tail of the array kept
+        // the oldest history of a newest-first file and dropped the recent.
+        var order = null;
+        if(arr.length > cap){
+          order = arr.map(function(t, ix){ return [t && typeof t.s === 'number' && isFinite(t.s) ? t.s : -Infinity, ix]; });
+          order.sort(function(a, b){ return (b[0] - a[0]) || (a[1] - b[1]); });
+          order = order.slice(0, cap).map(function(x){ return x[1]; });
+          order.sort(function(a, b){ return a - b; });
+        }
+        for(var jj = 0; jj < cap; jj++){
+          var j = order ? order[jj] : jj;
           var t = arr[j];
           if(!t || typeof t !== 'object'){ report.dropped.badShape++; continue; }
           var st = typeof t.s === 'number' && isFinite(t.s) ? Math.round(t.s) : null;
@@ -343,7 +367,7 @@
           // A10: a stamp from the future is not a stamp. It is capped at the
           // moment of import, so it cannot win every merge for ever.
           var up = numStamp(t.upd, en);
-          if(up > now + deps.DAY) up = en;
+          if(up > now) up = now;
           var rec = { id: rid, sid: sid, s: st, e: en, upd: up };
           if(typeof t.note === 'string' && t.note.trim()) rec.note = t.note.trim().slice(0, 40);
           out.push(rec);
@@ -406,7 +430,7 @@
       // every record for years, so a restored timer or an old session could never
       // win a merge again.
       var clr = numStamp(raw.clearedAt, 0);
-      if(clr > now + deps.DAY) clr = 0;
+      if(clr > now) clr = now;
       var st = { v: deps.SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, active: active,
         clearedAt: clr };
       if(srcVer < deps.SCHEMA) st = migrateState(st, srcVer);
@@ -470,56 +494,77 @@
     // `name` (fresh) as the one every dbGet/dbPut/dbAll talks to and hands back
     // a function that closes it, deletes it and puts the real database back.
     function swapDb(name){
+      // S1.2: every swap carries a generation. A delete or open that answers
+      // late, after the caller gave up or a restore superseded it, closes
+      // itself and touches nothing live. The scratch database is never opened
+      // while its delete is blocked: opening it then ran the app (and
+      // lateReopen) against a half-deleted scratch store.
+      if(S.swapActive) return Promise.resolve(null);
+      S.swapActive = true;
       var saved = { db: S.db, dbState: S.dbState, dbPromise: S.dbPromise, name: deps.DB_NAME };
+      var gen = ++S.gen;
+      S.swapped = true;
+      function restoreSaved(){
+        deps.DB_NAME = saved.name;
+        // A saved connection closed by versionchange while diagnostics ran is
+        // not a connection any more: drop it so the next open reopens the
+        // real database instead of writing to a retired handle.
+        var dbOk = false;
+        if(saved.db){
+          try{ var probe = saved.db.transaction(saved.db.objectStoreNames[0], 'readonly'); probe.abort(); dbOk = true; }catch(e){ dbOk = false; }
+        }
+        if(dbOk){ S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise; }
+        else { S.db = null; S.dbPromise = null; S.dbState = 'idle'; }
+        S.swapped = false;
+      }
       return new Promise(function(res){
-        var del;
-        // D-12: deleteDatabase fires onblocked and then onsuccess, so a blocked
-        // deletion that later succeeded ran this twice: two connections to the
-        // scratch database, one leaked, and the store deleted under a live
-        // connection. It runs once, and a deletion that never answers gives up.
-        var started = false, finished = false;
+        var finished = false, opened = false;
         function settle(v){ if(finished) return; finished = true; res(v); }
-        try{ del = window.indexedDB.deleteDatabase(name); }catch(e){ settle(null); return; }
-        var go = function(){
-          if(started || finished) return;
-          started = true;
+        function abort(){
+          if(finished) return;
+          S.gen++;               // supersede anything still in flight
+          restoreSaved();
+          S.swapActive = false;
+          settle(null);
+        }
+        var timer = setTimeout(abort, 5000);
+        var del;
+        try{ del = window.indexedDB.deleteDatabase(name); }catch(e){ clearTimeout(timer); abort(); return; }
+        del.onblocked = function(){ /* wait: never open over a blocked delete */ };
+        del.onerror = function(){ clearTimeout(timer); abort(); };
+        del.onsuccess = function(){
+          if(finished || gen !== S.gen) return;
+          if(opened) return;
+          opened = true;
           deps.DB_NAME = name;
           S.db = null; S.dbPromise = null; S.dbState = 'idle';
           idbOpen().then(function(d){
-            // R1.7: the caller gave up after five seconds. A connection that
-            // arrives later must not become the app's database: it is closed and
-            // the real one is put back.
-            if(finished){
+            clearTimeout(timer);
+            if(finished || gen !== S.gen){
               try{ if(d) d.close(); }catch(e){}
-              if(deps.DB_NAME === name){
-                deps.DB_NAME = saved.name;
-                S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise;
-              }
               return;
             }
-            if(!d){ deps.DB_NAME = saved.name; S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise; settle(null); return; }
+            if(!d){ abort(); return; }
+            var scratchDb = d, restored = false;
             settle(function restore(){
               return new Promise(function(done){
-                try{ if(S.db) S.db.close(); }catch(e){}
-                deps.DB_NAME = saved.name;
-                S.db = saved.db; S.dbState = saved.dbState; S.dbPromise = saved.dbPromise;
-                var r2;
-                try{ r2 = window.indexedDB.deleteDatabase(name); }catch(e){ done(); return; }
-                r2.onsuccess = r2.onerror = r2.onblocked = function(){ done(); };
+                if(restored || gen !== S.gen){ done(); return; }
+                restored = true;
+                S.gen++;         // late scratch completions are now stale
+                try{ if(scratchDb) scratchDb.close(); }catch(e){}
+                restoreSaved();
+                var r2, doneOnce = false;
+                function fin(){ if(!doneOnce){ doneOnce = true; S.swapActive = false; done(); } }
+                try{ r2 = window.indexedDB.deleteDatabase(name); }catch(e){ fin(); return; }
+                // A blocked delete is not a finished delete; wait for it, but
+                // never hold the caller hostage to another tab's connection.
+                var t2 = setTimeout(fin, 5000);
+                r2.onsuccess = r2.onerror = function(){ clearTimeout(t2); fin(); };
+                r2.onblocked = function(){};
               });
             });
           });
         };
-        del.onsuccess = go;
-        // R1.7: a deletion that failed left the old scratch database in place,
-        // and opening it gave the checks a dirty store to write into.
-        del.onerror = function(){ if(!finished){ deps.DB_NAME = saved.name; settle(null); } };
-        del.onblocked = go;
-        setTimeout(function(){
-          if(finished) return;
-          deps.DB_NAME = saved.name;
-          settle(null);
-        }, 5000);
       });
     }
     return {
