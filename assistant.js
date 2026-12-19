@@ -74,7 +74,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
               ['سيب آخر يوم للمراجعة السريعة بس', 'Keep the last day for quick review only']],
       why: ['وقت الامتحان محدود، والتوزيع أهم من الكمال', 'Exam time is finite; allocation beats perfection'],
       tie: 'deadline' },
-    { id: 'focused', names: ['تركيز', 'focus', 'موبايل'],
+    { id: 'focused', names: ['تركيز', 'focus', 'موبايل', 'ركز', 'اركز'],
       steps: [['سيب الموبايل في أوضة تانية', 'Leave the phone in another room'],
               ['اكتب أول خطوة صغيرة', 'Write the first small step'],
               ['اشتغل 15 دقيقة وخلاص', 'Work 15 minutes, that is all']],
@@ -2144,7 +2144,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.6.6',
+    version: 'v24.6.7',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

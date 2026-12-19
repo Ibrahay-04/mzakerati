@@ -239,7 +239,14 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.6**.
+Latest release **v24.6.7**.
+
+### v24.6.7: a backup that imports, and counts that stop at now
+- Cache `mzakerati-v24.6.7`: a backup this app exported is importable again. Any subject whose colour was written in capitals made the file's own checksum disagree with the reader, and the app called its own file «الملف متغيّر أو ناقص». Files exported before this build import too, so a backup taken on v24.6.6 is not lost.
+- «ازاي اركز اكتر؟» answers the focus method — «سيب الموبايل في أوضة تانية» — instead of advice about switching subjects. It was the app's only failing self-check, and the diagnostics are green now: 103 pass, 0 fail, on every run.
+- Time that has not happened yet is no longer counted. A record that ends in the future (a backup made on a device whose clock was wrong) was counted in full by the day, week and all-time totals and only up to now by the statistics screen, so the two screens disagreed about the same day.
+- «أطول جلسة» is the longest session again, not the longest break: a 2-hour break no longer reads as a 2-hour session, and the all-time figure no longer changes by itself on a reload.
+- The diagnostics can be run more than once: the second run used to report a new failure that the first run had passed.
 
 ### v24.6.6: sixteen defects, from the break total to the backup hash
 - Cache `mzakerati-v24.6.6`: breaks count in the day, week and month windows again. They read 0د everywhere except all time, so «راحة اليوم», the focus/break bar, «وقت الراحة» and «راحة لكل ساعة» were wrong on every screen that was not all-time.

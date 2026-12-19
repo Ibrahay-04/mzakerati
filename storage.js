@@ -201,7 +201,11 @@
         subjects.push({
           id: id,
           name: name,
-          color: cleanColor(s.color) || palette[subjects.length % palette.length],
+          // D-01 (v24.6.7): the palette fallback is cleaned like every other
+          // colour. A colour the reader lowercases and the writer stores raw is
+          // a colour the export hashes one way and the import the other, and
+          // the file is then refused as tampered.
+          color: cleanColor(s.color) || cleanColor(palette[subjects.length % palette.length]) || '#d2ae62',
           goal: numOrNull(s.goal, 1, 1440),
           // v12: a weekly target per subject. A university week is not seven
           // identical days, so the fair target for a subject is per week.
@@ -218,7 +222,7 @@
       var oldSubj = null;
       function orphanSubject(){
         if(!oldSubj){
-          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8B8778', goal: null, weeklyGoal: null, archived: true };
+          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8b8778', goal: null, weeklyGoal: null, archived: true };
           seenIds[OLD_SID] = 1;
           subjects.push(oldSubj);
         }

@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.6';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.7';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2369,7 +2369,7 @@
               // this release fixes wrote one per subject record ('NaN-NaN-NaN');
               // it is ignored here so an existing store heals on the next boot.
               if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(row.k)) continue;
-              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, startedSessions: row.startedSessions || 0, startedBreaks: row.startedBreaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0 };
+              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, startedSessions: row.startedSessions || 0, startedBreaks: row.startedBreaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0, longestBreak: row.longestBreak || 0, longestBreakFull: row.longestBreakFull || 0 };
               rollupState.days[row.k] = day;
             }
             rollupFirst = '9999-12-31'; rollupLast = '0000-00-00';
@@ -2433,7 +2433,7 @@
           roll.clear();
           for(var dk in ru.days){
             var day = ru.days[dk];
-            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull };
+            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull, longestBreak: day.longestBreak || 0, longestBreakFull: day.longestBreakFull || 0 };
             roll.put(row);
           }
           meta.put({ v: ROLLUP_V, updatedAt: ru.updatedAt }, 'rollup');
@@ -2494,7 +2494,7 @@
     function snapshotDay(k){
       if(k in touched) return;
       var d = rollupState && rollupState.days[k];
-      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), sessions: d.sessions, breaks: d.breaks, startedSessions: d.startedSessions || 0, startedBreaks: d.startedBreaks || 0, longest: d.longest, longestFull: d.longestFull } : null;
+      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), sessions: d.sessions, breaks: d.breaks, startedSessions: d.startedSessions || 0, startedBreaks: d.startedBreaks || 0, longest: d.longest, longestFull: d.longestFull, longestBreak: d.longestBreak || 0, longestBreakFull: d.longestBreakFull || 0 } : null;
     }
     // R-01: `writes` is keyed by store name ('sessions', 'breaks', 'subjects'),
     // while the two aggregate functions below take a record kind and test for
@@ -2545,7 +2545,7 @@
             for(var dk2 in touched){
               var day2 = rollupState.days[dk2];
               if(!day2){ roll.delete(dk2); continue; }
-              roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessBySubj: day2.sessBySubj || {}, sessions: day2.sessions, breaks: day2.breaks, startedSessions: day2.startedSessions || 0, startedBreaks: day2.startedBreaks || 0, longest: day2.longest, longestFull: day2.longestFull });
+              roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessBySubj: day2.sessBySubj || {}, sessions: day2.sessions, breaks: day2.breaks, startedSessions: day2.startedSessions || 0, startedBreaks: day2.startedBreaks || 0, longest: day2.longest, longestFull: day2.longestFull, longestBreak: day2.longestBreak || 0, longestBreakFull: day2.longestBreakFull || 0 });
             }
             stores.meta.put({ v: ROLLUP_V, updatedAt: Date.now() }, 'rollup');
           }
@@ -2620,13 +2620,17 @@
   var rollupLast = '0000-00-00';    // the latest day it holds: a window is "all time" only if it reaches this day
 
   function zeros24(){ var a = []; for(var i = 0; i < 24; i++) a.push(0); return a; }
-  var ROLLUP_V = 3;   // 3: each day carries the sessions that STARTED on it (D-03); 2 added per-subject counts
+  var ROLLUP_V = 4;   // 4: the break's longest figures have their own fields (D-05); 3: each day carries the sessions that STARTED on it (D-03); 2 added per-subject counts
   function emptyRollup(){ return { v: ROLLUP_V, updatedAt: 0, days: {} }; }
   // D-03: `sessions`/`breaks` count the record's SLICES on that day, so a
   // session that crosses midnight is one slice on each day. `startedSessions`
   // and `startedBreaks` count the records that began on that day: that is the
   // number a user reads as "how many sessions", and it is what a window adds up.
-  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: {}, sessBySubj: {}, sessions: 0, breaks: 0, startedSessions: 0, startedBreaks: 0, longest: 0, longestFull: 0 }; }
+  // D-05 (v24.6.7): a day carries the break's longest figures in their own two
+  // fields. It used to carry them in the study ones, so a 120-minute break read
+  // as the day's longest session and the all-time maximum changed by itself on
+  // a reload (the scan and the rollup disagreed about the same day).
+  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: {}, sessBySubj: {}, sessions: 0, breaks: 0, startedSessions: 0, startedBreaks: 0, longest: 0, longestFull: 0, longestBreak: 0, longestBreakFull: 0 }; }
   // The local day keys a record touches. A midnight crossing and a 23 or 25
   // hour day both fall out of addDays(), which is calendar arithmetic.
   function dayKeysOf(rec){
@@ -2682,8 +2686,16 @@
         }
       }
       if(sign > 0){
-        if(dur > d.longest) d.longest = dur;
-        if(rec.s >= dayStart && rec.s < dayEnd && (rec.e - rec.s) > d.longestFull) d.longestFull = rec.e - rec.s;
+        // D-05 (v24.6.7): a break's longest figures belong to the break side.
+        // They used to be written into `longest`/`longestFull`, which is what
+        // the study aggregate reads.
+        if(kind === 'break'){
+          if(dur > d.longestBreak) d.longestBreak = dur;
+          if(rec.s >= dayStart && rec.s < dayEnd && (rec.e - rec.s) > d.longestBreakFull) d.longestBreakFull = rec.e - rec.s;
+        }else{
+          if(dur > d.longest) d.longest = dur;
+          if(rec.s >= dayStart && rec.s < dayEnd && (rec.e - rec.s) > d.longestFull) d.longestFull = rec.e - rec.s;
+        }
       }else if(!d.studyMs && !d.brkMs && !d.sessions && !d.breaks){
         // a day whose last record was removed leaves no bucket behind
         delete ru.days[k];
@@ -2699,16 +2711,24 @@
       var k = keys[i];
       var d = ru.days[k];
       if(!d) continue;
-      d.longest = 0; d.longestFull = 0;
+      // D-05 (v24.6.7): sessions and breaks are walked separately, so a break
+      // can no longer become the day's longest "session".
+      d.longest = 0; d.longestFull = 0; d.longestBreak = 0; d.longestBreakFull = 0;
       var dayStart = parseDay(k), dayEnd = addDays(dayStart, 1);
       var lists = [st.sessions, st.breaks];
       for(var l = 0; l < lists.length; l++){
+        var isBrk = l === 1;
         for(var j = 0; j < lists[l].length; j++){
           var rec = lists[l][j];
           if(rec.e <= dayStart || rec.s >= dayEnd) continue;
           var dur = Math.min(rec.e, dayEnd) - Math.max(rec.s, dayStart);
-          if(dur > d.longest) d.longest = dur;
-          if(rec.s >= dayStart && rec.s < dayEnd && (rec.e - rec.s) > d.longestFull) d.longestFull = rec.e - rec.s;
+          if(isBrk){
+            if(dur > d.longestBreak) d.longestBreak = dur;
+            if(rec.s >= dayStart && rec.s < dayEnd && (rec.e - rec.s) > d.longestBreakFull) d.longestBreakFull = rec.e - rec.s;
+          }else{
+            if(dur > d.longest) d.longest = dur;
+            if(rec.s >= dayStart && rec.s < dayEnd && (rec.e - rec.s) > d.longestFull) d.longestFull = rec.e - rec.s;
+          }
         }
       }
     }
@@ -2755,6 +2775,8 @@
         }
         if(d.longest > r.longest) r.longest = d.longest;
         if(d.longestFull > r.longestFull) r.longestFull = d.longestFull;
+        // D-05 (v24.6.7): the break side of the window, which nothing wrote.
+        if((d.longestBreak || 0) > r.longestBreak) r.longestBreak = d.longestBreak;
       }
       t = addDays(t, 1);
     }
@@ -2772,7 +2794,7 @@
           roll.clear();
           for(var dk in rollupState.days){
             var day = rollupState.days[dk];
-            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull });
+            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull, longestBreak: day.longestBreak || 0, longestBreakFull: day.longestBreakFull || 0 });
           }
           tx.objectStore('meta').put({ v: ROLLUP_V, updatedAt: rollupState.updatedAt }, 'rollup');
           tx.oncomplete = function(){ res(true); };
@@ -2882,6 +2904,10 @@
       if(d.longestFull > study.longestFull) study.longestFull = d.longestFull;
       brk.ms += d.brkMs; brk.count += (d.startedBreaks || 0); brk.startedCount += (d.startedBreaks || 0);
       brk.byDay[k] = d.brkMs;
+      // D-05 (v24.6.7): the break's longest came from the study field, so a
+      // reload rewrote the all-time longest session with a break's length.
+      if((d.longestBreakFull || 0) > brk.longest) brk.longest = d.longestBreakFull;
+      if((d.longestBreakFull || 0) > brk.longestFull) brk.longestFull = d.longestBreakFull;
       for(var h = 0; h < 24; h++) study.byHour[h] += d.byHour[h] || 0;
       for(var sid in d.bySubj){
         study.bySubj[sid] = (study.bySubj[sid] || 0) + d.bySubj[sid];
@@ -3622,6 +3648,13 @@
     // store, so it is summed from its own records. Without this the corpus read
     // the live rollup and every fixture answered 0د.
     var live = !st || st === store;
+    // D-04 (v24.6.7): a record that has not finished contributes only the part
+    // that has happened, and neither the rollup nor the running total knows the
+    // clock. A store holding one is summed by the scan, whatever the window is.
+    // This test used to sit BELOW the two shortcuts, so a window answered from
+    // them counted a future-ending record in full: the home screen read two
+    // hours where the statistics screen read ten minutes.
+    if(listHasFuture(kind, st, now)) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
     // U-11: a whole-day window that does not need the per-record list is
     // answered from the day buckets, so it costs the days in the window.
     // The all-time window is answered by the running total, which is O(1). A
@@ -3641,7 +3674,6 @@
         longest: rw.longestBreak, longestFull: 0, byDay: rw.brkByDay, byHour: zeros24(),
         bySubj: {}, subjCount: {}, items: null };
     }
-    if(listHasFuture(kind, st, now)) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
     // A foreign state has no revision of its own to key on, so it is not
     // cached at all.
     if(!live) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
@@ -3727,6 +3759,10 @@
   }
   function accAll(st, kind, now, wantItems){
     now = now || Date.now();
+    // D-04 (v24.6.7): the running total has no clock either. A store holding a
+    // record that ends in the future is summed from its records instead, the
+    // same way the scan does it.
+    if(listHasFuture(kind, st, now)) return accumulate(kind === 'study' ? st.sessions : st.breaks, 0, now + 1, now, wantItems);
     var idx = allIndex(st);
     var base = kind === 'study' ? idx.study : idx.breaks;
     var act = st.active;
@@ -7176,10 +7212,20 @@
     return { dayGoal: pos(d.dayGoal, 1440), weekGoal: pos(d.weekGoal, 10080),
       mute: d.mute ? 1 : 0, snooze: pos(d.snooze, 1e15), bannerDismiss: d.bannerDismiss ? 1 : 0 };
   }
-  function canonicalStateV2(st, dg, wg, active, settings){
+  // D-01 (v24.6.7): `rawColors` is optional and only ever passed by the one
+  // extra attempt in verifyImport below. When it is given, each subject's
+  // colour is written exactly as the file spelled it, so a file exported by
+  // v24.6.6 from a store holding an uppercase colour still matches its own
+  // checksum. With no argument the string is byte-for-byte what it was.
+  function canonicalStateV2(st, dg, wg, active, settings, rawColors){
     return JSON.stringify({
       canon: 2,
-      subjects: st.subjects.map(function(x){ return canonSubj(x, true); }),
+      subjects: st.subjects.map(function(x){
+        if(!rawColors) return canonSubj(x, true);
+        return { id: x.id, name: x.name, color: rawColors[x.id] !== undefined ? rawColors[x.id] : x.color,
+          goal: x.goal === undefined ? null : x.goal, weeklyGoal: x.weeklyGoal === undefined ? null : x.weeklyGoal,
+          archived: x.archived === true };
+      }),
       sessions: st.sessions.map(canonRec),
       breaks: st.breaks.map(canonRec),
       dayGoal: dg || null,
@@ -7226,11 +7272,27 @@
     if(!norm) return Promise.resolve({ ok: false, why: 'bad' });
     var want = data.integrity.replace(/^sha256-/, '').toLowerCase();
     var dg = goalFromBackup(data), wg = weekGoalFromBackup(data);
+    // D-01 (v24.6.7): a file this app exported from a store that held an
+    // uppercase colour was hashed with that case, while normalize() lowercases
+    // it here, so the file no longer matched its own checksum and was refused
+    // as tampered. The map below keeps each colour exactly as the file wrote
+    // it, and the second attempt rebuilds the same canonical string with it.
+    // The comparison is still a SHA-256 over a fully specified string, so a
+    // changed record is still caught.
+    var rawColors = {};
+    if(data && Array.isArray(data.subjects)){
+      for(var ri = 0; ri < data.subjects.length; ri++){
+        var rs = data.subjects[ri];
+        if(rs && typeof rs.id === 'string') rawColors[rs.id] = rs.color;
+      }
+    }
     // D-08: newest shape first, then the two older ones, so a file from any
     // build this app ever wrote still imports.
     return sha256Hex(canonicalStateV2(norm, dg, wg, data.active, data.settings)).then(function(hex2){
       if(!hex2) return { ok: true, unchecked: true };
       if(want === hex2) return { ok: true };
+      return sha256Hex(canonicalStateV2(norm, dg, wg, data.active, data.settings, rawColors)).then(function(hexRaw){
+      if(hexRaw && want === hexRaw) return { ok: true };
       return sha256Hex(canonicalState(norm, dg, wg)).then(function(hex){
         if(hex && want === hex) return { ok: true };
         // A v11.1 backup carries no weekly fields in its canonical form: check
@@ -7239,6 +7301,7 @@
           if(oldHex && want === oldHex) return { ok: true, legacy: true };
           return { ok: false, why: 'tampered' };
         });
+      });
       });
     });
   }
@@ -9829,19 +9892,25 @@
       // nothing. Clear this entry's state first, so the check measures the push
       // instead of what those checks left behind.
       try{ history.replaceState({}, ''); }catch(e){}
-      var before = history.length;
+      // D-02 (v24.6.7): history.length is not a proof of a push. Every sheet
+      // this run opens and closes leaves a forward entry behind (closeSheet()
+      // ends in history.back()), and the next pushState truncates the forward
+      // entries before appending, so the length can stay exactly the same while
+      // the push really happened. The entry's own state and the app's depth
+      // counter are what "one entry per sheet" means, so they are what the
+      // check asserts. The condition is stricter than the length comparison it
+      // replaces: it now also proves the app's own count moved.
+      var depth0 = histDepth, before = history.length;
       openSheet(sh);
       var opened = history.length;
       var pushed = !!(history.state && history.state.mzk === 'shGoal');
+      var grew = histDepth === depth0 + 1;
       closeSheet();
       return new Promise(function(res){
         setTimeout(function(){
-          // history.length does not shrink when the browser goes back (the
-          // forward entry stays), so the proof is that the sheet's entry is no
-          // longer the current one. Chrome caps the length at 50 entries, so at
-          // the cap the state is the only proof that the entry was pushed.
-          add('history-guard', pushed && (opened === before + 1 || before >= 50) && !topIsOurs(),
-            'history ' + before + ' -> ' + opened + ', sheet entry current ' + pushed + ', left ' + !topIsOurs());
+          add('history-guard', pushed && grew && !topIsOurs(),
+            'history ' + before + ' -> ' + opened + ', depth ' + depth0 + ' -> ' + (depth0 + 1) +
+            ', sheet entry current ' + pushed + ', left ' + !topIsOurs());
           res();
         }, 160);
       });
@@ -9962,6 +10031,11 @@
       }
       // one more, long ago, so the all-time day count is not the period's
       fx.sessions.push({ id: 'old', sid: 's1', s: addDays(base, -40) + 9 * HOUR, e: addDays(base, -40) + 10 * HOUR, upd: 1 });
+      // v24.6.7 (D-04): the store the app loads always has its records sorted by
+      // start (hydrateState sorts them). A fixture handed in unsorted makes the
+      // window scan stop at the first record that starts after the window and
+      // return nothing, so the fixture is sorted here exactly as a real store is.
+      fx.sessions.sort(function(x, y){ return x.s - y.s; });
       // .peak is also the class of the peak hour cell in the hour map, so the
       // caption is the longest .peak on the screen, not the first.
       function longestPeak(){
@@ -9975,7 +10049,14 @@
       var capP = '', capA = '';
       store = fx; mem = fx; rev++; accCacheClear(); adoptForDiagnostics(fx);
       try{
-        screen = 'stats'; statsKind = 'day'; periodOffset = 0; heatScope = 'period'; paintedSig = '';
+        // v24.6.7 (D-04): the period this check renders is YESTERDAY, not
+        // today. The fixture puts every day's session at 09:00-10:00, and a run
+        // before 10:00 local made today's session a record that has not
+        // happened yet — which D-04 (correctly) no longer counts, so the period
+        // hour map was legitimately empty and the caption legitimately the
+        // empty-state sentence. The assertion below is unchanged; only the day
+        // the period points at is, so the check no longer depends on the clock.
+        screen = 'stats'; statsKind = 'day'; periodOffset = -1; heatScope = 'period'; paintedSig = '';
         renderStats();
         capP = longestPeak();
         rev++; accCacheClear(); heatScope = 'all'; paintedSig = '';
@@ -10717,6 +10798,10 @@
   // Test hooks, reachable only with ?debug=1: the live page exposes nothing.
   if(/[?&]debug=1/.test(location.search)){
     window.APP = {
+      // D-02 (v24.6.7): the app's own count of the history entries it pushed
+      // and has not popped. The history-guard check reads it, because
+      // history.length cannot tell a push from a truncation.
+      histDepth: function(){ return histDepth; },
       load: load, save: save, normalize: STORAGE.normalizeState, normalizeFull: STORAGE.normalize, render: render, renderStats: renderStats,
       renderSessions: renderSessions, renderSubjects: renderSubjects, refreshScreen: refreshScreen,
       startSubject: startSubject, stopAll: stopAll, toggleBreak: toggleBreak,
