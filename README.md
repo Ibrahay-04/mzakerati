@@ -239,7 +239,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.8**.
+Latest release **v24.6.9**.
+
+### v24.6.9: the night window runs past midnight
+- Cache `mzakerati-v24.6.9`: «الصبح ولا بالليل» counts the hours after midnight. The night window stopped at 11 م, so a session at 1-3 ص fell in neither window and the answer still named a side: «بالليل · 0د · 0د», with both lines reading zero. The night window is 5 م to 4 ص now, and each line prints the same bounds its total is counted from.
+- The answer claims no side when there is nothing to compare. An empty store, or study that sits only in the afternoon, says «مفيش بيانات» with the all-study total beside it, and two equal windows say «زي بعض» instead of handing the night the win.
 
 ### v24.6.8: eighteen questions answer, and the peak hour stops inventing itself
 - Cache `mzakerati-v24.6.8`: eighteen ordinary questions answer instead of «مش فاهم السؤال ده». The assistant's newer engine already built the answer, but the router's ownership map did not list those intents, so the reply was thrown away and the older engine answered that it did not understand the question. «عدد الجلسات», «بتحسن؟», «منتظم؟», «اطول جلسة», «اقل يوم», «كام استراحة», «متوسط في اليوم» and eleven more now answer.
