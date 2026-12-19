@@ -1118,10 +1118,19 @@ window.MZK_ASSIST_FACTORY = function(deps){
       return r;
     }
     if(sub && bIn(t, ['كام مره', 'كام مرة', 'كام مره ذاكرت', 'how many times'])){
-      var cnt = ps.study.subjCount[sub.id] || 0, sms = ps.study.bySubj[sub.id] || 0;
+      // R3/C02: one definition for a count. A session belongs to the day it
+      // started, so «كام مره ذاكرت رياضيات النهارده؟» and «كام جلسه النهارده؟»
+      // count the same way — a 23:00-01:00 session is yesterday's, and the time
+      // row still shows the minutes that fell in today.
+      var cnt = 0, si3;
+      for(si3 = 0; si3 < st.sessions.length; si3++){
+        var sc = st.sessions[si3];
+        if(sc.sid === sub.id && sc.s >= W.from && sc.s < W.to) cnt++;
+      }
+      var sms = ps.study.bySubj[sub.id] || 0;
       r = bHead('count', 'مرات مذاكرة ' + sub.name, 'Sessions of ' + sub.name, deps.sesCount(cnt), ses2(cnt, true), W.label, W.labelEn);
       bRow(r, 'إجمالي الوقت', 'Total time', deps.fmtDur(sms), enDur(sms));
-      bNote(r, deps.sesCount(cnt) + ' بدأت في ' + W.basis + '.', cnt + ' session(s) started in ' + W.labelEn + '.');
+      bNote(r, deps.sesCount(cnt) + ' بدأت في ' + W.basis + '، والوقت محسوب بالدقايق اللي جوه الفترة.', cnt + ' session(s) started in ' + W.labelEn + '; the time is the minutes inside the window.');
       r.slots = { period: W.kind, subject: sub.id };
       return r;
     }
@@ -2416,13 +2425,26 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // total / subject-total
     r = botReply(sub ? 'subject-total' : 'total', 'stat');
     var ms = sub ? (cur.study.bySubj[sub.id] || 0) : cur.study.ms;
-    var cnt = sub ? (cur.study.subjCount[sub.id] || 0) : cur.study.startedCount;
+    // R3/C02: a session belongs to the day it started, in every count. The
+    // subject figure was the clipped count, so «الجلسات» here and «كام مره»
+    // gave two different answers for the same window.
+    var cnt = sub ? 0 : cur.study.startedCount;
+    if(sub){
+      for(var csi = 0; csi < st.sessions.length; csi++){
+        var cs = st.sessions[csi];
+        if(cs.sid === sub.id && cs.s >= per.from && cs.s < per.to) cnt++;
+      }
+    }
     var headLabel = S(sub ? per.label : per.label, sub ? per.labelEn : per.labelEn);
     r.head = { label: headLabel, value: S(dur2(ms, false), dur2(ms, true)), unit: sub ? SR(sub.name) : null };
     if(ms > 0){
       r.lines.push({ k: S('الجلسات', 'Sessions'), v: S(ses2(cnt, false), ses2(cnt, true)) });
       var avgSes = cnt > 0 ? Math.round(ms / cnt) : 0;
       if(avgSes) r.lines.push({ k: S('متوسط الجلسة', 'Average session'), v: S(dur2(avgSes, false), dur2(avgSes, true)) });
+      // R3/C02: minutes from a session that started before the window are still
+      // in the total, and the answer says where they came from.
+      if(cnt === 0) r.note = S('الجلسة دي بدأت قبل ' + per.label + '، والوقت محسوب بالدقايق اللي جوه الفترة.',
+        'That session started before ' + per.labelEn + '; the time is the minutes inside the window.');
       if(!sub && cur.brk.ms > 0) r.lines.push({ k: S('راحة', 'Rest'), v: S(dur2(cur.brk.ms, false), dur2(cur.brk.ms, true)) });
       if(prev && per.pFrom !== null){
         var dv = ms - (sub ? (prev.study.bySubj[sub.id] || 0) : prev.study.ms);
@@ -2771,7 +2793,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.9',
+    version: 'v24.8.10',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

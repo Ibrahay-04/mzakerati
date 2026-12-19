@@ -147,7 +147,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.9** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **The live build is v24.8.10** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **127 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **121 of 121 cases pass, none marked as a known failure**.
 - **Four scripts and a service worker**: `index.html` (11,114 lines, 587 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
@@ -308,7 +308,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.9**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.10**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.10: a session belongs to the day it started, in every count
+
+- Cache `mzakerati-v24.8.10`: a 23:00–01:00 session used to be counted twice over — «كام جلسه النهارده؟» said 0 while «كام مره ذاكرت رياضيات النهارده؟» said 1 for the same minutes. A session belongs to the day it started, in every count, and the answer says where minutes from an earlier session came from. The stored rollup is rebuilt once (v5) so a rollup that counted a crossing subject session on both days is corrected on the next open.
 
 ### v24.8.9: one definition per figure, and names that cannot break the markup
 

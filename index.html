@@ -1790,7 +1790,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.9';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.10';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2791,7 +2791,10 @@
   var rollupLast = '0000-00-00';    // the latest day it holds: a window is "all time" only if it reaches this day
 
   function zeros24(){ var a = []; for(var i = 0; i < 24; i++) a.push(0); return a; }
-  var ROLLUP_V = 4;   // 4: the break's longest figures have their own fields (D-05); 3: each day carries the sessions that STARTED on it (D-03); 2 added per-subject counts
+  // 5: R3/C02. A stored v4 rollup can hold a midnight-crossing subject session
+  // counted on both days. The reader rebuilds anything older than this, so the
+  // correction lands on the next boot without a migration step.
+  var ROLLUP_V = 5;   // 4: the break's longest figures have their own fields (D-05); 3: each day carries the sessions that STARTED on it (D-03); 2 added per-subject counts
   function emptyRollup(){ return { v: ROLLUP_V, updatedAt: 0, days: {} }; }
   // D-03: `sessions`/`breaks` count the record's SLICES on that day, so a
   // session that crosses midnight is one slice on each day. `startedSessions`
