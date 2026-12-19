@@ -2,6 +2,18 @@
 
 # مذاكرتي · Mzakrati
 
+<div dir="rtl">
+
+**متتبّع وقت مذاكرة عربي، بيشتغل من غير إنترنت، وكل أرقامه على موبايلك انت.**
+
+بتدوس على المادة، بتذاكر، وبتوقف. التطبيق بيحسب النهاردة والأسبوع والسلسلة والإحصائيات، ومساعد جوّه التطبيق بيجاوب من أرقامك انت.
+
+**لمن هذا التطبيق؟** لطالب بيمسك موبايله بإيد واحدة وعايز يعرف وقته راح فين، من غير حساب ولا سيرفر ولا تحليلات.
+
+**تركيبه في 30 ثانية:** آيفون — افتح الرابط في Safari، دوس على زرار المشاركة، واختار «إضافة إلى الشاشة الرئيسية». أندرويد — افتحه في Chrome، ومن القائمة اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». بعد أول فتحة بيشتغل من غير نت خالص.
+
+</div>
+
 **A study timer that keeps your own record: every session, every subject, every hour, on your phone, offline.**
 
 Arabic, right to left, installs from the browser like an app. Sessions, breaks, goals, detailed statistics, and an assistant that answers from your own numbers.
@@ -14,23 +26,35 @@ Arabic, right to left, installs from the browser like an app. Sessions, breaks, 
 
 ## Contents
 
-- [What it is](#what-it-is)
-- [Install it](#install-it)
+**For students**
+
+- [Who it is for](#who-it-is-for)
+- [Install it in 30 seconds](#install-it-in-30-seconds)
 - [What it does](#what-it-does)
+- [Privacy, security and offline guarantees](#privacy-security-and-offline-guarantees)
+- [Known limits, by design](#known-limits-by-design)
+
+**For developers**
+
 - [Where it stands now](#where-it-stands-now)
 - [How it was built](#how-it-was-built)
 - [For developers](#for-developers)
 - [Changelog](#changelog)
 
-## What it is
+## Who it is for
 
 Mzakrati (مذاكرتي, "my studying") records study time per subject, session by session, and shows where the hours went.
 
-It is built for a phone held in one hand. Start a session with one tap, stop it with another, and read the day's total without opening anything else. All of it is stored in the browser's own database on the device: no account, no server, no analytics, and no request to any other site.
+لمن هذا التطبيق؟ لطالب عايز يعرف وقته راح فين، بيدوس على المادة وبيذاكر وبيوقف، ومش عايز يفتح إكسل ولا يدفع اشتراك.
 
-It was written for one student's real study routine and is used daily, so it favours a fast tap over a settings screen. The interface is Arabic and right to left only.
+- A student who wants the record to be true: every session with its start and end, and every hour of it accounted for.
+- Someone who studies in short bursts between lectures and wants a session logged in one tap, and fixed later if they forget to stop it.
+- Anyone who wants their history to stay on their own phone, with no account to make and nothing sent anywhere.
+- It is not built for a group: there is no sharing, no class dashboard, and nothing to sign in to.
 
-## Install it
+It is built for a phone held in one hand. Start a session with one tap, stop it with another, and read the day's total without opening anything else. It was written for one student's real study routine and is used daily, so it favours a fast tap over a settings screen. The interface is Arabic and right to left only.
+
+## Install it in 30 seconds
 
 The app is a PWA. It installs from the browser and then opens from its icon like any other app.
 
@@ -69,7 +93,7 @@ After the first load it works with no internet at all. The installed icon also c
 - An **activity breakdown** built from your own notes, so "review" and "problem solving" can be compared.
 - Every chart is tappable: tap a bar or a cell to see the records behind it.
 
-### The assistant
+### The offline assistant
 
 <p align="center"><img src="docs/assistant.png" width="330" alt="The assistant answering from the device's own numbers"></p>
 
@@ -77,14 +101,6 @@ After the first load it works with no internet at all. The installed icon also c
 - It is **offline and deterministic**. It reads nothing from the network and computes from the same numbers on screen.
 - It carries **ten study methods** (Pomodoro, spaced repetition, active recall, Feynman, interleaving, Leitner boxes, sleep, exam triage, focus, summarising notes), each tied to the data point that justifies it.
 - If the assistant file is missing, the app still boots and still tracks. Only the assistant is gone.
-
-### Your data
-
-- **A backup file you can check.** JSON with a SHA-256 checksum over the canonical data, so export, import and export again always agree. Import verifies the checksum first, refuses a file from a newer build, and replaces rather than merges.
-- **Snapshots before anything destructive.** A whole-state copy is taken before every delete and every import, and can be restored from the data card without reloading the page.
-- **CSV export** of sessions and breaks, guarded against spreadsheet formula injection.
-- **An overlap check.** The data card says when two records share minutes, because that is the one way to inflate your own history without noticing.
-- **Save health is visible.** A failed write is retried and reported instead of failing silently while the timer keeps running.
 
 ### On the phone
 
@@ -95,31 +111,61 @@ After the first load it works with no internet at all. The installed icon also c
 - **Updates never happen under your hands**: a new version parks in the waiting state and the page offers a bar that swaps it when you tap.
 - **Every control is at least 44×44**, with haptics and reduced-motion support.
 
+## Privacy, security and offline guarantees
+
+These are properties of the design, not settings: there is nothing to switch on, and nothing to switch off.
+
+**Nothing leaves the device.**
+
+- The history lives in the browser's own database on the phone. There is no account, no sync, no server, no analytics, and no request to any other site.
+- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`. No other origin is allowed anywhere in the app.
+- The fonts are eight `woff2` files (weights 400, 500, 600 and 700, Arabic and Latin subsets) served from the app's own origin, so a page load fetches nothing from a font CDN.
+- The backup file is the only way data leaves the phone, and it leaves because you exported it.
+
+**It works with no internet.**
+
+- The service worker precaches the shell after the first visit, so the app opens offline. A navigation gets 2.5 seconds of network before the cached page paints: the update lands when the network is there, and the app still opens when it is not.
+- Every path is relative (`./...`), so the app runs unchanged from a subpath.
+
+**The data can be checked and undone.**
+
+- **A backup file you can check.** JSON with a SHA-256 checksum (`sha256-<hex>`) over a canonical form of the data, not over the file bytes, so export, import and export again always agree. It catches a truncated or edited file, not a deliberate forgery; a file with no `integrity` field still imports.
+- **Import refuses a newer build** and verifies the checksum before touching anything, then replaces rather than merges.
+- **Snapshots before anything destructive.** A whole-state copy is taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once the store passes 20,000 records, and they restore from the data card without reloading the page.
+- **CSV export** of sessions and breaks, guarded against spreadsheet formula injection: a cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
+- **An overlap check.** The data card says when two records share minutes, because that is the one way to inflate your own history without noticing.
+- **Save health is visible.** It is tracked as `ok`, `degraded` or `failed`; a failed write is retried with backoff and reported instead of failing silently while the timer keeps running.
+- **Errors survive a reload.** They go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
+
+## Known limits, by design
+
+- **Clearing the site's data wipes the history.** The backup file is the way back, and nothing else is.
+- **There is no account**, so there is nothing to sign in to and nothing to sync. Moving to another phone is export, then import.
+- **The record is per browser on that device.** A different browser, or a private window, starts empty.
+- **Arabic only, right to left.** English was removed completely in v20.
+- **The assistant answers only from the numbers it has.** With an empty store it says so instead of naming a figure.
+
 ## Where it stands now
 
 - **The live build is v24.6.11** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **103 self-checks, 0 failures.** `APP.runDiagnostics()` runs them in a scratch database, and the same run also puts the assistant through its corpus: **61 of 61 cases pass, none marked as a known failure**.
-- **Four scripts and a service worker**: `index.html` (11,063 lines, 588 KB, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
-- **The data never leaves the device.** No account, no sync, no analytics: the history lives in this browser on this phone, and the backup file is the only way to move it to another device.
+- **Four scripts and a service worker**: `index.html` (11,063 lines, 588 KB on disk, under the 620 KB ceiling), `assistant.js` (2,203), `storage.js` (420), `ui.js` (171), `sw.js` (180). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
-- **Known limits, by design**: clearing the site's data wipes the history (the backup file is the way back), and with no account there is nothing to sign in to and nothing to sync.
+- **One student's app in daily use.** The first commit is from 15 December 2026 and v24.6.11 landed on 19 December 2026; every release since came from that use.
 
 ## How it was built
 
-The repository's first commit is from 15 December 2026 and v24.6.11 landed on 19 December 2026: 88 commits, and a changelog that runs from v2 to v24.6.11. In order:
+Five stages, and the pivots that survived them:
 
-- **Day one: one file.** The app started as a single `index.html` PWA with a timer, subjects and sessions. No framework, no build step, no dependencies. It still ships as plain files and still has none.
-- **v2 to v4: the cases that hurt.** Live-tick sync, clash checks across sessions and the running timer, a mis-tap discard, a backup nudge, session notes and targets, the day goal and the streak badge. Then guards around switching subjects mid-session, a past-break button, and an import that always asks when a timer is running.
-- **v5 to v10: the design pass.** An iOS dark redesign and the statistics screen; IBM Plex Sans Arabic, cached for offline use; micro-interactions and haptics; then Obsidian Black and Royal Gold, squircle dials, capsule charts and the seven-day strip. The icons were redrawn to match, including maskable ones.
-- **v11: the storage rewrite.** Records moved to IndexedDB, one per key, with aggregates computed once instead of scanning the history. The service worker and a content security policy were hardened in the same pass.
-- **v12 to v16.1: the assistant and the languages.** Break targets, system notifications, weekly goals, the activity breakdown, period navigation, then the local study assistant and an English toggle. The assistant grew a corpus of cases that runs against a fixture state, v15 moved the font onto the app's own origin so nothing is fetched from another site, and v16.1 closed the last of the English coverage.
-- **v18: the correction.** A full pass against a written contract: 32 items and 108 checks, closing the gap between what the app says and what it does, and every tap target brought to 44×44.
-- **v20 to v23.5: subtraction and fit.** English was removed completely (Arabic only, right to left); the summary image arrived; the backup banner went; responsive sizes were done in CSS alone; the dial ring and its label were put on one centre; and the assistant stopped asking an API anything and computed from the device's numbers.
-- **v24 to v24.5: the split.** The assistant moved to `assistant.js` to keep `index.html` under its size ceiling, the version and the cache name started reporting the real build, and the assistant became a floating button. v24.5 was sixteen fixes, mostly around deletes that came back and answers that guessed.
-- **v24.6: the rewrite that was rolled back.** An infrastructure rewrite shipped as v24.6, and the history and the streak stopped showing. Two hotfixes did not settle it, so the whole thing was reverted to v24.5, which is what `Revert to v24.5` in the history is.
-- **v24.6.3 to v24.6.5: the same rewrite, landed properly.** Storage moved out to `storage.js` with a per-day rollup, errors were contained instead of blanking a screen, then eleven defects were fixed in v24.6.4, and two more in v24.6.5: a break's minutes no longer count as study time, and a read that throws no longer opens the app as a new install.
-- **v24.6.6 to v24.6.8: the numbers, checked against the records.** Sixteen defects in one round (breaks missing from every window but all time, a session that crosses midnight counted twice, goals that would not clear, a backup that would not import), then a backup that imports again and counts that stop at the current moment, then eighteen questions that now answer instead of «مش فاهم السؤال ده» and a peak hour that no longer invents itself.
-- **v24.6.9 to v24.6.11: the assistant's dayparts, and a layout that could not be measured twice.** The night window was made to run past midnight, the comparison grew a third window so the afternoon is no longer invisible, and the statistics chart stopped reserving `4ch` for a label that is not a digit. That last one was a one-in-eleven diagnostics failure: it passed by 0.4 px with the web font loaded and failed while the fallback was still painting.
+| Stage | Releases | What changed | What survived it |
+| --- | --- | --- | --- |
+| 1. One file | v1, 15 December 2026 | A single `index.html` PWA with a timer, subjects and sessions. No framework, no build step, no dependencies. | It still ships as plain files and still has none. |
+| 2. The design pass | v2–v10 | The cases that hurt first (live-tick sync, clash checks, mis-tap discard, notes and targets, the streak badge), then the look: IBM Plex Sans Arabic cached for offline use, haptics, then Obsidian Black and Royal Gold, squircle dials, capsule charts, the seven-day strip, and icons redrawn to match, maskable ones included. | The palette and the geometry are still the app's identity. |
+| 3. The storage rewrite | v11 | Records moved to IndexedDB, one per key, with aggregates computed once instead of scanning the history. The service worker and a content security policy were hardened in the same pass. | A save costs the change, not the history. |
+| 4. The assistant, and subtraction | v12–v23.5 | Break targets, system notifications, weekly goals, the activity breakdown, period navigation, then the local study assistant and its corpus. An English toggle arrived in v14 and v20 removed it completely (Arabic only, right to left). v15 moved the font onto the app's own origin, v18 closed a 32-item contract pass that made the app do what it says, v21 added the summary image, v22 removed the backup banner, v23 did responsive sizes in CSS alone, and v23.5 made the assistant compute from the device's own numbers instead of asking an API anything. | The assistant answers offline, and the page no longer carries a layer nobody used. |
+| 5. The split, and the hardening | v24–v24.6.11, 19 December 2026 | The assistant moved to `assistant.js` so `index.html` stays under its 620 KB ceiling, the version and the cache name started reporting the real build, and the assistant became a floating button; v24.5 was sixteen fixes, mostly around deletes that came back and answers that guessed. Then v24.6's infrastructure rewrite was rolled back to v24.5, and v24.6.3 landed the same rewrite properly with `storage.js` and a per-day rollup, followed by the defect rounds of v24.6.4 to v24.6.8, the assistant's dayparts in v24.6.9 and v24.6.10, and the chart gutter in v24.6.11. | The rewrite is only good if the history and the streak survive it. |
+
+**The v24.6 lesson.** v24.6 shipped an infrastructure rewrite and the history and the streak stopped showing. Two hotfixes did not settle it, so the whole thing was reverted to v24.5, which is what `Revert to v24.5` in the history is. The same rewrite came back in v24.6.3 with the storage layer moved out, a per-day rollup written in the same transaction as the records it describes, and a check that reads a day window through the live rollup and compares it with the same records scanned, which is the path the sixteen defects of v24.6.6 had hidden in.
 
 ## For developers
 
@@ -127,14 +173,14 @@ The whole app is four scripts and a service worker. There is no build step and n
 
 ### Start here
 
-Read these in this order and the rest follows. Line numbers are from v24.6.11.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.6.11. Line numbers are deliberately left out: they move with every release, and the names do not.
 
-1. **`index.html:8204` `boot()`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
-2. **`index.html:4604` `render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
-3. **`index.html:3201` `persist()`, `:3220` `flushPersist()`, `:2457` `writeDelta()`**: how a tap becomes a stored record. The write is a delta, never a rewrite of the history.
-4. **`index.html:3044` `hydrateState()` and `:2341` `loadAll()`**: how the stored history becomes the live state, including what happens when the read fails.
-5. **`index.html:5349` `renderStats()` with `:3812` `periodStats()`**: how the numbers on the statistics screen are computed.
-6. **`index.html:9219` `runDiagnosticsInner()`**: the checks. If you change something, this is where you prove it still works.
+1. **`boot()` in `index.html`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
+2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
+3. **`persist()`, `flushPersist()` and `writeDelta()`**: how a tap becomes a stored record. The write is a delta, never a rewrite of the history.
+4. **`hydrateState()` and `loadAll()`**: how the stored history becomes the live state, including what happens when the read fails.
+5. **`renderStats()` with `periodStats()`**: how the numbers on the statistics screen are computed.
+6. **`runDiagnosticsInner()`**: the checks. If you change something, this is where you prove it still works.
 7. **`assistant.js`**, then **`storage.js`**, then **`ui.js`**, then **`sw.js`**: each has a header that states what it owns and what it deliberately does not.
 
 ### The repository
@@ -228,7 +274,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 `BOT_CORPUS` holds 61 cases, 60 questions and one three-turn sequence, each with the intent, the facts the answer must contain and the fixture state it runs against. All 61 pass, and the diagnostics' `assistant-corpus` check prints the count, so a case that starts failing cannot hide behind a green suite.
 
-### When something goes wrong
+### Diagnostics and safe mode
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
@@ -237,7 +283,7 @@ Two engines answer, and the ownership is declared rather than implied:
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
 
-### Release rule
+### Release rules
 
 One release touches four literals in one commit, so they cannot disagree:
 
@@ -250,6 +296,8 @@ The app compares the assistant's `version` against `APP_VERSION` at boot and log
 
 **Log rule**: every release gets a `### vN` heading, its first bullet is always the cache name, and after it a bullet for each change the user sees or feels. No bullet without code that changes with it.
 
+**Where the log lives**: this page keeps the latest three releases open and the rest folded. From here on, releases older than the latest three are recorded in `CHANGELOG.md` rather than folded into this page, so the page stays readable and the history stays searchable.
+
 ### Run it locally
 
 ```sh
@@ -260,7 +308,7 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.11**. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with. The six most recent are open; the rest are folded by series.
+Latest release **v24.6.11**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
 
 ### v24.6.11: the chart's gutter is measured from its own label
 - Cache `mzakerati-v24.6.11`: the «المتوسط» label on the statistics chart reserves its own width instead of `4ch`. `4ch` is the width of a digit in the bars' font, not the width of that label in its own font at 11px, so the reserve was 45.6px for a 46px label: it cleared the last column by 0.4px with IBM Plex loaded, and the label was 6.3px wider than the reserve while the fallback font was still painting (`font-display:swap`), which put it on top of a column. The gutter is now measured from the label at paint time and re-measured once the web font has loaded, so the label cannot reach a column in any font or language.
@@ -273,6 +321,9 @@ Latest release **v24.6.11**. Every release has its own entry, newest first, and 
 ### v24.6.9: the night window runs past midnight
 - Cache `mzakerati-v24.6.9`: «الصبح ولا بالليل» counts the hours after midnight. The night window stopped at 11 م, so a session at 1-3 ص fell in neither window and the answer still named a side: «بالليل · 0د · 0د», with both lines reading zero. The night window is 5 م to 4 ص now, and each line prints the same bounds its total is counted from.
 - The answer claims no side when there is nothing to compare. An empty store, or study that sits only in the afternoon, says «مفيش بيانات» with the all-study total beside it, and two equal windows say «زي بعض» instead of handing the night the win.
+
+<details>
+<summary><b>v24.6.8 → v24.6.3 — the numbers, checked against the records</b></summary>
 
 ### v24.6.8: eighteen questions answer, and the peak hour stops inventing itself
 - Cache `mzakerati-v24.6.8`: eighteen ordinary questions answer instead of «مش فاهم السؤال ده». The assistant's newer engine already built the answer, but the router's ownership map did not list those intents, so the reply was thrown away and the older engine answered that it did not understand the question. «عدد الجلسات», «بتحسن؟», «منتظم؟», «اطول جلسة», «اقل يوم», «كام استراحة», «متوسط في اليوم» and eleven more now answer.
@@ -303,9 +354,6 @@ Latest release **v24.6.11**. Every release has its own entry, newest first, and 
 - The assistant sheet can no longer take the app down with it: a missing element is reported in the error ring and the tracker boots normally.
 - The first load now claims the offline shell immediately; an update still waits for the "new version" bar.
 - The diagnostics gained a check that reads a day window through the live rollup and compares it with the same records scanned, which is the path the sixteen defects hid in.
-
-<details>
-<summary><b>v24.6.5 → v24.6.3 — the rewrite lands</b></summary>
 
 ### v24.6.5: a break counts as a break
 - Cache `mzakerati-v24.6.5`: a break's minutes go to the break total instead of the study total. Recording one used to add its length to the day's study time and to the day's session count, and to the all-time figures, until the day's totals were rebuilt; deleting one took the minutes off study instead.
