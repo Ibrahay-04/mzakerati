@@ -267,6 +267,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
     for(var k in all.byDay){ if(all.byDay[k] > bestMs){ bestMs = all.byDay[k]; bestKey = k; } }
     var peak = -1;
     for(var h = 0; h < 24; h++){ if(peak < 0 || all.byHour[h] > all.byHour[peak]) peak = h; }
+    // v24.6.8: an hour with no minutes is not a peak. The loop above always
+    // ends on an hour, so the "no data yet" guards that read kn.peak were dead
+    // and a store with no sessions answered «12 ص · 0د».
+    if(peak >= 0 && !(all.byHour[peak] > 0)) peak = -1;
     var subs = [], list = st.subjects.filter(function(x){ return !x.archived; });
     // D-06: activityBreakdown() groups the notes of the week's records, so it
     // needs the per-record list (cur.study.items), which periodStats only builds
@@ -648,7 +652,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       (deadlineDays > 0 ? deadlineDays + ' days left' : 'no deadline') +
       ' · ' + (count > 0 ? ses2(count, true) + ' of ' + dur2(len, true) : dur2(len, true)) +
       ', with ' + dur2(restMs, true) + ' of rest ' + restTagEn));
-    r.steps.push(S(whenAr + ' — حطّ الجزء الصعب هناك', whenEn + ' — put the hard part there'));
+    if(win.ok || kn.peak >= 0) r.steps.push(S(whenAr + ' — حطّ الجزء الصعب هناك', whenEn + ' — put the hard part there'));
     r.steps.push(S('راحة ' + rest + ' د كل ' + Math.round(len / 60000) + ' د مذاكرة ' + restTagAr,
       rest + ' minutes of rest per ' + Math.round(len / 60000) + ' minutes of study ' + restTagEn));
     r.lines.push({ k: S('طول الجلسة', 'Session length'), v: S(dur2(len, false) + ' ' + lenTagAr, dur2(len, true) + ' ' + lenTagEn) });
@@ -1049,7 +1053,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
 
     // ---- 7. longest session -------------------------------------------
-    if(bIn(t, ['اطول جلسه', 'اطول جلسة', 'اقصر جلسه', 'اقصر جلسة'])){
+    if(bIn(t, ['اطول جلسه', 'اطول جلسة'])){
       var acc = deps.accStudy(st, W.from, W.to, now);
       var best = 0, bestId = null, ii;
       for(ii = 0; ii < st.sessions.length; ii++){
@@ -1758,7 +1762,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         r.head = { label: S('أكتر نشاط', 'Top activity'), value: S(rows[0].name, actEn[rows[0].name] || rows[0].name), unit: S(deps.pctTxt(rows[0].pct), deps.pctTxt(rows[0].pct)) };
         for(var ai = 0; ai < Math.min(4, rows.length); ai++){
           r.lines.push({ k: S(rows[ai].name, actEn[rows[ai].name] || rows[ai].name),
-            v: S(deps.fmtDur(rows[ai].ms) + ' · ', enDur(rows[ai].ms) + ' · ') + deps.pctTxt(rows[ai].pct) });
+            v: S(deps.fmtDur(rows[ai].ms) + ' · ' + deps.pctTxt(rows[ai].pct), enDur(rows[ai].ms) + ' · ' + deps.pctTxt(rows[ai].pct)) });
         }
       }
       r.slots = { period: 'week', subject: null };
@@ -1848,7 +1852,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         var med = botMedianSession(kn);
         tie = S('متوسط جلستك ' + dur2(med, false) + '، فخليها ' + Math.round(med / 60000) + ' + راحة ' + Math.max(5, Math.round((kn.restPerHour || 5 * 60000) / 60000)) + ' د.',
           'Your median session is ' + dur2(med, true) + ', so keep it at ' + Math.round(med / 60000) + ' plus ' + Math.max(5, Math.round((kn.restPerHour || 5 * 60000) / 60000)) + ' minutes of rest.');
-      }else if(want.tie === 'peak'){
+      }else if(want.tie === 'peak' && kn.peak >= 0){
         tie = S('أعلى تركيز عندك ' + botPeakLabel(kn, false) + '، حطّ الجزء الصعب هناك.', 'Your focus peaks ' + botPeakLabel(kn, true) + '; put the hard part there.');
       }else if(want.tie === 'least'){
         var lz = kn.subs.filter(function(x){ return !x.archived; }).slice().sort(function(a, b){ return a.weekMs - b.weekMs; })[0];
@@ -1932,7 +1936,12 @@ window.MZK_ASSIST_FACTORY = function(deps){
     'least-subject': 'new', 'last-studied': 'legacy', 'rest-ratio': 'legacy',
     'week-goal': 'legacy', 'backup-status': 'legacy', 'records': 'legacy',
     'tags': 'legacy', 'compare': 'new', 'start': 'legacy', 'stop': 'legacy',
-    'break': 'legacy', 'method': 'legacy', 'unknown': 'legacy', 'honest': 'legacy'
+    'break': 'legacy', 'method': 'legacy', 'unknown': 'legacy', 'honest': 'legacy',
+    // v24.6.8: the new engine answers these, and the map did not say so, so its
+    // reply was discarded and the legacy engine answered «مش فاهم السؤال ده».
+    'longest': 'new', 'worst-day': 'new', 'avg': 'new', 'trend': 'new', 'daypart': 'new',
+    'start-hour': 'new', 'weekday': 'new', 'regular': 'new', 'rank': 'new', 'gaps': 'new',
+    'count': 'new', 'goal-subject': 'new', 'projection': 'new', 'streak-break': 'new'
   };
   // The key a reply is routed by: the intent, plus the period when the intent
   // itself is split between the engines.
@@ -2144,7 +2153,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.6.7',
+    version: 'v24.6.8',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

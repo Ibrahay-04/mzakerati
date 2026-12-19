@@ -1772,7 +1772,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.6.7';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.6.8';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -5404,7 +5404,7 @@
     html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
       '<span>سلسلة الأيام</span>' + lvlPill + '</div>' +
       '<div class="smeter">' +
-        '<div class="sTop"><span>بداية السلسلة</span><span>7 أيام متواصلة</span></div>' +
+        '<div class="sTop"><span>دورة الأسبوع</span><span>' + dayCount(7) + '</span></div>' +
         '<div class="sBars">' + pills + '</div>' +
         (wksDone ? '<div class="wkRow" aria-hidden="true">' + new Array(wksDone + 1).join('<i></i>') + '</div>' : '') +
         '<div class="sFoot"><span>سلسلة الأيام الحالية <b>' + dayCount(stk.current) + '</b></span>' +

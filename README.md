@@ -239,7 +239,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.6.7**.
+Latest release **v24.6.8**.
+
+### v24.6.8: eighteen questions answer, and the peak hour stops inventing itself
+- Cache `mzakerati-v24.6.8`: eighteen ordinary questions answer instead of «مش فاهم السؤال ده». The assistant's newer engine already built the answer, but the router's ownership map did not list those intents, so the reply was thrown away and the older engine answered that it did not understand the question. «عدد الجلسات», «بتحسن؟», «منتظم؟», «اطول جلسة», «اقل يوم», «كام استراحة», «متوسط في اليوم» and eleven more now answer.
+- «الانشطة بتاعتي» shows each activity's time and share again: the row's value was a string built out of a text object, so the sheet printed the activity name with an empty value beside it, and a copy of the answer carried «[object Object]».
+- A store with no sessions is no longer told its peak hour is «12 ص». The peak loop always landed on an hour, so the "no data yet" guards were unreachable, and every empty answer named midnight; the focus answer and the plan step that name an hour now stay quiet until there is one.
+- The streak card no longer contradicts itself: «بداية السلسلة · 7 أيام متواصلة» sat above «سلسلة الأيام الحالية يومين». The line names the meter now — «دورة الأسبوع · 7 أيام» — which is what the seven segments measure.
 
 ### v24.6.7: a backup that imports, and counts that stop at now
 - Cache `mzakerati-v24.6.7`: a backup this app exported is importable again. Any subject whose colour was written in capitals made the file's own checksum disagree with the reader, and the app called its own file «الملف متغيّر أو ناقص». Files exported before this build import too, so a backup taken on v24.6.6 is not lost.
