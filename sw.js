@@ -21,7 +21,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.8.24';
+var CACHE = 'mzakerati-v24.8.25';
 var ASSETS = [
   './',
   './index.html',
@@ -111,8 +111,11 @@ self.addEventListener('notificationclick', function(e){
 self.addEventListener('activate', function(e){
   var preload = Promise.resolve();
   try{
-    if(self.registration.navigationPreload && self.registration.navigationPreload.enable){
-      preload = self.registration.navigationPreload.enable().catch(function(){});
+    // Navigation is cache-first from this version's cache, so a preload
+    // response would never be consumed; disable it instead of wasting
+    // a network request on every navigation.
+    if(self.registration.navigationPreload && self.registration.navigationPreload.disable){
+      preload = self.registration.navigationPreload.disable().catch(function(){});
     }
   }catch(err){}
   e.waitUntil(
