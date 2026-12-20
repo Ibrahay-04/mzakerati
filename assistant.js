@@ -372,7 +372,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // day goal leaked into fixture answers and the corpus judged the fixture
     // by his settings instead of by the state it was handed.
     var ownNum = function(k){
-      return st && typeof st[k] === 'number' && isFinite(st[k]) ? st[k] : null;
+      return st && typeof st[k] === 'number' && isFinite(st[k]) ? Math.max(0, st[k]) : null;
     };
     var dayGoal = ownNum('dayGoal'), weekGoal = ownNum('weekGoal'), lastExport = ownNum('lastExport');
     if(dayGoal === null) dayGoal = deps.dayGoal ? deps.dayGoal() : 0;

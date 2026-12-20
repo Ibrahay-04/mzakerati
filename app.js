@@ -10297,8 +10297,8 @@
       // still proves the shipped restore path goes through the gate.
       var body = String(restoreSnapshot);
       var gateBody = String(safetyGate);
-      add('restore-needs-snapshot', body.indexOf('safetyGate(') > -1 && gateBody.indexOf('onCancel') > -1,
-        body.length ? ('restore asks first: ' + (body.indexOf('safetyGate(') > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel') > -1)) : 'restoreSnapshot body not found');
+      add('restore-needs-snapshot', body.indexOf("safetyGate('pre-restore'") > -1 && gateBody.indexOf('onCancel()') > -1,
+        body.length ? ('restore asks first: ' + (body.indexOf("safetyGate('pre-restore'") > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel()') > -1)) : 'restoreSnapshot body not found');
     });
 
     // R2.7: a subject name that is also markup cannot break the reply. Names are
@@ -12143,6 +12143,10 @@
     (function(){
       fresh();
       var now = Date.now(), st = botFx('F1', now);
+      // This check is about the LIVE path: a fixture carries zero goals of
+      // its own now, so drop them and let the answer read the device
+      // settings exactly as the home screen does.
+      delete st.dayGoal; delete st.weekGoal; delete st.lastExport;
       var g = dayGoal();
       var r = botAnswer('هدف اليوم كام؟', st, now, {});
       var pl = botPlain(r, false);
