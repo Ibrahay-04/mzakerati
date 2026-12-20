@@ -149,7 +149,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 - **This build is v24.8.18** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 175-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (188 lines, 15,595 bytes on disk), `styles.css` (1,599 lines, 98,589 bytes), `app.js` (13,176 lines, 709,034 bytes), `assistant.js` (3,599 lines, 260,685 bytes), `storage.js` (673 lines, 35,541 bytes), `ui.js` (298 lines, 15,829 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (188 lines, 15,595 bytes on disk), `styles.css` (1,599 lines, 98,589 bytes), `app.js` (13,186 lines, 709,570 bytes), `assistant.js` (3,599 lines, 260,685 bytes), `storage.js` (673 lines, 35,541 bytes), `ui.js` (298 lines, 15,829 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -189,7 +189,7 @@ Read these in this order and the rest follows. The structure below is the one th
 | --- | --- | --- |
 | `index.html` | 188 lines (15,595 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
 | `styles.css` | 1,599 lines (98,589 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 13,176 lines (709,034 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `app.js` | 13,186 lines (709,570 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
 | `storage.js` | 673 lines (35,541 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
