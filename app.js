@@ -5244,12 +5244,16 @@
   function syncChartGutter(root){
     try{
       var host = root || document;
-      var bars = host.querySelector('.bars'), lbl = host.querySelector('.avgLine span');
-      if(!bars || !lbl) return 0;
+      var wrap = host.querySelector('.chartWrap'), lbl = host.querySelector('.avgLine span');
+      if(!wrap || !lbl) return 0;
       var w = lbl.getBoundingClientRect().width;
       if(!(w > 0)) return 0;
       var g = Math.ceil(w) + 4;                 // the label's width, plus a breath
-      bars.style.paddingRight = g + 'px';
+      // The reserve sits OUTSIDE the scrolling bars. Padding at the end of
+      // the scroll content (the old home for it) reserves nothing on screen
+      // once the 44px columns overflow sideways: the first columns slide
+      // under the fixed label, which is the overlap seen on a real device.
+      wrap.style.setProperty('--chart-gutter', g + 'px');
       return g;
     }catch(e){ return 0; }
   }
@@ -11210,15 +11214,13 @@
     // R1.5: a restore asks before it replaces the history, and a pre-restore
     // snapshot that did not land is not a safety net.
     step(function(){
-      var src = '';
-      var ss = document.getElementsByTagName('script');
-      for(var i = 0; i < ss.length; i++) src += ss[i].textContent || '';
-      var at = src.indexOf('function restoreSnapshot(');
-      var body = at > -1 ? src.slice(at, src.indexOf('\n  function ', at + 1)) : '';
-      var gate = src.indexOf('function safetyGate(');
-      var gateBody = gate > -1 ? src.slice(gate, src.indexOf('\n  function ', gate + 1)) : '';
-      add('restore-needs-snapshot', body.indexOf('safetyGate(') > -1 && gateBody.indexOf('onCancel') > -1,
-        body.length ? ('restore asks first: ' + (body.indexOf('safetyGate(') > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel') > -1)) : 'restoreSnapshot body not found');
+      // The app code lives in external app.js since v24.8.16, so inline
+      // script text is empty; read the functions themselves instead. This
+      // still proves the shipped restore path goes through the gate.
+      var body = String(restoreSnapshot);
+      var gateBody = String(safetyGate);
+      add('restore-needs-snapshot', body.indexOf("safetyGate('pre-restore'") > -1 && gateBody.indexOf('onCancel()') > -1,
+        body.length ? ('restore asks first: ' + (body.indexOf("safetyGate('pre-restore'") > -1) + ', the gate can answer no: ' + (gateBody.indexOf('onCancel()') > -1)) : 'restoreSnapshot body not found');
     });
 
     // R2.7: a subject name that is also markup cannot break the reply. Names are
@@ -13414,6 +13416,10 @@
     (function(){
       fresh();
       var now = Date.now(), st = botFx('F1', now);
+      // This check is about the LIVE path: a fixture carries zero goals of
+      // its own now, so drop them and let the answer read the device
+      // settings exactly as the home screen does.
+      delete st.dayGoal; delete st.weekGoal; delete st.lastExport;
       var g = dayGoal();
       var r = botAnswer('هدف اليوم كام؟', st, now, {});
       var pl = botPlain(r, false);
@@ -13506,10 +13512,9 @@
     // after it was cleared. Both are pure: no storage, no fake state left over.
     (function(){
       var intent = goIntent('?go=start'), stats = goIntent('?go=stats'), none = goIntent('?x=1');
-      var src = '', ss = document.getElementsByTagName('script');
-      for(var i = 0; i < ss.length; i++) src += ss[i].textContent || '';
-      var at = src.indexOf('function handleGo(');
-      var body = at > -1 ? src.slice(at, src.indexOf('\n  function ', at + 1)) : '';
+      // External app.js since v24.8.16: inline script text no longer holds
+      // the code, so inspect the shipped function itself.
+      var body = String(handleGo);
       add('launch-no-autostart',
         intent === 'start' && stats === 'stats' && !none && body.length > 0 &&
         body.indexOf('startSubject') < 0 && body.indexOf('toggleBreak') < 0,
@@ -13561,12 +13566,46 @@
   // logs and settings-bearing meta included) is dumped and hashed before
   // and after; a same-count change to epoch/tomb/meta cannot hide.
   function realDump(){
-    return STORAGE.idbOpen().then(function(d){
-      if(!d) return null;
-      return new Promise(function(res){
-        var names = ['state', 'snapshots', 'snapshotMeta', 'meta', 'subjects', 'sessions', 'breaks', 'rollup', 'logs'];
-        var out = {}, pending = names.length, failed = false;
-        names.forEach(function(n){
+    // Read the real database directly, at whatever version it actually is.
+    // Going through STORAGE.idbOpen() made this return null on a real device:
+    // that open asks for DB_VERSION, so an upgrade blocked by another tab (or
+    // a store the older database does not have yet, like snapshotMeta before
+    // v4) answered null, and purity reported "null -> null" instead of
+    // measuring anything. Opening without a version never upgrades and never
+    // blocks on one; the stores that exist are dumped, the expected ones
+    // that do not are marked missing, and the version is part of the dump,
+    // so an upgrade landing mid-run still changes the signature.
+    return new Promise(function(res){
+      var IDB = window.indexedDB;
+      if(!IDB){ res({ __error: 'no indexedDB' }); return; }
+      var settled = false, created = false;
+      function done(v){ if(!settled){ settled = true; res(v); } }
+      var req;
+      try{ req = IDB.open(DB_NAME); }catch(e){ done({ __error: 'open threw: ' + (e && e.message) }); return; }
+      var timer = setTimeout(function(){ done({ __error: 'open timed out (blocked?)' }); }, 2500);
+      req.onupgradeneeded = function(e){
+        // The database does not exist: abort rather than create one just to
+        // prove diagnostics wrote nothing.
+        created = true;
+        try{ e.target.transaction.abort(); }catch(err){}
+      };
+      req.onblocked = function(){ clearTimeout(timer); done({ __error: 'open blocked by another connection' }); };
+      req.onerror = function(){
+        clearTimeout(timer);
+        done(created ? { __absent: true } : { __error: 'open failed: ' + (req.error && req.error.message) });
+      };
+      req.onsuccess = function(){
+        clearTimeout(timer);
+        var d = req.result;
+        if(settled){ try{ d.close(); }catch(e){} return; }
+        var expected = ['state', 'snapshots', 'snapshotMeta', 'meta', 'subjects', 'sessions', 'breaks', 'rollup', 'logs'];
+        var present = [];
+        for(var i = 0; i < d.objectStoreNames.length; i++) present.push(d.objectStoreNames[i]);
+        var out = { __version: d.version, __stores: present.slice().sort() };
+        var pending = present.length, failed = null;
+        expected.forEach(function(n){ if(present.indexOf(n) < 0) out[n] = { __missing: true }; });
+        if(!pending){ try{ d.close(); }catch(e){} done(out); return; }
+        present.forEach(function(n){
           try{
             var os = d.transaction(n, 'readonly').objectStore(n);
             var allReq = os.getAll(), keyReq = os.getAllKeys();
@@ -13574,21 +13613,28 @@
             function maybe(){
               if(vals === null || keys === null) return;
               var rows = [];
-              for(var i = 0; i < keys.length; i++) rows.push([String(keys[i]), vals[i]]);
+              for(var j = 0; j < keys.length; j++) rows.push([String(keys[j]), vals[j]]);
               rows.sort(function(a, b){ return a[0] < b[0] ? -1 : 1; });
               out[n] = rows;
-              if(--pending === 0) res(failed ? null : out);
+              if(--pending === 0){ try{ d.close(); }catch(e){} done(failed ? { __error: failed } : out); }
             }
             allReq.onsuccess = function(){ vals = allReq.result || []; maybe(); };
             keyReq.onsuccess = function(){ keys = keyReq.result || []; maybe(); };
-            allReq.onerror = keyReq.onerror = function(){ failed = true; vals = []; keys = []; maybe(); };
-          }catch(e){ failed = true; out[n] = []; if(--pending === 0) res(null); }
+            allReq.onerror = keyReq.onerror = function(){
+              failed = 'read failed: ' + n; vals = []; keys = []; maybe();
+            };
+          }catch(e){
+            failed = 'read threw: ' + n + ': ' + (e && e.message);
+            if(--pending === 0){ try{ d.close(); }catch(err){} done({ __error: failed }); }
+          }
         });
-      });
+      };
     });
   }
   function dumpSig(dump){
     if(!dump) return null;
+    if(dump.__error) return 'error: ' + dump.__error;
+    if(dump.__absent) return 'absent';
     var text = JSON.stringify(dump), h = 5381;
     for(var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
     return text.length + ':' + h.toString(36);
@@ -13641,7 +13687,7 @@
         var sigAfter = dumpSig(after);
         var lsAfter = lsDump(), lsSame = JSON.stringify(lsAfter) === JSON.stringify(lsBefore);
         var globalsSame = stateSig(store) === storeSigBefore;
-        result.results.push({ name: 'diagnostics-pure', ok: !!sigBefore && sigBefore === sigAfter && lsSame && globalsSame,
+        result.results.push({ name: 'diagnostics-pure', ok: !!sigBefore && sigBefore.indexOf('error:') !== 0 && sigBefore === sigAfter && lsSame && globalsSame,
           detail: 'real store content ' + sigBefore + ' -> ' + sigAfter + ' · browser storage ' + (lsSame ? 'unchanged' : 'CHANGED') + ' · live globals ' + (globalsSame ? 'restored' : 'CHANGED') });
         var p = 0;
         for(var i = 0; i < result.results.length; i++) if(result.results[i].ok) p++;

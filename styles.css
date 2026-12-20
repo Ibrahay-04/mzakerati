@@ -523,12 +523,12 @@
   .kv .it.t-blue .ico{background:rgba(127,179,232,.16);color:var(--blue)}
 
   /* ---------- stats: daily chart ---------- */
-  .chartWrap{position:relative;margin-top:8px}
+  .chartWrap{position:relative;margin-top:8px;padding-right:var(--chart-gutter,calc(4ch + 12px))}
   .chartWrap .yTop{
-    position:absolute;right:0;top:-15px;font-size:11px;color:var(--muted-2);
+    position:absolute;right:var(--chart-gutter,calc(4ch + 12px));top:-15px;font-size:11px;color:var(--muted-2);
     font-variant-numeric:tabular-nums;letter-spacing:0;pointer-events:none;
   }
-  .chartWrap .grid{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+  .chartWrap .grid{position:absolute;top:0;bottom:0;left:0;right:var(--chart-gutter,calc(4ch + 12px));display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
   .chartWrap .grid i{display:block;border-top:1px dashed rgba(255,255,255,.09)}
   .bars{display:flex;align-items:flex-end;gap:4px;height:var(--bars-h);direction:ltr;position:relative;z-index:2;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
   .bars .col{
@@ -554,9 +554,9 @@
     z-index:4;
   }
   /* v19 (item 27): the gutter follows the label's own width in either language
-     instead of a 40px constant that the label already outgrew. */
-  .bars{padding-right:calc(4ch + 12px)}
-  .bars.span30{padding-right:calc(4ch + 12px)}
+     instead of a 40px constant that the label already outgrew. It is reserved
+     on .chartWrap, outside the scrolling .bars: end-of-scroll padding left
+     the fixed label painted over the first overflowing columns. */
   .axis{display:flex;justify-content:space-between;font-size:var(--fs-xs);color:var(--muted-2);margin-top:8px;font-variant-numeric:tabular-nums;direction:ltr}
   .seg{display:flex;gap:0;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:var(--r-pill);padding:4px}
   .seg button{

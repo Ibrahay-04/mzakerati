@@ -149,7 +149,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 - **This build is v24.8.19** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 184-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,613 lines, 99,480 bytes), `app.js` (13,894 lines, 746,585 bytes), `assistant.js` (3,763 lines, 271,973 bytes), `storage.js` (727 lines, 38,737 bytes), `ui.js` (306 lines, 16,236 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,613 lines, 99,692 bytes), `app.js` (13,940 lines, 749,382 bytes), `assistant.js` (3,796 lines, 273,954 bytes), `storage.js` (727 lines, 38,737 bytes), `ui.js` (306 lines, 16,236 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -188,17 +188,17 @@ Read these in this order and the rest follows. The structure below is the one th
 | File | Size | What it owns |
 | --- | --- | --- |
 | `index.html` | 210 lines (17,824 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
-| `styles.css` | 1,613 lines (99,480 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 13,894 lines (746,585 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `styles.css` | 1,613 lines (99,692 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
+| `app.js` | 13,940 lines (749,382 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
 | `storage.js` | 727 lines (38,737 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 306 lines (16,236 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 3,763 lines (271,973 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `assistant.js` | 3,796 lines (273,954 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 189 lines (8,462 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
-| `README.md` | 592 lines (82,432 bytes) | This page. |
+| `README.md` | 593 lines (83,070 bytes) | This page. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -341,6 +341,7 @@ Latest release **v24.8.19**. The three most recent releases are open; the rest a
 - Cache `mzakerati-v24.8.17`: every subject can carry its own lesson list — add one at a time or a block of lines, rename, reorder, and mark each «لسه» / «بذاكره» / «خلص» / «محتاج مراجعة». Progress («خلصت 7 من 10») shows on the home card, the subjects screen and in the lesson sheet, and the assistant answers «خلصت كام درس فيزياء؟», «ايه اللي فاضل في كيميا؟» and «دروسي وصلت لفين؟» from the same list. Starting a lesson runs the ordinary timer tied to it, stopping may ask «خلصت الدرس؟» without ever blocking the stop, and sessions show and search by their lesson's title. One warning in plain words: backups are a one-way door from this build — a backup file written by v24.8.17 will not import into an older build, while every older backup still imports here.
 - Storage without a database bump: lessons live in a `meta/lessons` record written in the same transaction as the records around them, schema 4 is a stamp-only migration, and deleting a lesson tombstones it like any record, so undo restores the exact lesson and its sessions re-link. Deleting a subject warns with its lesson count and tombstones them with it; archiving keeps them hidden until the subject returns. Statistics definitions are untouched and lessons add no minutes.
 - Backup canon 5 covers lessons, `lid` and the extended counts, chunked and unchunked byte-identical; tampered or downgraded files are refused and canon 2/3/4 files still import. The assistant corpus is 168 cases, including lesson progress, remaining, summary, the empty answer, numbered-subject ambiguity, and the duration question that must not be stolen.
+- Diagnostics on a real device (138/145 on v24.8.16) found checks judging the wrong thing, fixed here without weakening them: corpus fixtures now carry their own zero general goals instead of leaking the device settings into fixture answers, the two source checks read the shipped functions instead of inline script text that the v24.8.16 split emptied, the average label gutter is reserved outside the scrolling chart so overflowing columns cannot slide under it, and the purity dump reads the real database at its actual version (marking stores an older database does not have yet) instead of reporting null when an upgrade is blocked.
 
 ### v24.8.16: the shell is a shell
 
