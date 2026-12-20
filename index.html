@@ -66,6 +66,7 @@
   <div class="field"><label for="subjGoal">هدف يومي بالدقايق (اختياري)</label><input id="subjGoal" aria-describedby="subjErr" type="number" inputmode="numeric" min="0" max="1440" step="5" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
   <div class="field"><label for="subjWeeklyGoal">هدف أسبوعي بالدقايق (اختياري)</label><input id="subjWeeklyGoal" aria-describedby="subjErr" type="number" inputmode="numeric" min="0" max="10080" step="15" autocomplete="off" placeholder="مثلاً 300 = 5 ساعات في الأسبوع"></div>
   <div class="err" id="subjErr" role="alert" aria-live="assertive"></div>
+  <button class="bigBtn hidden" type="button" id="subjLessons">الدروس</button>
   <button class="bigBtn pri" type="button" id="subjSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="subjDel">مسح المادة</button>
 </div>
@@ -73,6 +74,7 @@
 <div class="sheet" id="shSes" role="dialog" aria-modal="true" aria-labelledby="sesTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="sesTitle">جلسة فاتت</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <div class="field"><label id="sesSubjLbl">المادة</label><div class="picks" id="sesSubj" role="group" aria-labelledby="sesSubjLbl"></div></div>
+  <div class="field hidden" id="sesLessonField"><label id="sesLessonLbl">الدرس (اختياري)</label><div class="picks" id="sesLesson" role="group" aria-labelledby="sesLessonLbl"></div></div>
   <div class="field"><label for="sesDate">التاريخ</label><input id="sesDate" type="date"></div>
   <div class="field two">
     <div><label for="sesFrom">من</label><input id="sesFrom" type="time"></div>
@@ -83,6 +85,20 @@
   <div class="err" id="sesErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn pri" type="button" id="sesSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="sesDel">مسح الجلسة</button>
+</div>
+
+<div class="sheet" id="shLessons" role="dialog" aria-modal="true" aria-labelledby="lessonsTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="lessonsTitle">الدروس</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <p class="sheetNote" id="lessonsProg" aria-live="polite"></p>
+  <div id="lessonsList"></div>
+  <div class="field"><label for="lessonAdd">درس جديد</label>
+    <div class="lessonAddRow"><input id="lessonAdd" type="text" maxlength="60" autocomplete="off" placeholder="اسم الدرس" aria-describedby="lessonsErr">
+    <button class="bigBtn pri" type="button" id="lessonAddBtn">ضيف</button></div></div>
+  <div class="field"><label for="lessonBulk">ضيف كذا درس مرة واحدة (كل درس في سطر)</label>
+    <textarea id="lessonBulk" rows="3" autocomplete="off" placeholder="درس في كل سطر" aria-describedby="lessonsErr"></textarea>
+    <button class="bigBtn" type="button" id="lessonBulkBtn">ضيف الكل</button></div>
+  <div class="err" id="lessonsErr" role="alert" aria-live="assertive"></div>
+  <div class="srLive" id="lessonsLive" aria-live="polite"></div>
 </div>
 
 <div class="sheet" id="shEnd" role="dialog" aria-modal="true" aria-labelledby="endTitle" aria-hidden="true" inert>

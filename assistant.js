@@ -366,12 +366,36 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // revision and the minute, which is what makes it safe: a write bumps rev.
   var knCache = { key: '', kn: null }, knBuilds = 0;
   function botKnowledge(st, now){
+    // A state snapshot may carry its own general goals/last-export (the corpus
+    // fixtures do, explicitly zero). Only a live snapshot without those fields
+    // reads the device settings through deps: otherwise Ibrahim's real 14h
+    // day goal leaked into fixture answers and the corpus judged the fixture
+    // by his settings instead of by the state it was handed.
+    var ownNum = function(k){
+      return st && typeof st[k] === 'number' && isFinite(st[k]) ? Math.max(0, st[k]) : null;
+    };
+    var dayGoal = ownNum('dayGoal'), weekGoal = ownNum('weekGoal'), lastExport = ownNum('lastExport');
+    if(dayGoal === null) dayGoal = deps.dayGoal ? deps.dayGoal() : 0;
+    if(weekGoal === null) weekGoal = deps.weekGoal ? deps.weekGoal() : 0;
+    if(lastExport === null) lastExport = deps.lastExport ? deps.lastExport() : 0;
     // B11: the goals are part of the answer and are not in the store's revision,
     // so changing the day goal used to leave the old one in the cache for up to
-    // a minute. They are in the key now.
+    // a minute. They are in the key now. The boundary records are too: a
+    // fixture and the live store can share counts, revision and minute (both
+    // held 17 sessions on the device that found this), and counts alone would
+    // hand one state's snapshot to the other.
+    var ses = (st && st.sessions) || [], brk = (st && st.breaks) || [], sub = (st && st.subjects) || [];
+    var edge = function(list){
+      if(!list.length) return '-';
+      var a = list[0], b = list[list.length - 1];
+      return a.id + ':' + a.s + ':' + a.e + '..' + b.id + ':' + b.s + ':' + b.e;
+    };
     var key = (deps.getRev ? deps.getRev() : '?') + '|' + Math.floor(now / 60000) + '|' +
-      (st && st.sessions ? st.sessions.length : 0) + '|' + (st && st.subjects ? st.subjects.length : 0) + '|' +
-      (deps.dayGoal ? deps.dayGoal() : 0) + '|' + (deps.weekGoal ? deps.weekGoal() : 0);
+      ses.length + '|' + brk.length + '|' + sub.length + '|' +
+      ((st && st.lessons) || []).length + '|' + ((st && st.exams) || []).length + '|' +
+      dayGoal + '|' + weekGoal + '|' + lastExport + '|' +
+      sub.map(function(x){ return x.id; }).join(',') + '|' + edge(ses) + '|' + edge(brk) + '|' +
+      (st && st.active ? st.active.type + ':' + st.active.sid + ':' + st.active.s : '-');
     if(knCache.key === key && knCache.kn) return knCache.kn;
     knBuilds++;
     var t0 = deps.midnight(now), ws = deps.startOfWeek(now);
@@ -433,8 +457,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // D-06: the week with items when it holds study, otherwise the all-time
       // aggregate asked for items in this one call.
       acts: deps.activityBreakdown(weekItems.study.ms ? weekItems : { study: deps.accAll(st, 'study', now, true), brk: breaksAll }),
-      dayGoal: deps.dayGoal(), weekGoal: deps.weekGoal(), subs: subs,
-      lastExport: deps.lastExport(), overlaps: deps.findOverlaps(st),
+      dayGoal: dayGoal, weekGoal: weekGoal, subs: subs,
+      lastExport: lastExport, overlaps: deps.findOverlaps(st),
       sessions: st.sessions.length, breaks: st.breaks.length, subjects: st.subjects.length,
       restPerHour: deps.restPerHourMs(week.study.ms ? week : { study: all, brk: breaksAll })
     };
@@ -1101,6 +1125,35 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return Math.max(1, deps.calendarDays(deps.midnight(w.from), deps.midnight(end)) + (deps.midnight(end) === end ? 0 : 1));
   }
 
+  // F2: lessons, read defensively — an older state has no lessons array and
+  // a dangling lid is not a lesson. Sorted the way the sheet shows them.
+  function bLessonsOf(st, sid){
+    return (st.lessons || []).filter(function(l){ return l && l.sid === sid; })
+      .sort(function(a, b){
+        return (a.ord - b.ord) || ((a.createdAt || 0) - (b.createdAt || 0)) ||
+          (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+      });
+  }
+  function bLessonProg(list){
+    var done = 0, review = 0, next = null;
+    for(var i = 0; i < list.length; i++){
+      if(list[i].status === 'done') done++;
+      else if(!next) next = list[i];
+      if(list[i].status === 'review') review++;
+    }
+    return { done: done, total: list.length, review: review, next: next };
+  }
+  function bLessonChips(r, sub, prog){
+    // F2: an archived subject answers when asked by name, but its lessons
+    // stay hidden — the chip goes to the subjects screen to unarchive first.
+    if(sub.archived) r.chips.push({ t: S('افتح المواد', 'Open subjects'), op: 'subjects' });
+    else r.chips.push({ t: S('افتح الدروس', 'Open lessons'), op: 'lessons', sid: sub.id });
+    if(prog.next && !sub.archived){
+      r.chips.push({ t: S('ابدأ «' + prog.next.title + '»', 'Start the next lesson'),
+        op: 'start', sid: sub.id, lid: prog.next.id });
+    }
+  }
+
   // one question in, one reasoned answer out, or null when the legacy path
   // already answers it correctly
   function bNewAnswer(raw, st, now, ctx, knIn){
@@ -1167,6 +1220,89 @@ window.MZK_ASSIST_FACTORY = function(deps){
         return amb2;
       }
       if(pm.partial.length === 1) sub = pm.partial[0].sub;
+    }
+
+    // ---- F2: lessons ------------------------------------------------------
+    // Before the untracked refusal (which lists «دروس»): a lesson-progress
+    // question is tracked now. A duration question that merely mentions a
+    // lesson («ذاكرت درس الرياضيات قد ايه النهارده؟») is not stolen — it has
+    // ذاكرت + قد ايه and no خلصت/فاضل/دروسي shape.
+    var lesDuration = bIn(t, ['ذاكرت']) && bIn(t, ['قد ايه', 'قد إيه', 'اد ايه']);
+    var lesSummary = !lesDuration && bIn(t, ['دروسي وصلت لفين', 'دروسي', 'تقدم الدروس', 'وصلت لفين في الدروس']);
+    var lesRemaining = !lesDuration && sub && bIn(t, ['اللي فاضل', 'فاضل ايه', 'فاضل إيه', 'باقي دروس', 'باقي ايه']);
+    var lesProgress = !lesDuration && sub && !lesRemaining &&
+      bIn(t, ['خلصت كام درس', 'كام درس خلصت', 'خلصت قد ايه من دروس', 'دروس', 'درس']);
+    if(lesSummary && !sub){
+      var liveSubs = st.subjects.filter(function(x){ return !x.archived; });
+      var totDone = 0, totAll = 0, firstOpen = null;
+      r = botReply('lessons-summary', 'stat');
+      for(var li = 0; li < liveSubs.length; li++){
+        var lp0 = bLessonProg(bLessonsOf(st, liveSubs[li].id));
+        totDone += lp0.done; totAll += lp0.total;
+        if(!firstOpen && lp0.next) firstOpen = { sub: liveSubs[li], prog: lp0 };
+        bRow(r, liveSubs[li].name, liveSubs[li].name,
+          lp0.total ? lp0.done + '/' + lp0.total + (lp0.review ? ' · ' + lp0.review + ' محتاج مراجعة' : '')
+                    : 'لسه مضفتش دروس',
+          lp0.total ? lp0.done + '/' + lp0.total : 'no lessons yet');
+      }
+      r.head = { label: S('دروسك وصلت لفين', 'Your lessons'),
+        value: S(totAll ? totDone + '/' + totAll : 'لسه مضفتش دروس لأي مادة',
+                 totAll ? totDone + '/' + totAll : 'No lessons yet'), unit: null };
+      bNote(r, totAll ? 'خلصت ' + totDone + ' من ' + totAll + ' درس في المواد الشغالة.'
+                      : 'لسه مضفتش دروس لأي مادة. افتح أي مادة وضيف دروسها.',
+        totAll ? totDone + ' of ' + totAll + ' lessons done.' : 'No lessons added yet.');
+      if(firstOpen) bLessonChips(r, firstOpen.sub, firstOpen.prog);
+      else r.chips.push({ t: S('افتح المواد', 'Open subjects'), op: 'subjects' });
+      r.slots = { period: 'all', subject: null };
+      return r;
+    }
+    if((lesProgress || lesRemaining) && sub){
+      var list = bLessonsOf(st, sub.id), prog = bLessonProg(list);
+      if(!prog.total){
+        r = botReply(lesRemaining ? 'lessons-remaining' : 'lessons-progress', 'stat');
+        r.head = { label: S('دروس ' + sub.name, 'Lessons of ' + sub.name),
+          value: S('لسه مضفتش دروس ل' + sub.name, 'No lessons for ' + sub.name + ' yet'), unit: null };
+        bNote(r, 'لسه مضفتش دروس ل' + sub.name + '. ضيفها من شاشة المواد وهتابعها معاك هنا.',
+          'No lessons added for ' + sub.name + ' yet.');
+        bLessonChips(r, sub, prog);
+        r.slots = { period: 'all', subject: sub.id };
+        return r;
+      }
+      if(lesRemaining){
+        var rest = list.filter(function(l){ return l.status !== 'done'; });
+        r = botReply('lessons-remaining', 'stat');
+        r.head = { label: S('اللي فاضل في ' + sub.name, 'Remaining in ' + sub.name),
+          value: S(rest.length ? rest.length + ' من ' + prog.total : 'خلصت كل دروس ' + sub.name,
+                   rest.length ? rest.length + ' of ' + prog.total : 'All done'), unit: null };
+        var shown = rest.slice(0, 5);
+        for(var ri2 = 0; ri2 < shown.length; ri2++){
+          bRow(r, shown[ri2].title, shown[ri2].title,
+            shown[ri2].status === 'doing' ? 'بذاكره' :
+            shown[ri2].status === 'review' ? 'محتاج مراجعة' : 'لسه',
+            shown[ri2].status);
+        }
+        bNote(r, rest.length
+          ? 'فاضل ' + rest.length + ' من ' + prog.total + ' درس في ' + sub.name +
+            (rest.length > shown.length ? '، و' + (rest.length - shown.length) + ' كمان' : '') + '.'
+          : 'خلصت كل دروس ' + sub.name + ' (' + prog.done + '/' + prog.total + ').',
+          rest.length ? rest.length + ' remaining.' : 'All lessons done.');
+        bLessonChips(r, sub, prog);
+        r.slots = { period: 'all', subject: sub.id };
+        return r;
+      }
+      r = botReply('lessons-progress', 'stat');
+      r.head = { label: S('دروس ' + sub.name, 'Lessons of ' + sub.name),
+        value: S(prog.done + '/' + prog.total, prog.done + '/' + prog.total), unit: null };
+      bRow(r, 'خلص', 'Done', String(prog.done), String(prog.done));
+      bRow(r, 'فاضل', 'Remaining', String(prog.total - prog.done), String(prog.total - prog.done));
+      if(prog.review) bRow(r, 'محتاج مراجعة', 'Needs review', String(prog.review), String(prog.review));
+      if(prog.next) bRow(r, 'اللي جاي', 'Next', prog.next.title, prog.next.title);
+      bNote(r, 'خلصت ' + prog.done + ' من ' + prog.total + ' درس في ' + sub.name +
+        '، وفاضل ' + (prog.total - prog.done) + '.',
+        prog.done + ' of ' + prog.total + ' lessons done in ' + sub.name + '.');
+      bLessonChips(r, sub, prog);
+      r.slots = { period: 'all', subject: sub.id };
+      return r;
     }
 
     // ---- 0. what the sentence is, before what it mentions ----------------
@@ -2829,7 +2965,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // reply was discarded and the legacy engine answered «مش فاهم السؤال ده».
     'longest': 'new', 'worst-day': 'new', 'avg': 'new', 'trend': 'new', 'daypart': 'new',
     'start-hour': 'new', 'weekday': 'new', 'regular': 'new', 'rank': 'new', 'gaps': 'new',
-    'count': 'new', 'goal-subject': 'new', 'projection': 'new', 'streak-break': 'new'
+    'count': 'new', 'goal-subject': 'new', 'projection': 'new', 'streak-break': 'new',
+    // F2: lesson progress is the new engine's, like the refusal it replaces.
+    'lessons-progress': 'new', 'lessons-remaining': 'new', 'lessons-summary': 'new'
   };
   // The key a reply is routed by: the intent, plus the period when the intent
   // itself is split between the engines.
@@ -2944,7 +3082,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
   }
 
   // ---- the corpus fixtures and cases (count stated at BOT_CORPUS) --------
-  function botFx(kind, now){
+  function botFxInner(kind, now){
     var t0 = deps.midnight(now);
     var d = function(back, h, mins){ return { s: deps.addDays(t0, -back) + h * deps.HOUR, e: deps.addDays(t0, -back) + h * deps.HOUR + mins * 60000 }; };
     var S1 = { id: 'q1', name: 'رياضيات', color: '#D2AE62', goal: 90, weeklyGoal: 600, archived: false };
@@ -2982,6 +3120,26 @@ window.MZK_ASSIST_FACTORY = function(deps){
         sessions: [abs(2024, 2, 29, 10, 50), abs(2025, 12, 30, 10, 60), abs(2026, 1, 2, 10, 30),
                    abs(2026, 10, 15, 10, 70), abs(2026, 11, 10, 10, 40)] };
     }
+    // F2: lessons — progress, remaining (capped), all-done, none, archived.
+    if(kind === 'F12'){
+      var A9b = { id: 'q9', name: 'تاريخ', color: '#999999', goal: null, weeklyGoal: null, archived: true };
+      var les = function(id, sid, title, status, ord){
+        return { id: id, sid: sid, title: title, status: status, ord: ord,
+          createdAt: t0, upd: t0, doneAt: status === 'done' ? t0 : null };
+      };
+      return { v: 4, subjects: [S1, S2, S3, S4, A9b], active: null, breaks: [],
+        sessions: [rec('a1', 'q1', [0, 16, 60], 'مراجعة'), rec('a2', 'q2', [0, 18, 40])],
+        lessons: [
+          les('l1', 'q1', 'الكسور', 'done', 1024), les('l2', 'q1', 'النسب', 'done', 2048),
+          les('l3', 'q2', 'الحركة', 'done', 1024), les('l4', 'q2', 'القوى', 'doing', 2048),
+          les('l5', 'q2', 'الطاقة', 'review', 3072),
+          les('l6', 'q3', 'الذرة', 'done', 1024), les('l7', 'q3', 'الروابط', 'doing', 2048),
+          les('l8', 'q3', 'الأحماض', 'todo', 3072), les('l9', 'q3', 'القواعد', 'todo', 4096),
+          les('m1', 'q3', 'الأملاح', 'todo', 5120), les('m2', 'q3', 'التحليل', 'todo', 6144),
+          les('m3', 'q3', 'الغازات', 'todo', 7168), les('m4', 'q3', 'العضوية', 'review', 8192),
+          les('m5', 'q9', 'الحضارة', 'done', 1024), les('m6', 'q9', 'الخرائط', 'todo', 2048)
+        ] };
+    }
     if(kind === 'F11') return { v: 2, subjects: [S1], active: null, breaks: [],
       sessions: [rec('s1', 'q1', [5, 10, 60]), rec('s2', 'q1', [4, 10, 60]), rec('s3', 'q1', [3, 10, 60])] };
     var out = { v: 2, subjects: [S1, S2, S3, S4], active: null,
@@ -3000,7 +3158,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
     out.breaks.sort(function(a, b){ return a.s - b.s; });
     return out;
   }
-  // S2.5: 160 cases. Every case (and every sequence turn) declares
+  // Every fixture is a complete snapshot, general goals and last export
+  // included: zero, on purpose. Without these fields botKnowledge fell back
+  // to the device's real settings, so the corpus passed on a fresh profile
+  // and failed on a device whose owner had set a goal.
+  function botFx(kind, now){
+    var st = botFxInner(kind, now);
+    st.dayGoal = 0; st.weekGoal = 0; st.lastExport = 0;
+    return st;
+  }
+  // S2.5/F2: 168 cases. Every case (and every sequence turn) declares
   // intent, period (kind[:offset]) and subject (null asserts none), and the
   // exact chips as {op, sid, mins}. The diagnostics runner fails a case that
   // is missing any of those fields, an unknown fixture, or any xfail.
@@ -3165,6 +3332,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "الانشطه الاسبوع اللي فات", "fx": "F1", "intent": "tags", "period": "week:-1", "subject": null, "chips": [], "contains": ["الأسبوع اللي فات"]},
     {"q": "عدد السجلات الاسبوع ده", "fx": "F1", "intent": "records", "period": "week", "subject": null, "chips": [], "contains": ["الأسبوع ده", "3 جلسات"]},
     {"fx": "F1", "turns": [{"q": "ذاكرت رياضيات قد ايه النهارده؟", "intent": "subject-total", "period": "day", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "ذاكرت قد ايه النهارده؟", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "و الاسبوع اللي فات؟", "intent": "total", "period": "week:-1", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}]},
+    {"q": "خلصت كام درس فيزياء؟", "fx": "F12", "intent": "lessons-progress", "period": "all", "subject": "q2", "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null}], "contains": ["1/3", "القوى", "فاضل 2"]},
+    {"q": "ايه اللي فاضل في كيميا؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}, {"op": "start", "sid": "q3", "mins": null}], "contains": ["الروابط", "و2 كمان", "7 من 8"]},
+    {"q": "دروسي وصلت لفين؟", "fx": "F12", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null}], "contains": ["4/13", "فيزياء", "1/3", "كيميا", "1/8"], "notContains": ["تاريخ"]},
+    {"q": "خلصت كام درس أحياء؟", "fx": "F12", "intent": "lessons-progress", "period": "all", "subject": "q4", "chips": [{"op": "lessons", "sid": "q4", "mins": null}], "contains": ["لسه مضفتش دروس لأحياء"], "notContains": ["0/0"]},
+    {"q": "ايه اللي فاضل في رياضيات؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q1", "chips": [{"op": "lessons", "sid": "q1", "mins": null}], "contains": ["خلصت كل دروس رياضيات", "2/2"]},
+    {"q": "خلصت كام درس فيزياء؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null}, {"op": "ask", "sid": "p2", "mins": null}], "contains": ["تقصد أنهي مادة"]},
+    {"q": "ذاكرت درس الرياضيات قد ايه النهارده؟", "fx": "F12", "intent": "subject-total", "period": "day", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["رياضيات"], "notContains": ["2/2"]},
+    {"q": "دروسي وصلت لفين؟", "fx": "F6", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "subjects", "sid": null, "mins": null}], "contains": ["لسه مضفتش دروس لأي مادة"], "notContains": ["0/0"]}
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -3188,7 +3363,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.16',
+    version: 'v24.8.17',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

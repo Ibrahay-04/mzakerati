@@ -190,8 +190,8 @@
     function normalize(raw){
       S.normalizeCalls++;
       var report = {
-        kept: { subjects: 0, sessions: 0, breaks: 0 },
-        dropped: { badShape: 0, before2000: 0, future: 0, endBeforeStart: 0, tooLong: 0, orphanSubject: 0, capped: 0, duplicate: 0 }
+        kept: { subjects: 0, sessions: 0, breaks: 0, lessons: 0 },
+        dropped: { badShape: 0, before2000: 0, future: 0, endBeforeStart: 0, tooLong: 0, orphanSubject: 0, capped: 0, duplicate: 0, lessons: 0 }
       };
       if(!raw || typeof raw !== 'object') return null;
       var now = Date.now();
@@ -320,7 +320,11 @@
       // v15: ids are unique across sessions and breaks together (D-04) — a
       // duplicated id used to make edit and delete hit the wrong row.
       var seenRec = Object.create(null);
-      function cleanList(arr, allowNullSid){
+      // F2: ids are one space across subjects, sessions, breaks and lessons,
+      // because one tombstone map guards all of them; a collision anywhere
+      // would make a delete hit the wrong record.
+      for(var si2 = 0; si2 < subjects.length; si2++) seenRec[subjects[si2].id] = 1;
+      function cleanList(arr, allowNullSid, allowLid){
         var out = [];
         if(!Array.isArray(arr)) return out;
         // U-13: bound the work a hostile file can ask for, at a number the app
@@ -375,13 +379,17 @@
           if(up > now) up = now;
           var rec = { id: rid, sid: sid, s: st, e: en, upd: up };
           if(typeof t.note === 'string' && t.note.trim()) rec.note = t.note.trim().slice(0, 40);
+          // F2: lid is a label only. A dangling or cross-subject lid is kept
+          // in storage (undoing a lesson delete re-links history) and read as
+          // null by every reader; only a malformed value is dropped here.
+          if(allowLid && typeof t.lid === 'string' && t.lid && t.lid.length <= 24) rec.lid = t.lid;
           out.push(rec);
         }
         out.sort(function(a, b){ return a.s - b.s; });
         return out;
       }
 
-      var sessions = cleanList(raw.sessions, false);
+      var sessions = cleanList(raw.sessions, false, true);
       var breaks = cleanList(raw.breaks, true);
       // A10: the cap is on the history, not on each list. Two lists of 250,000
       // were 500,000 records behind one "250,000" promise.
@@ -401,6 +409,51 @@
         sessions = sessions.slice(ci);
         breaks = breaks.slice(cj);
       }
+      // F2: lessons. Unlike a session a lesson has no minutes to preserve, so
+      // an unresolvable subject drops it; caps keep the first lessons in
+      // stored order because the order is the user's, not recency.
+      var lessons = [], renamedLid = Object.create(null);
+      var perSubjLessons = Object.create(null), maxOrd = Object.create(null);
+      var srcLessons = Array.isArray(raw.lessons) ? raw.lessons : [];
+      for(var li = 0; li < srcLessons.length; li++){
+        var L0 = srcLessons[li];
+        if(!L0 || typeof L0 !== 'object'){ report.dropped.lessons++; continue; }
+        var lsid = knownSid(L0.sid);
+        if(!lsid || lsid === OLD_SID){ report.dropped.lessons++; continue; }
+        var ltitle = typeof L0.title === 'string' ? L0.title.trim().slice(0, 60) : '';
+        if(!ltitle){ report.dropped.lessons++; continue; }
+        if(lessons.length >= 2000 || (perSubjLessons[lsid] || 0) >= 500){
+          report.dropped.lessons++; report.dropped.capped++; continue;
+        }
+        var rawLid = String(L0.id === null || L0.id === undefined ? '' : L0.id);
+        var lid2 = rawLid.slice(0, 24);
+        if(!lid2 || isReservedId(lid2) || seenRec[lid2] || rawLid.length > 24){
+          lid2 = freshId('l' + hash36(rawLid + '|' + lsid + '|' + ltitle + '|' + li), seenRec);
+          report.dropped.duplicate++;
+          if(rawLid && renamedLid[rawLid] === undefined) renamedLid[rawLid] = lid2;
+        }
+        seenRec[lid2] = 1;
+        var lstatus = (L0.status === 'todo' || L0.status === 'doing' || L0.status === 'done' || L0.status === 'review')
+          ? L0.status : 'todo';
+        var lupd = numStamp(L0.upd, 0); if(lupd > now) lupd = now;
+        var lcreated = numStamp(L0.createdAt, lupd); if(lcreated > now) lcreated = now;
+        if(!lupd) lupd = lcreated;
+        var lord = (typeof L0.ord === 'number' && isFinite(L0.ord)) ? L0.ord : ((maxOrd[lsid] || 0) + 1024);
+        if(maxOrd[lsid] === undefined || lord > maxOrd[lsid]) maxOrd[lsid] = lord;
+        var ldone = null;
+        if(lstatus === 'done'){
+          ldone = numStamp(L0.doneAt, lupd || lcreated);
+          if(ldone > now) ldone = now;
+        }
+        perSubjLessons[lsid] = (perSubjLessons[lsid] || 0) + 1;
+        lessons.push({ id: lid2, sid: lsid, title: ltitle, status: lstatus, ord: lord,
+          createdAt: lcreated, upd: lupd, doneAt: ldone });
+      }
+      // F2: a repaired lesson id takes its session links with it.
+      for(var sj = 0; sj < sessions.length; sj++){
+        if(sessions[sj].lid && renamedLid[sessions[sj].lid]) sessions[sj].lid = renamedLid[sessions[sj].lid];
+      }
+      report.kept.lessons = lessons.length;
       report.kept.subjects = subjects.length;
       report.kept.sessions = sessions.length;
       report.kept.breaks = breaks.length;
@@ -427,6 +480,8 @@
             if(tg) live.target = tg;
             if(a.targetHit === true) live.targetHit = true;
             var au2 = numStamp(a.upd, 0); if(au2) live.upd = au2 > now ? now : au2;
+            if(at === 'study' && typeof a.lid === 'string' && a.lid && a.lid.length <= 24)
+              live.lid = renamedLid[a.lid] || a.lid;
             active = live;
           }
         }
@@ -437,7 +492,7 @@
       // win a merge again.
       var clr = numStamp(raw.clearedAt, 0);
       if(clr > now) clr = now;
-      var st = { v: deps.SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, active: active,
+      var st = { v: deps.SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, lessons: lessons, active: active,
         clearedAt: clr };
       if(srcVer < deps.SCHEMA) st = migrateState(st, srcVer);
       return { state: st, report: report };
@@ -472,6 +527,16 @@
             out.v = 3;
             v = 3;
             break;
+          case 3:
+            // F2: schema 4 adds the lessons array and the optional lid. There
+            // is nothing to transform — normalisation defaults both — so the
+            // migration only stamps. The stamp is the protection: an old
+            // build reading a v4 record goes read-only instead of writing
+            // the lessons away.
+            if(!Array.isArray(out.lessons)) out.lessons = [];
+            out.v = 4;
+            v = 4;
+            break;
           default:
             v = deps.SCHEMA;
             break;
@@ -480,7 +545,7 @@
       out.v = deps.SCHEMA;
       return out;
     }
-    function emptyState(){ return { v: deps.SCHEMA, subjects: [], sessions: [], breaks: [], active: null, clearedAt: 0 }; }
+    function emptyState(){ return { v: deps.SCHEMA, subjects: [], sessions: [], breaks: [], lessons: [], active: null, clearedAt: 0 }; }
     function updNow(){
       var t = Date.now();
       if(t <= S.updSeq) t = S.updSeq + 1;
@@ -493,7 +558,7 @@
     }
     function recStamp(r){ return r ? numStamp(r.upd, r.e || 0) : 0; }
     function isBlank(st){
-      return !st || (!st.subjects.length && !st.sessions.length && !st.breaks.length && !st.active);
+      return !st || (!st.subjects.length && !st.sessions.length && !st.breaks.length && !(st.lessons && st.lessons.length) && !st.active);
     }
     // v24.6.3: the diagnostics write fixtures through the same record stores the
     // app uses. They now run against a scratch database instead: swapDb opens
