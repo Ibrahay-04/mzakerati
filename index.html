@@ -101,6 +101,12 @@
   <div class="srLive" id="lessonsLive" aria-live="polite"></div>
 </div>
 
+<!-- F3: the full «مراجعات النهاردة» queue; the home card caps at five rows. -->
+<div class="sheet" id="shReviews" role="dialog" aria-modal="true" aria-labelledby="reviewsTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="reviewsTitle">مراجعات النهاردة</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <div id="reviewsList"></div>
+</div>
+
 <div class="sheet" id="shEnd" role="dialog" aria-modal="true" aria-labelledby="endTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="endTitle">وقت النهاية</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <p class="sheetNote" id="endHint">حدّد الوقت اللي وقفت فيه فعلاً.</p>

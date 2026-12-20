@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.17** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
-- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 168-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (182 lines, 15,168 bytes on disk), `styles.css` (1,589 lines, 97,724 bytes), `app.js` (12,684 lines, 681,855 bytes), `assistant.js` (3,371 lines, 245,558 bytes), `storage.js` (651 lines, 34,008 bytes), `ui.js` (282 lines, 14,801 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **This build is v24.8.18** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 175-case corpus.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (188 lines, 15,595 bytes on disk), `styles.css` (1,599 lines, 98,589 bytes), `app.js` (13,186 lines, 709,570 bytes), `assistant.js` (3,599 lines, 260,685 bytes), `storage.js` (673 lines, 35,541 bytes), `ui.js` (298 lines, 15,829 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -173,7 +173,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.17. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.18. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -187,18 +187,18 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 182 lines (15,168 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
-| `styles.css` | 1,589 lines (97,724 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 12,684 lines (681,855 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `index.html` | 188 lines (15,595 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
+| `styles.css` | 1,599 lines (98,589 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
+| `app.js` | 13,186 lines (709,570 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
-| `storage.js` | 651 lines (34,008 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
-| `ui.js` | 282 lines (14,801 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 3,371 lines (245,558 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `storage.js` | 673 lines (35,541 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `ui.js` | 298 lines (15,829 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
+| `assistant.js` | 3,599 lines (260,685 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 189 lines (8,462 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
-| `README.md` | 578 lines (76,430 bytes) | This page. |
+| `README.md` | 585 lines (79,217 bytes) | This page. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -243,14 +243,15 @@ The state, schema 4:
   sessions: [{ id, sid, s, e, upd, note?, lid? }],
   breaks:   [{ id, sid: string|null, s, e, upd, note? }],
   lessons:  [{ id, sid, title, status: 'todo'|'doing'|'done'|'review',
-               ord, createdAt, upd, doneAt: number|null }],
+               ord, createdAt, upd, doneAt: number|null,
+               revStep: 0..5, revDue: number|null, revLast: number|null }],
   active:   { type: 'study'|'break', sid, s,
-              target?: 1..600, targetHit?: bool, note?, lid? } | null,
+              target?: 1..600, targetHit?: bool, note?, lid?, rev?: 1 } | null,
   clearedAt: number
 }
 ```
 
-A lesson belongs to one subject; `lid` on a session or the running timer says which lesson it was for, and a `lid` that no longer resolves (deleted lesson, another subject's lesson) reads as no lesson while staying in storage, so undoing a lesson delete re-links its history. Lessons contribute no minutes anywhere.
+A lesson belongs to one subject; `lid` on a session or the running timer says which lesson it was for, and a `lid` that no longer resolves (deleted lesson, another subject's lesson) reads as no lesson while staying in storage, so undoing a lesson delete re-links its history. Lessons contribute no minutes anywhere. A done lesson carries a spaced-review ladder (`revStep`/`revDue`/`revLast`, +1/+3/+7/+14/+30 calendar days); `rev: 1` on the running timer marks a review session, so stopping it after a reload still advances the ladder. Schema stays 4 for this: the review fields are optional, so a v24.8.17 build reading this data drops the scheduling but keeps every lesson — losing review dates on a downgrade is acceptable, losing lessons would not be.
 
 `s` and `e` are epoch milliseconds, `note` is capped at 40 characters, and `upd` is the per-record last-write stamp, which settles a collision between two copies of the same record: the higher stamp wins.
 
@@ -265,7 +266,7 @@ What the storage layer enforces:
 
 ### Backup, import and snapshots
 
-- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v: 1, canon: 5, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, lessons, exams, active, clearedAt, dayGoal, weekGoal, settings, integrity?}`. `integrity` is `sha256-<hex>` over the canonical form declared by `canon`, not over the file bytes; it is present whenever WebCrypto is available, and its absence is announced at export time rather than silent. It catches a truncated or edited file, not a deliberate forgery. Canon 5 covers lessons, `lid` and the extended counts; older canon 2/3/4 files and files with no `integrity` field still import, and a declared canon edited down to a weaker shape is refused. The door is one-way: a backup written by this build will not import into an older build.
+- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v: 1, canon: 5, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, lessons, exams, active, clearedAt, dayGoal, weekGoal, settings, integrity?}`. `integrity` is `sha256-<hex>` over the canonical form declared by `canon`, not over the file bytes; it is present whenever WebCrypto is available, and its absence is announced at export time rather than silent. It catches a truncated or edited file, not a deliberate forgery. Canon 5 covers lessons (including the review fields whenever they carry anything — a default is omitted, which is exactly the v24.8.17 canonical form, so its files still verify), `lid`, the review marker and the extended counts; older canon 2/3/4 files and files with no `integrity` field still import, and a declared canon edited down to a weaker shape is refused. The door is one-way: a backup written by this build will not import into an older build.
 - **Import** refuses a newer `schema`, verifies the checksum before touching anything, takes an `import` snapshot of the state it is about to replace, and replaces rather than merges.
 - **CSV export** of sessions and breaks: date, kind, subject, from, to, minutes and the note. A cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
 - **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once sessions plus breaks pass 20,000 records; the data card prints the number that applies to the current store.
@@ -283,7 +284,7 @@ Two engines answer, and the ownership is declared rather than implied:
 - One intent is split by reading: `total` over all time belongs to `new` as `total:all`, and `total` over a named period stays on `legacy`.
 - Every reply carries `r.engine`, so any answer can be traced to the engine that produced it.
 
-`BOT_CORPUS` holds 168 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
+`BOT_CORPUS` holds 175 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
 
 ### Diagnostics and safe mode
 
@@ -319,7 +320,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.17**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.18**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.18: spaced-review queue
+
+- Cache `mzakerati-v24.8.18`: finishing a lesson now schedules its reviews at +1, +3, +7, +14 and +30 days, and «مراجعات النهاردة» appears on the home screen only when something is actually due — overdue lessons stay once each with a factual «من 3 أيام», never a badge, a notification or a scolding, and an empty queue shows no card at all. Each row can start the review (an ordinary session tied to the lesson, note «مراجعة»), mark it «عملتها», snooze it «أجّل لبكرة» as often as needed, or «تخطّي» it; every one of those is undoable to the exact previous scheduling. Lessons finished before this build are not scheduled retroactively, and a lesson flagged «محتاج مراجعة» joins the queue until its review happens.
+- The ladder is calendar days through the app's own midnight helpers, so a review due on the spring-forward day lands on that day's real start; a late review shifts the rest of the ladder instead of compressing it, leaving «خلص» pauses it, and after the +30 review the lesson is simply «خلصت مراجعاته». Schema stays 4 on purpose: the review fields are optional on the lesson, so going back to v24.8.17 would drop the scheduling but keep every lesson. Backup canon 5 covers the review fields and the review marker on a running timer, while a v24.8.17 backup without them still imports exactly as before.
+- The assistant answers «عندي مراجعات ايه النهاردة؟» from the same queue the home card shows (with a chip that starts the first review, never one that completes it for you) and «امتى مراجعة درس الاحتمالات؟» with the next due day, the graduated state, or the honest paused answer; the spaced-repetition method answer mentions the real queue size only when there is one. The corpus is 175 cases and diagnostics gain `f3-ladder-schedule`, `f3-queue-membership`, `f3-review-session` and `f3-normalize-review-fields`. Statistics definitions are untouched: a review session is a normal session.
 
 ### v24.8.17: lessons per subject
 

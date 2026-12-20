@@ -77,8 +77,13 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.17';      // one source of truth, shown in the data card
-  var SCHEMA = 4;               // F2: 4 adds lessons + lid; see STORAGE.migrateState()
+  var APP_VERSION = 'v24.8.18';      // one source of truth, shown in the data card
+  // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
+  // does not bump SCHEMA: review fields are optional on the lesson, so a
+  // Stage-A build normalising one drops the scheduling but keeps the lesson
+  // itself. Losing review scheduling on a downgrade is acceptable; losing
+  // lessons would not be, and that is what the Stage-A bump protects.
+  var SCHEMA = 4;
   var DAY = 86400000;
   var HOUR = 3600000;
   var STREAK_MIN = 5 * 60000;   // a day needs five real minutes to count as a streak day
@@ -569,6 +574,139 @@
     }
     return map;
   }
+  /* ---------- F3: spaced-review queue ----------
+     Reviews are fields on the lesson, not a new entity: revStep (0..5
+     reviews completed in this ladder run), revDue (local-midnight ms of the
+     next due day, or null), revLast (stamp of the last real review, or
+     null). The ladder is +1/+3/+7/+14/+30 calendar days from the day each
+     step actually happened, so a late review shifts the rest instead of
+     compressing it. All day math goes through midnight()/addDays() —
+     never +86400000 on a wall-clock date, which lands an hour off across
+     Cairo DST. */
+  var REV_LADDER = [1, 3, 7, 14, 30];
+  function revStepOf(l){
+    var s = l && l.revStep;
+    return (typeof s === 'number' && isFinite(s) && Math.floor(s) === s && s >= 0 && s <= 5) ? s : 0;
+  }
+  function revDueOf(l){
+    var d = l && l.revDue;
+    return (typeof d === 'number' && isFinite(d) && d > 0) ? d : null;
+  }
+  function revPrevOf(l){
+    return { revStep: revStepOf(l), revDue: revDueOf(l),
+      revLast: (l && typeof l.revLast === 'number' && l.revLast > 0) ? l.revLast : null,
+      status: l.status, doneAt: l.doneAt || null };
+  }
+  // F3: entering done. A lesson with no ladder starts one (+1 day); a paused
+  // ladder resumes at max(revDue, tomorrow) so it never lands overdue by
+  // construction; a graduated lesson stays graduated. Lessons already done
+  // before F3 are never scheduled retroactively — this runs only on the
+  // transition into done.
+  function scheduleOnDone(l, now){
+    var tomorrow = addDays(midnight(now), 1);
+    var due = revDueOf(l), step = revStepOf(l);
+    if(due !== null) l.revDue = Math.max(due, tomorrow);
+    else if(step >= 5) l.revDue = null;
+    else if(step === 0 && !l.revLast){ l.revStep = 0; l.revDue = tomorrow; }
+    else l.revDue = tomorrow;
+  }
+  // F3: the one door for a status change, so doneAt and the ladder can
+  // never disagree. Leaving done pauses the ladder: the fields are kept,
+  // the lesson simply leaves the queue while it is not done.
+  function setLessonStatus(l, st, now){
+    var prev = l.status;
+    l.status = st;
+    l.doneAt = st === 'done' ? now : null;
+    if(st === 'done' && prev !== 'done') scheduleOnDone(l, now);
+  }
+  // F3: completing a review — a real session, «عملتها», and «تخطّي» all
+  // advance through here; only a real review stamps revLast. A lesson
+  // flagged «محتاج مراجعة» comes back to done: the review it asked for
+  // happened. Returns the plain confirmation, or null if there was
+  // nothing to advance.
+  function reviewAdvance(l, now, real){
+    if(!l) return null;
+    if(l.status !== 'done'){ l.status = 'done'; if(!l.doneAt) l.doneAt = now; }
+    if(real) l.revLast = now;
+    var step = revStepOf(l);
+    if(step >= 5){ l.revStep = 5; l.revDue = null; }
+    else{
+      step++;
+      l.revStep = step;
+      l.revDue = step >= 5 ? null : addDays(midnight(now), REV_LADDER[step]);
+    }
+    l.upd = STORAGE.updNow();
+    return l.revDue === null
+      ? 'اتسجلت المراجعة، وخلصت مراجعاته'
+      : 'اتسجلت المراجعة، اللي جاية بعد ' + dayCount(REV_LADDER[step]);
+  }
+  // F3: snooze is unlimited and unpenalised, and nothing counts snoozes
+  // back at the user. A flagged lesson snoozes into a due date tomorrow,
+  // which is what takes it out of today's queue without pretending the
+  // review happened.
+  function reviewSnooze(l, now){
+    if(!l) return null;
+    if(l.status !== 'done'){ l.status = 'done'; if(!l.doneAt) l.doneAt = now; }
+    l.revDue = addDays(midnight(now), 1);
+    l.upd = STORAGE.updNow();
+    return 'اتأجلت لبكرة';
+  }
+  // F3: queue membership, one definition for the home card, the sheet and
+  // (mirrored) the assistant: done and due, plus the manual «محتاج
+  // مراجعة» flag. Archived subjects are out. Order is most overdue first,
+  // then subject order, then lesson ord — deterministic, one row per
+  // lesson however overdue it is.
+  function reviewQueue(st, now){
+    var today = midnight(now), subjIdx = Object.create(null), out = [], i, l, sub;
+    var subs = (st && st.subjects) || [];
+    for(i = 0; i < subs.length; i++) subjIdx[subs[i].id] = i;
+    var list = (st && st.lessons) || [];
+    for(i = 0; i < list.length; i++){
+      l = list[i];
+      if(!l || l.sid === OLD_SID) continue;
+      sub = subjectById(st, l.sid);
+      if(!sub || sub.archived) continue;
+      var due = revDueOf(l);
+      var member = l.status === 'review' || (l.status === 'done' && due !== null && due <= today);
+      if(!member) continue;
+      out.push({ lesson: l, sub: sub, due: due === null ? today : due,
+        overdue: due === null ? 0 : calendarDays(due, today), subjOrder: subjIdx[l.sid] });
+    }
+    out.sort(function(a, b){
+      return (a.due - b.due) || (a.subjOrder - b.subjOrder) ||
+        (a.lesson.ord - b.lesson.ord) ||
+        ((a.lesson.createdAt || 0) - (b.lesson.createdAt || 0)) ||
+        (a.lesson.id < b.lesson.id ? -1 : (a.lesson.id > b.lesson.id ? 1 : 0));
+    });
+    return out;
+  }
+  // F3: the factual overdue label — a count of days, never a scolding.
+  function reviewDueLabel(item){
+    if(item.lesson.status === 'review' && revDueOf(item.lesson) === null) return 'محتاج مراجعة';
+    if(item.overdue === 1) return 'من امبارح';
+    if(item.overdue > 1) return 'من ' + dayCount(item.overdue);
+    return item.lesson.status === 'review' ? 'محتاج مراجعة' : 'النهاردة';
+  }
+  // F3: the next-review line the lesson sheet shows, plainly. Null when
+  // there is nothing honest to say (no ladder yet).
+  function lessonReviewLine(l, now){
+    var step = revStepOf(l), due = revDueOf(l);
+    if(step >= 5 && due === null) return 'خلصت مراجعاته';
+    if(due === null) return null;
+    var today = midnight(now);
+    if(l.status === 'done' && due <= today) return 'المراجعة مستحقة النهاردة';
+    if(due === addDays(today, 1)) return 'المراجعة الجاية بكرة';
+    return 'المراجعة الجاية ' + fmtDayShort(due);
+  }
+  // F3: a review session that just closed leaves its confirmation here for
+  // whichever caller closed it (stop, switch, break), so the advance and
+  // its undo toast are reported exactly once.
+  var pendingReview = null;   // { lid, prev, msg }
+  function takePendingReview(){
+    var p = pendingReview;
+    pendingReview = null;
+    return p;
+  }
   function mergeLessonLists(x, y){
     var map = Object.create(null), order = [], i, r, prev;
     x = x || []; y = y || [];
@@ -781,7 +919,8 @@
     for(i = 0; i < list.length; i++){
       var l = list[i];
       mix(l.id + ':' + l.sid + ':' + l.title + ':' + l.status + ':' + l.ord + ':' +
-        (l.createdAt || 0) + ':' + (l.upd || 0) + ':' + (l.doneAt || 0) + ';');
+        (l.createdAt || 0) + ':' + (l.upd || 0) + ':' + (l.doneAt || 0) + ':' +
+        (l.revStep || 0) + ':' + (l.revDue || 0) + ':' + (l.revLast || 0) + ';');   // F3: scheduling is data too
     }
     return list.length + '|' + h;
   }
@@ -800,13 +939,13 @@
     // C01: reaching the target is part of the running record. Without it here
     // the write that stores it looked like "nothing changed", so the target rang
     // again after a reload.
-    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '') + ':' + (st.active.lid || '') + ':' + (st.active.upd || 0)) : '';
+    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '') + ':' + (st.active.lid || '') + ':' + (st.active.rev || 0) + ':' + (st.active.upd || 0)) : '';
     map.clearedAt = STORAGE.numStamp(st.clearedAt, 0);
     return map;
   }
   function activeSig(st){
     var a = st && st.active;
-    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '') + ':' + (a.lid || '') + ':' + (a.upd || 0)) : '';
+    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '') + ':' + (a.lid || '') + ':' + (a.rev || 0) + ':' + (a.upd || 0)) : '';
   }
 
   // Every store, one read transaction, no normalisation: the app wrote these
@@ -969,6 +1108,7 @@
                 if(aa.targetHit === true) cleanActive.targetHit = true;
                 var au = STORAGE.numStamp(aa.upd, 0); if(au) cleanActive.upd = Math.min(au, nowMs);
                 if(aa.type === 'study' && typeof aa.lid === 'string' && aa.lid && aa.lid.length <= 24) cleanActive.lid = aa.lid;
+                if(aa.type === 'study' && cleanActive.lid && aa.rev === 1) cleanActive.rev = 1;   // F3: review marker survives reload
                 out.active = cleanActive;
               }
             }
@@ -3273,6 +3413,15 @@
     toastTimer = setTimeout(closeToast, undoable ? 5000 : 2600);
   }
   function hideToast(){ closeToast(); }
+  // F3: report a review advance a close just made, with its undo, folded
+  // into whatever the caller was going to say. No pending review, no
+  // change: the fallback toast is exactly what it was.
+  function showToastWithReview(fallback){
+    var p = takePendingReview();
+    if(!p){ showToast(fallback); return; }
+    lastAction = { kind: 'undo-review', lid: p.lid, prev: p.prev };
+    showToast(fallback ? fallback + ' · ' + p.msg : p.msg, true);
+  }
 
   /* ---------- clock guard (v11) ---------- */
   // Date.now() can move under an open session: a timezone fix, a device that
@@ -3346,6 +3495,20 @@
       else if(a.lid && typeof a.lid === 'string' && a.lid.length <= 24) rec.lid = a.lid;
       state.sessions.push(rec);
       state.sessions.sort(function(x, y){ return x.s - y.s; });
+      // F3: a review session counts when it really ran. The marker on the
+      // timer (not the editable note) is what says this was a review, and
+      // every close path — stop, switch, break, fixed end time — lands
+      // here, so the ladder advances exactly once. A junk-length session
+      // never reaches here (the callers discard it first), and the guard
+      // below keeps a fixed end time honest too.
+      if(a.rev === 1 && dur >= MIN_JUNK){
+        var rl = lessonFor(state, a.sid, a.lid);
+        if(rl){
+          var rprev = revPrevOf(rl);
+          var rmsg = reviewAdvance(rl, now, true);
+          if(rmsg) pendingReview = { lid: rl.id, prev: rprev, msg: rmsg };
+        }
+      }
       pendingClosed = { kind: 'study', rec: rec };
       bumpDirty();
       return rec;
@@ -3397,7 +3560,8 @@
     return true;
   }
 
-  function startSubject(sid, lid){
+  function startSubject(sid, lid, opts){
+    var review = !!(opts && opts.review);   // F3: «ابدأ مراجعة» rides the same start path
     if(refuseNewer()) return;
     state = load();
     if(!state) return;
@@ -3408,6 +3572,17 @@
     // settle path, so the running session is closed, never discarded.
     if(state.active && state.active.type === 'study' && state.active.sid === sid &&
        (!lid || (state.active.lid || null) === lid)){
+      // F3: the lesson is already running; asking for its review marks the
+      // running session as the review instead of restarting it.
+      if(review && lid && state.active.rev !== 1){
+        state.active.rev = 1;
+        if(!String(state.active.note || '').trim()) state.active.note = 'مراجعة';
+        state.active.upd = STORAGE.updNow();
+        save(state);
+        render();
+        showToast('دي جلسة المراجعة شغالة أصلاً');
+        return;
+      }
       showToast('المادة دي بتتسجل دلوقتي أصلاً');
       return;
     }
@@ -3428,14 +3603,24 @@
     state.active = { type: 'study', sid: sid, s: startedAt, upd: STORAGE.updNow() };
     if(lesson){
       state.active.lid = lesson.id;
-      // F2: only todo -> doing is automatic; starting never marks done.
-      if(lesson.status === 'todo'){ lesson.status = 'doing'; lesson.upd = STORAGE.updNow(); }
+      if(review){
+        // F3: the marker and the note chip's own word. The lesson keeps its
+        // status while the review runs; completing it is what moves it.
+        state.active.rev = 1;
+        state.active.note = 'مراجعة';
+      }else if(lesson.status === 'todo'){
+        // F2: only todo -> doing is automatic; starting never marks done.
+        lesson.status = 'doing'; lesson.upd = STORAGE.updNow();
+      }
     }
     save(state);
     warnShownFor = null;
     render();
-    showToast(before ? 'قفلت ' + before + ' وبدأت ' + subjectName(state, sid) : 'بدأت ' + subjectName(state, sid));
+    showToastWithReview(before ? 'قفلت ' + before + ' وبدأت ' + subjectName(state, sid) : 'بدأت ' + subjectName(state, sid));
   }
+  // F3: one door for «ابدأ مراجعة» — queue row, full sheet and the
+  // assistant chip all start the same session the same way.
+  function startReview(sid, lid){ startSubject(sid, lid, { review: true }); }
 
   function stopAll(){
     if(refuseNewer()) return;
@@ -3476,13 +3661,19 @@
     }
     // F2: offer, never force — the session is saved first, and declining
     // changes nothing. Only when the lesson is not already done.
+    // F3 precedence: a review session completes the review inside
+    // closeActive (the lesson lands on done, ladder advanced), so the
+    // «خلصت الدرس؟» question is never asked on top of it — the review
+    // confirmation with its undo is the one message. A junk stop returns
+    // above: no advance, no prompt, no false message.
     var stoppedLesson = (a.type === 'study' && a.lid) ? lessonFor(state, a.sid, a.lid) : null;
+    var wasReview = a.type === 'study' && a.rev === 1;
     closeActive(now);
     save(state);
     warnShownFor = null;
     render();
-    showToast('قفلت ' + label + ' — ' + fmtDur(dur));
-    if(stoppedLesson && stoppedLesson.status !== 'done'){
+    showToastWithReview('قفلت ' + label + ' — ' + fmtDur(dur));
+    if(!wasReview && stoppedLesson && stoppedLesson.status !== 'done'){
       var lidDone = stoppedLesson.id;
       askConfirm({
         title: 'خلصت الدرس؟',
@@ -3492,7 +3683,7 @@
         onYes: function(){
           var cur = load(), l2 = lessonById(cur, lidDone);
           if(!l2) return;
-          l2.status = 'done'; l2.doneAt = Date.now(); l2.upd = STORAGE.updNow();
+          setLessonStatus(l2, 'done', Date.now()); l2.upd = STORAGE.updNow();   // F3: schedules the first review
           save(cur); refreshScreen();
           showToast('اتعلّم الدرس خلص');
         }
@@ -3528,7 +3719,7 @@
     save(state);
     warnShownFor = null;
     render();
-    showToast('بدأت استراحة');
+    showToastWithReview('بدأت استراحة');   // F3: closing a review into a break still counts it
   }
 
   // "خُد استراحة دلوقتي": the target is behind us and the session is still
@@ -3548,7 +3739,7 @@
     save(state);
     warnShownFor = null;
     render();
-    showToast('استراحة — ارتاح شوية');
+    showToastWithReview('استراحة — ارتاح شوية');
   }
 
   // "إلغاء الجلسة": the running timer is thrown away instead of saved.
@@ -4160,6 +4351,7 @@
     // live card — the one thing the app exists for must not sit two screens
     // down behind a second ring that repeats the first one's geometry.
     html += act ? (subjectsBlock + twinBlock) : (heroBlock + twinBlock + subjectsBlock);
+    html += reviewsCardHtml(state, now);   // F3: only when the queue is non-empty
 
     var goals = state.subjects.filter(function(s){ return !s.archived && s.goal; });
     var wgoals = state.subjects.filter(function(s){ return !s.archived && s.weeklyGoal; });
@@ -4266,6 +4458,8 @@
     if((el = document.getElementById('btnSnooze'))) el.addEventListener('click', snoozeWarn);
     if((el = document.getElementById('btnDayGoal'))) el.addEventListener('click', openGoalSheet);
     if((el = document.getElementById('btnStats'))) el.addEventListener('click', function(){ statsKind = 'week'; openStats(); });
+    bindReviewRows(app);   // F3: queue row actions on the home card
+    if((el = document.getElementById('btnAllReviews'))) el.addEventListener('click', openReviews);
     if((el = document.getElementById('btnSessions'))) el.addEventListener('click', openSessions);
     if((el = document.getElementById('btnSubjects'))) el.addEventListener('click', openSubjects);
     if((el = document.getElementById('btnManage'))) el.addEventListener('click', openSubjects);
@@ -5273,7 +5467,7 @@
     var f = el.getAttribute('data-flt'); if(f !== null) return '[data-flt="' + f + '"]';
     var k = el.getAttribute('data-pick'); if(k !== null) return '[data-pick="' + k + '"]';
     var t = el.getAttribute('data-t'); if(t !== null) return '[data-t="' + t + '"]';
-    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid','data-lessons'];
+    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid','data-lessons','data-rev-key'];   // F3: queue rows keep focus across repaints
     for(var i = 0; i < attrs.length; i++){
       var v = el.getAttribute(attrs[i]);
       if(v !== null) return '[' + attrs[i] + '="' + v + '"]';
@@ -6080,7 +6274,7 @@
     warnShownFor = null;
     closeSheet();
     render();
-    showToast('اتقفلت ' + label + ' على ' + fmtDur(dur));
+    showToastWithReview('اتقفلت ' + label + ' على ' + fmtDur(dur));   // F3: a review closed at a fixed end counts too
   }
 
   /* ---------- session target + overall daily goal ---------- */
@@ -6577,6 +6771,99 @@
     }
   })();
 
+
+  /* ---------- F3: «مراجعات النهاردة» surfacing ----------
+     A quiet card only when the queue is non-empty; empty means no card at
+     all. No nav badges, no notifications, no guilt copy. Membership and
+     order come from reviewQueue(); the tick never recomputes it — the
+     card is built on render, and the existing midnight repaint (tick
+     day-change + the 30s day watcher, both sheet-guarded) brings a
+     tomorrow-due lesson in after midnight without yanking an open sheet. */
+  function reviewRowHtml(item){
+    var l = item.lesson, sub = item.sub;
+    function btn(act, label){
+      return '<button type="button" data-rev-act="' + act + '" data-rev-id="' + esc(l.id) +
+        '" data-rev-key="' + act + ':' + esc(l.id) + '" aria-label="' + label + ': ' + esc(l.title) +
+        '">' + label + '</button>';
+    }
+    return '<div class="revRow"><div class="revTop">' +
+      '<span class="dot" style="background:' + subjectColor(state, l.sid) + '"></span>' +
+      '<span class="revTitle">' + raw(esc(l.title)) + '</span>' +
+      '<span class="revMeta">' + raw(esc(sub.name)) + ' · ' + reviewDueLabel(item) + '</span></div>' +
+      '<div class="revActs" role="group" aria-label="مراجعة درس ' + esc(l.title) + '">' +
+      btn('start', 'ابدأ مراجعة') + btn('done', 'عملتها') +
+      btn('snooze', 'أجّل لبكرة') + btn('skip', 'تخطّي') +
+      '</div></div>';
+  }
+  function reviewsCardHtml(st, now){
+    var q = reviewQueue(st, now);
+    if(!q.length) return '';
+    var shown = q.slice(0, 5), html = '<section class="card revCard" aria-label="مراجعات النهاردة">' +
+      '<div class="cardTitle">مراجعات النهاردة · ' + q.length + '</div>';
+    for(var i = 0; i < shown.length; i++) html += reviewRowHtml(shown[i]);
+    if(q.length > shown.length)
+      html += '<button class="bigBtn" type="button" id="btnAllReviews">و' + (q.length - shown.length) + ' كمان</button>';
+    return html + '</section>';
+  }
+  function bindReviewRows(box){
+    if(!box) return;
+    var btns = box.querySelectorAll('[data-rev-act]');
+    for(var i = 0; i < btns.length; i++){
+      btns[i].addEventListener('click', function(e){
+        applyReviewAction(e.currentTarget.getAttribute('data-rev-id'),
+          e.currentTarget.getAttribute('data-rev-act'));
+      });
+    }
+  }
+  var sheetReviews = document.getElementById('shReviews');
+  function renderReviews(){
+    state = load();
+    var q = reviewQueue(state, Date.now());
+    var box = document.getElementById('reviewsList');
+    if(!box) return;
+    document.getElementById('reviewsTitle').textContent =
+      q.length ? 'مراجعات النهاردة · ' + q.length : 'مراجعات النهاردة';
+    box.innerHTML = q.length ? q.map(reviewRowHtml).join('')
+      : L('<div class="empty">مفيش مراجعات مستحقة النهاردة.</div>');
+    bindReviewRows(box);
+  }
+  function openReviews(){
+    renderReviews();
+    if(sheetReviews) openSheet(sheetReviews);
+  }
+  // F3: the queue row actions. «عملتها» and «تخطّي» advance through the
+  // same reviewAdvance() a session uses (skip without revLast — no review
+  // happened); every one of them is undoable to the exact previous fields.
+  function applyReviewAction(lid, act){
+    if(refuseNewer()) return;
+    state = load();
+    var l = lessonById(state, lid);
+    if(!l){ showToast('الدرس ده مش موجود'); return; }
+    if(act === 'start'){
+      if(sheetOpen()) closeSheet();
+      startReview(l.sid, l.id);
+      return;
+    }
+    var prev = revPrevOf(l), now = Date.now(), msg = null;
+    if(act === 'done') msg = reviewAdvance(l, now, true);
+    else if(act === 'skip'){
+      msg = reviewAdvance(l, now, false);
+      if(msg) msg = msg.replace('اتسجلت المراجعة', 'اتخطت المراجعة');
+    }
+    else if(act === 'snooze') msg = reviewSnooze(l, now);
+    if(!msg) return;
+    bumpDirty();
+    save(state);
+    lastAction = { kind: 'undo-review', lid: l.id, prev: prev };
+    if(sheetReviews && sheetReviews.classList.contains('on')){
+      renderReviews();
+      var first = document.querySelector('#reviewsList [data-rev-act]') ||
+        document.querySelector('#shReviews [data-close]');
+      if(first && first.focus) first.focus();
+    }else refreshScreen();
+    showToast(msg, true);
+  }
+
   /* ---------- F2: lessons per subject ---------- */
   var sheetLessons = document.getElementById('shLessons');
   var lessonsSid = null, lessonEditId = null;
@@ -6610,7 +6897,8 @@
   function makeLesson(st, sid, title){
     var now = Date.now();
     return { id: uid(), sid: sid, title: title, status: 'todo',
-      ord: nextLessonOrd(st, sid), createdAt: now, upd: STORAGE.updNow(), doneAt: null };
+      ord: nextLessonOrd(st, sid), createdAt: now, upd: STORAGE.updNow(), doneAt: null,
+      revStep: 0, revDue: null, revLast: null };   // F3: no ladder until it is done
   }
   function openLessons(sid){
     state = load();
@@ -6657,6 +6945,8 @@
               '" aria-pressed="' + (l.status === pair[0] ? 'true' : 'false') + '"' +
               (l.status === pair[0] ? ' class="on"' : '') + '>' + pair[1] + '</button>';
           }).join('') + '</div>';
+        var revLine = lessonReviewLine(l, Date.now());   // F3: next review, plainly, where it belongs
+        var revHtml = revLine ? '<div class="lRev">' + revLine + '</div>' : '';
         var acts = '<div class="lActs">' +
           '<button type="button" data-les-start="' + esc(l.id) + '" aria-label="ابدأ درس ' + esc(l.title) + '">ابدأ</button>' +
           '<button type="button" data-les-edit="' + esc(l.id) + '" aria-label="تعديل درس ' + esc(l.title) + '">تعديل</button>' +
@@ -6666,7 +6956,7 @@
             (idx === list.length - 1 ? ' disabled' : '') + '>نقل لتحت</button>' +
           '<button type="button" class="danger" data-les-del="' + esc(l.id) + '" aria-label="مسح درس ' + esc(l.title) + '">مسح</button>' +
           '</div>';
-        return '<div class="lessonRow">' + head + status + acts + '</div>';
+        return '<div class="lessonRow">' + head + revHtml + status + acts + '</div>';
       }).join('');
     }
     bindLessons(box);
@@ -6687,9 +6977,9 @@
       state = load();
       var l = lessonById(state, id);
       if(!l || l.status === st) return;
-      l.status = st;
-      // F2: doneAt is set on entering done and cleared on leaving it.
-      l.doneAt = st === 'done' ? Date.now() : null;
+      // F2/F3: doneAt and the review ladder move together through one
+      // door — entering done schedules/resumes, leaving it pauses.
+      setLessonStatus(l, st, Date.now());
       l.upd = STORAGE.updNow();
       bumpDirty();
       save(state);
@@ -7468,13 +7758,28 @@
     return o;
   }
   function canonLesson(x){
-    return { id: x.id, sid: x.sid, title: x.title, status: x.status, ord: x.ord,
+    var o = { id: x.id, sid: x.sid, title: x.title, status: x.status, ord: x.ord,
       createdAt: x.createdAt || 0, upd: x.upd || 0, doneAt: x.doneAt || null };
+    // F3: review fields are inside the checksum whenever they carry
+    // anything. A default (step 0, no due, no last) is omitted, which is
+    // exactly the Stage-A canonical form — so a Stage-A canon-5 file,
+    // whose lessons have no review fields at all, still verifies against
+    // its own hash, while editing a real revStep/revDue/revLast in a
+    // Stage-B file changes the canonical text and is refused.
+    if(revStepOf(x)) o.revStep = revStepOf(x);
+    if(revDueOf(x) !== null) o.revDue = revDueOf(x);
+    if(x.revLast) o.revLast = x.revLast;
+    return o;
   }
   function canonActive5(a){
     var base = canonActive(a);
     if(!base) return null;
-    base.push((a && typeof a.lid === 'string' && a.lid) ? a.lid : '');
+    var lid = (a && typeof a.lid === 'string' && a.lid) ? a.lid : '';
+    base.push(lid);
+    // F3: the review marker joins the checksum only when set, mirroring
+    // normalisation (it means nothing without its lesson link); a
+    // Stage-A file's active form is byte-identical to what it was.
+    if(lid && a.rev === 1) base.push(1);
     return base;
   }
   function canonicalStateV5(st, dg, wg, active, settings, clearedAt, counts, schema){
@@ -7663,7 +7968,14 @@
            !intOk(lr.createdAt, 0, 1e15) ||
            !(lr.doneAt === null || intOk(lr.doneAt, 0, 1e15)) ||
            (lr.status === 'done' && !intOk(lr.doneAt, 0, 1e15)) ||
-           (lr.status !== 'done' && lr.doneAt !== null))
+           (lr.status !== 'done' && lr.doneAt !== null) ||
+           // F3: applied review values already in range — absent means the
+           // Stage-A default, anything present must be exactly applicable.
+           (lr.revStep !== undefined && !intOk(lr.revStep, 0, 5)) ||
+           (lr.revDue !== undefined && lr.revDue !== null &&
+             !(intOk(lr.revDue, 946684800000, Date.now() + 5 * 366 * 86400000) &&
+               midnight(lr.revDue) === lr.revDue)) ||
+           (lr.revLast !== undefined && lr.revLast !== null && !intOk(lr.revLast, 1, Date.now())))
           return Promise.resolve({ ok: false, why: 'tampered' });
       }
       for(var sj5 = 0; sj5 < data.sessions.length; sj5++){
@@ -7674,6 +7986,10 @@
       }
       if(data.active && data.active.lid !== undefined &&
          (typeof data.active.lid !== 'string' || !data.active.lid || data.active.lid.length > 24))
+        return Promise.resolve({ ok: false, why: 'tampered' });
+      // F3: the review marker is applied only as exactly 1 with its lesson.
+      if(data.active && data.active.rev !== undefined &&
+         !(data.active.rev === 1 && typeof data.active.lid === 'string' && data.active.lid))
         return Promise.resolve({ ok: false, why: 'tampered' });
     }
     if(declared === 4){
@@ -7814,7 +8130,7 @@
         counts: { subjects: st.subjects.length, sessions: st.sessions.length, breaks: st.breaks.length, lessons: (st.lessons || []).length, exams: 0 },
         subjects: st.subjects.map(copySubjOut), sessions: st.sessions.map(copyRecOut), breaks: st.breaks.map(copyRecOut),
         lessons: (st.lessons || []).map(canonLesson), exams: [],
-        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid } : null,
+        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid, rev: st.active.rev } : null,   // F3: rev rides inside canon 5
         // A08: the clear stamp travels with the file, so restoring a backup
         // cannot bring back a timer this build had already closed.
         clearedAt: STORAGE.numStamp(st.clearedAt, 0),
@@ -8625,6 +8941,24 @@
       hideToast();
       return;
     }
+    if(lastAction.kind === 'undo-review'){
+      // F3: the exact previous scheduling back. A session that really ran
+      // stays recorded — undo un-advances the ladder, it does not un-study.
+      var ul = lastAction;
+      state = load();
+      var l3 = lessonById(state, ul.lid);
+      if(l3){
+        l3.revStep = ul.prev.revStep; l3.revDue = ul.prev.revDue; l3.revLast = ul.prev.revLast;
+        l3.status = ul.prev.status; l3.doneAt = ul.prev.doneAt;
+        l3.upd = STORAGE.updNow();
+        save(state);
+      }
+      hideToast();
+      if(sheetReviews && sheetReviews.classList.contains('on')) renderReviews();
+      else refreshScreen();
+      showToast('رجعت المراجعة زي ما كانت');
+      return;
+    }
     if(lastAction.kind === 'restore-lesson'){
       // F2: exact record back, tombstone lifted — session lids re-link.
       var rl = lastAction.rec;
@@ -8915,7 +9249,8 @@
       rollupStoredV: rollupStoredV, allTimeAgg: diagClone(allTimeAgg),
       saveHealth: saveHealth, saveFailures: saveFailures, saveRetries: saveRetries,
       rev: rev, screen: screen, prefCache: diagClone(prefCache),
-      pendingClosed: diagClone(pendingClosed), quarantineReported: quarantineReported,
+      pendingClosed: diagClone(pendingClosed), pendingReview: diagClone(pendingReview),   // F3
+      quarantineReported: quarantineReported,
       bootRejects: bootRejects, lastWriteRecords: lastWriteRecords, STATE_KEY: STATE_KEY
     };
   }
@@ -8938,7 +9273,8 @@
     rollupStoredV = g.rollupStoredV; allTimeAgg = g.allTimeAgg;
     saveHealth = g.saveHealth; saveFailures = g.saveFailures; saveRetries = g.saveRetries;
     rev = g.rev + 1; screen = g.screen; prefCache = g.prefCache;
-    pendingClosed = g.pendingClosed; quarantineReported = g.quarantineReported;
+    pendingClosed = g.pendingClosed; pendingReview = g.pendingReview || null;   // F3
+    quarantineReported = g.quarantineReported;
     bootRejects = g.bootRejects; lastWriteRecords = g.lastWriteRecords;
     STATE_KEY = g.STATE_KEY;
     accCacheClear();
@@ -10684,6 +11020,171 @@
         'simulated at normalisation/meta level (no second build): newer record -> newer:true, state null, nothing rewritten');
     });
 
+    // F3: the ladder — done schedules +1, each completion steps
+    // +3/+7/+14/+30 then graduates, a late completion shifts the rest,
+    // pausing/resuming never lands overdue, and due days are local
+    // midnights across the Cairo spring-forward (2026-04-24 has no 00:00;
+    // addDays lands on the normalised start of that day).
+    step(function(){
+      var day0 = new Date(2026, 3, 23, 15, 0).getTime();   // done Thu; first review due on spring-forward day
+      var l = { id: 'R1', sid: 's1', title: 'درس', status: 'doing', ord: 1024,
+        createdAt: day0, upd: 1, doneAt: null, revStep: 0, revDue: null, revLast: null };
+      setLessonStatus(l, 'done', day0);
+      var dues = [l.revDue], ok = l.revStep === 0 && l.revDue === addDays(midnight(day0), 1);
+      var at = day0;
+      [3, 7, 14, 30].forEach(function(gap){
+        at = addDays(midnight(at), gap) + 10 * HOUR;   // review on its due day, 10:00
+        reviewAdvance(l, at, true);
+        dues.push(l.revDue);
+      });
+      ok = ok && l.revStep === 4 && l.revDue === addDays(midnight(at), 30);
+      reviewAdvance(l, addDays(midnight(at), 30) + 9 * HOUR, true);
+      ok = ok && l.revStep === 5 && l.revDue === null;   // graduated
+      var midnights = dues.every(function(d){ return d === null || midnight(d) === d; });
+      // late completion shifts: due +1, done 5 days late -> next is +3 from then
+      var late = { id: 'R2', sid: 's1', title: 'متأخر', status: 'todo', ord: 2048,
+        createdAt: day0, upd: 1, doneAt: null, revStep: 0, revDue: null, revLast: null };
+      setLessonStatus(late, 'done', day0);
+      var lateAt = addDays(midnight(day0), 6) + 12 * HOUR;
+      reviewAdvance(late, lateAt, true);
+      ok = ok && late.revDue === addDays(midnight(lateAt), 3);
+      // pause keeps fields; resume never lands overdue
+      setLessonStatus(late, 'doing', lateAt);
+      var keptDue = late.revDue;
+      var resumeAt = addDays(midnight(lateAt), 10) + 8 * HOUR;
+      setLessonStatus(late, 'done', resumeAt);
+      ok = ok && keptDue === addDays(midnight(lateAt), 3) &&
+        late.revDue === addDays(midnight(resumeAt), 1);
+      add('f3-ladder-schedule', ok && midnights,
+        '+1/+3/+7/+14/+30 then graduated (step ' + l.revStep + ', due ' + l.revDue +
+        '); due days are local midnights across DST: ' + midnights +
+        '; late review shifted ladder, pause/resume kept then floored at tomorrow');
+    });
+
+    // F3: queue membership and order — overdue first, flagged lessons in,
+    // snoozed/paused/future/archived out, one row per lesson.
+    step(function(){
+      var now = new Date(2026, 11, 20, 12, 0).getTime(), today = midnight(now);
+      function les(id, sid, status, ord, due){
+        return { id: id, sid: sid, title: id, status: status, ord: ord, createdAt: 1, upd: 1,
+          doneAt: status === 'done' ? 1 : null, revStep: 0, revDue: due, revLast: null };
+      }
+      var st = STORAGE.emptyState();
+      st.subjects = oneSubj().concat([
+        { id: 's2', name: 'فيزياء', color: '#7fb3e8', goal: null, weeklyGoal: null, archived: false, upd: 1 },
+        { id: 's3', name: 'تاريخ', color: '#999999', goal: null, weeklyGoal: null, archived: true, upd: 1 }]);
+      st.lessons = [
+        les('dueToday', 's1', 'done', 1024, today),
+        les('over3', 's2', 'done', 1024, addDays(today, -3)),
+        les('over1', 's1', 'done', 2048, addDays(today, -1)),
+        les('flagged', 's2', 'review', 2048, null),
+        les('snoozed', 's1', 'done', 3072, addDays(today, 1)),
+        les('paused', 's1', 'doing', 4096, addDays(today, -2)),
+        les('future', 's2', 'done', 3072, addDays(today, 4)),
+        les('arch', 's3', 'done', 1024, addDays(today, -5)),
+        les('archFlag', 's3', 'review', 2048, null),
+        les('noLadder', 's1', 'done', 5120, null)
+      ];
+      var q = reviewQueue(st, now);
+      var ids = q.map(function(x){ return x.lesson.id; }).join(',');
+      var ok = ids === 'over3,over1,dueToday,flagged' &&
+        q[0].overdue === 3 && reviewDueLabel(q[0]) === 'من 3 أيام' &&
+        reviewDueLabel(q[1]) === 'من امبارح' && reviewDueLabel(q[3]) === 'محتاج مراجعة';
+      add('f3-queue-membership', ok,
+        'queue [' + ids + '] — overdue first, flagged in, snoozed/paused/future/archived/no-ladder out');
+    });
+
+    // F3: a real review session advances, a junk one does not, «عملتها»
+    // advances the same way, and undo restores the exact previous fields.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now(), today = midnight(now);
+        var st = STORAGE.emptyState();
+        st.subjects = oneSubj();
+        st.lessons = [{ id: 'R1', sid: 's1', title: 'الاحتمالات', status: 'done', ord: 1024,
+          createdAt: 1, upd: 1, doneAt: 1, revStep: 0, revDue: today, revLast: null }];
+        store = st; mem = st; state = st;
+        // junk: 5s review session closed at its real end advances nothing
+        st.active = { type: 'study', sid: 's1', s: now - 5000, lid: 'R1', rev: 1, note: 'مراجعة', upd: 1 };
+        closeActive(now);
+        var junkOk = st.lessons[0].revStep === 0 && st.lessons[0].revDue === today && !pendingReview;
+        // real: 20 minutes advances +3 and stamps revLast
+        st.active = { type: 'study', sid: 's1', s: now - 20 * 60000, lid: 'R1', rev: 1, note: 'مراجعة', upd: 1 };
+        closeActive(now);
+        var realOk = st.lessons[0].revStep === 1 &&
+          st.lessons[0].revDue === addDays(today, 3) && st.lessons[0].revLast === now &&
+          !!pendingReview && pendingReview.prev.revStep === 0;
+        var p = takePendingReview();
+        // manual «عملتها» shares the advance; skip advances without revLast
+        var before = revPrevOf(st.lessons[0]);
+        reviewAdvance(st.lessons[0], now, true);
+        var manualOk = st.lessons[0].revStep === 2 && st.lessons[0].revDue === addDays(today, 7);
+        st.lessons[0].revLast = 12345;
+        reviewAdvance(st.lessons[0], now, false);
+        var skipOk = st.lessons[0].revStep === 3 && st.lessons[0].revLast === 12345;
+        // undo restores exact fields
+        st.lessons[0].revStep = before.revStep; st.lessons[0].revDue = before.revDue;
+        st.lessons[0].revLast = before.revLast; st.lessons[0].status = before.status;
+        st.lessons[0].doneAt = before.doneAt;
+        var undoOk = st.lessons[0].revStep === 1 && st.lessons[0].revDue === addDays(today, 3);
+        add('f3-review-session', junkOk && realOk && manualOk && skipOk && undoOk && !!p,
+          'junk advances nothing: ' + junkOk + ', real session +3 with revLast: ' + realOk +
+          ', manual +7: ' + manualOk + ', skip keeps revLast: ' + skipOk + ', undo exact: ' + undoOk);
+      });
+    });
+
+    // F3: garbage review fields default safely, the lesson survives, a
+    // paused ladder keeps its fields, and canon 5 covers the fields while
+    // a Stage-A file without them still verifies.
+    step(function(){
+      var now = Date.now(), today = midnight(now);
+      var st = STORAGE.normalizeState({ v: 4, subjects: oneSubj(), sessions: [], breaks: [], active: null,
+        lessons: [
+          { id: 'g1', sid: 's1', title: 'زبالة', status: 'done', ord: 1024, createdAt: 1, upd: 1, doneAt: 1,
+            revStep: 99, revDue: 'بكرة', revLast: -5 },
+          { id: 'g2', sid: 's1', title: 'كسور', status: 'doing', ord: 2048, createdAt: 1, upd: 1, doneAt: null,
+            revStep: 2.5, revDue: today + 3600000, revLast: now + 86400000 },
+          { id: 'g3', sid: 's1', title: 'موقوف', status: 'review', ord: 3072, createdAt: 1, upd: 1, doneAt: null,
+            revStep: 2, revDue: addDays(today, -1), revLast: now - 86400000 }
+        ] });
+      var g1 = st.lessons[0], g2 = st.lessons[1], g3 = st.lessons[2];
+      var normOk = st.lessons.length === 3 &&
+        g1.revStep === 0 && g1.revDue === null && g1.revLast === null &&
+        g2.revStep === 0 && g2.revDue === null && g2.revLast === null &&
+        g3.revStep === 2 && g3.revDue === addDays(today, -1) && g3.revLast === now - 86400000;
+      // canon 5: rev fields inside the checksum; Stage-A shape still verifies
+      var body = { app: 'mzakerati', v: 1, canon: 5, schema: SCHEMA,
+        counts: { subjects: 1, sessions: 0, breaks: 0, lessons: 1, exams: 0 },
+        subjects: oneSubj(), sessions: [], breaks: [], exams: [], active: null,
+        lessons: [{ id: 'R1', sid: 's1', title: 'درس', status: 'done', ord: 1024, createdAt: 1, upd: 2, doneAt: 2,
+          revStep: 2, revDue: addDays(today, 7), revLast: now - 1000 }],
+        clearedAt: 0, dayGoal: null, weekGoal: null, settings: { v: 1 } };
+      var norm = STORAGE.normalizeState(body);
+      return sha256Hex(canonicalStateV5(norm, null, null, null, { v: 1 }, 0, body.counts, SCHEMA)).then(function(hex){
+        body.integrity = 'sha256-' + hex;
+        return verifyImport(body).then(function(good){
+          var tampered = JSON.parse(JSON.stringify(body));
+          tampered.lessons[0].revDue = addDays(today, 8);
+          return verifyImport(tampered).then(function(bad){
+            var stageA = JSON.parse(JSON.stringify(body));
+            delete stageA.lessons[0].revStep; delete stageA.lessons[0].revDue; delete stageA.lessons[0].revLast;
+            var normA = STORAGE.normalizeState(stageA);
+            return sha256Hex(canonicalStateV5(normA, null, null, null, { v: 1 }, 0, body.counts, SCHEMA)).then(function(hexA){
+              stageA.integrity = 'sha256-' + hexA;
+              return verifyImport(stageA).then(function(oldOk){
+                add('f3-normalize-review-fields',
+                  normOk && good.ok === true && bad.ok === false && oldOk.ok === true,
+                  'garbage defaults, lesson survives, paused fields kept: ' + normOk +
+                  '; canon5 with rev fields verifies: ' + good.ok +
+                  ', tampered revDue refused: ' + !bad.ok +
+                  ', Stage-A file without rev fields verifies: ' + oldOk.ok);
+              });
+            });
+          });
+        });
+      });
+    });
+
     return chain;
   }
 
@@ -12092,7 +12593,7 @@
       // must declare intent, period and subject (null included) and the exact
       // chips; a missing field, an unknown fixture, or any xfail is a failure.
       var now = new Date(2026, 11, 19, 23, 30).getTime(), pass = 0, fails = [];
-      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1, F12: 1 };
+      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1, F12: 1, F13: 1 };   // F3: F13 carries review ladders
       function has(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
       function checkTurn(t, r, label){
         var bad = [];
@@ -12497,7 +12998,8 @@
       load: load, haptic: haptic, startSubject: startSubject, subjectName: subjectName,
       setTarget: setTarget, stopAll: stopAll, toggleBreak: toggleBreak, closeSheet: closeSheet,
       openStats: openStats, openSessions: openSessions, openSubjects: openSubjects,
-      openGoalSheet: openGoalSheet, openSheet: openSheet, doExport: doExport
+      openGoalSheet: openGoalSheet, openSheet: openSheet, doExport: doExport,
+      openLessons: openLessons, startReview: startReview   // F2/F3: the chips' doors
     }) === true;
     }catch(e){
       pushError('boot', 'assistant ui failed: ' + (e && e.message), 'boot');

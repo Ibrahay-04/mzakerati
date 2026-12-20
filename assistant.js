@@ -1154,6 +1154,74 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
   }
 
+
+  // F3: the review queue, mirrored from the app's reviewQueue() — same
+  // membership, same order, so the assistant and the home card can never
+  // disagree about what is due. Read defensively: a state without lessons
+  // or review fields is an empty queue, never a crash.
+  function bRevStep(l){
+    var s = l && l.revStep;
+    return (typeof s === 'number' && isFinite(s) && Math.floor(s) === s && s >= 0 && s <= 5) ? s : 0;
+  }
+  function bRevDue(l){
+    var d = l && l.revDue;
+    return (typeof d === 'number' && isFinite(d) && d > 0) ? d : null;
+  }
+  function bReviewQueue(st, now){
+    var today = deps.midnight(now), out = [], i, l, sub;
+    var subs = st.subjects || [], list = st.lessons || [];
+    function subOf(sid){ for(var j = 0; j < subs.length; j++) if(subs[j].id === sid) return subs[j]; return null; }
+    for(i = 0; i < list.length; i++){
+      l = list[i];
+      if(!l) continue;
+      sub = subOf(l.sid);
+      if(!sub || sub.archived) continue;
+      var due = bRevDue(l);
+      var member = l.status === 'review' || (l.status === 'done' && due !== null && due <= today);
+      if(!member) continue;
+      out.push({ lesson: l, sub: sub, due: due === null ? today : due,
+        overdue: due === null ? 0 : deps.calendarDays(due, today),
+        subjOrder: subs.indexOf(sub) });
+    }
+    out.sort(function(a, b){
+      return (a.due - b.due) || (a.subjOrder - b.subjOrder) ||
+        (a.lesson.ord - b.lesson.ord) ||
+        ((a.lesson.createdAt || 0) - (b.lesson.createdAt || 0)) ||
+        (a.lesson.id < b.lesson.id ? -1 : (a.lesson.id > b.lesson.id ? 1 : 0));
+    });
+    return out;
+  }
+  function bReviewLabel(item, en){
+    if(item.lesson.status === 'review' && bRevDue(item.lesson) === null)
+      return en ? 'needs review' : 'محتاج مراجعة';
+    if(item.overdue === 1) return en ? 'since yesterday' : 'من امبارح';
+    if(item.overdue > 1) return en ? item.overdue + ' days overdue' : 'من ' + deps.dayCount(item.overdue);
+    return item.lesson.status === 'review' ? (en ? 'needs review' : 'محتاج مراجعة')
+                                           : (en ? 'today' : 'النهاردة');
+  }
+  // F3: find the lesson a question names, by its title. Whole-title phrase
+  // first, then every title word present («ال»-insensitive); longest title
+  // wins, and a real tie is reported as a tie, never guessed.
+  function bFindLesson(st, t){
+    var list = st.lessons || [], best = [], bestScore = 0, i, l;
+    var toks = botTokens(t).map(botStripPrefix);
+    for(i = 0; i < list.length; i++){
+      l = list[i];
+      if(!l || !l.title) continue;
+      var title = botNorm(l.title);
+      var score = 0;
+      if(title && t.indexOf(title) > -1) score = 100 + title.length;
+      else{
+        var words = botTokens(title).map(botStripPrefix), hit = 0;
+        for(var w = 0; w < words.length; w++) if(toks.indexOf(words[w]) > -1) hit++;
+        if(words.length && hit === words.length) score = title.length;
+      }
+      if(score > bestScore){ bestScore = score; best = [l]; }
+      else if(score && score === bestScore) best.push(l);
+    }
+    return best;
+  }
+
   // one question in, one reasoned answer out, or null when the legacy path
   // already answers it correctly
   function bNewAnswer(raw, st, now, ctx, knIn){
@@ -1220,6 +1288,128 @@ window.MZK_ASSIST_FACTORY = function(deps){
         return amb2;
       }
       if(pm.partial.length === 1) sub = pm.partial[0].sub;
+    }
+
+    // ---- F3: spaced reviews ----------------------------------------------
+    // Before the lesson-progress branch and the untracked refusal: a review
+    // question is tracked now. The spaced-repetition *method* question
+    // («ايه التكرار المتباعد؟») is not stolen — it names the method, not
+    // the queue. A duration question mentioning a lesson is not stolen
+    // either (same guard as F2).
+    var revMethod = bIn(t, ['متباعد', 'تكرار']);
+    var revDuration = bIn(t, ['ذاكرت']) && bIn(t, ['قد ايه', 'قد إيه', 'اد ايه']);
+    var revNext = !revMethod && !revDuration && bIn(t, ['امتى', 'امتي']) &&
+      bIn(t, ['مراجعه', 'مراجعة', 'مراجعات']);
+    var revQueue = !revMethod && !revDuration && !revNext &&
+      (bIn(t, ['مراجعات']) || (bIn(t, ['مراجعه', 'مراجعة']) && bIn(t, ['النهارده', 'انهارده', 'عندي'])));
+    if(revQueue){
+      var queue = bReviewQueue(st, now);
+      if(sub) queue = queue.filter(function(x){ return x.sub.id === sub.id; });
+      r = botReply('reviews-today', 'stat');
+      if(!queue.length){
+        r.head = { label: S('مراجعات النهاردة', "Today's reviews"),
+          value: S('مفيش مراجعات مستحقة النهاردة', 'No reviews due today'), unit: null };
+        bNote(r, 'مفيش مراجعات مستحقة النهاردة' + (sub ? ' في ' + sub.name : '') + '.',
+          'No reviews due today.');
+      }else{
+        r.head = { label: S('مراجعات النهاردة', "Today's reviews"),
+          value: S(String(queue.length), String(queue.length)), unit: null };
+        var shownQ = queue.slice(0, 5);
+        for(var qi = 0; qi < shownQ.length; qi++)
+          bRow(r, shownQ[qi].lesson.title, shownQ[qi].lesson.title,
+            shownQ[qi].sub.name + ' · ' + bReviewLabel(shownQ[qi]),
+            shownQ[qi].sub.name + ' · ' + bReviewLabel(shownQ[qi], true));
+        bNote(r, 'عندك ' + queue.length + ' مراجعة مستحقة النهاردة' +
+          (queue.length > shownQ.length ? '، و' + (queue.length - shownQ.length) + ' كمان' : '') +
+          '. أول واحدة «' + queue[0].lesson.title + '» (' + queue[0].sub.name + ').',
+          queue.length + ' review(s) due today.');
+        // F3: start the first one — never a chip that completes a review
+        // the user has not done.
+        r.chips.push({ t: S('ابدأ مراجعة «' + queue[0].lesson.title + '»', 'Start the first review'),
+          op: 'review', sid: queue[0].sub.id, lid: queue[0].lesson.id });
+      }
+      r.slots = { period: 'day', subject: sub ? sub.id : null };
+      return r;
+    }
+    if(revNext){
+      var found = bFindLesson(st, t);
+      r = botReply('review-next', 'stat');
+      if(found.length > 1){
+        r.head = { label: S('مراجعة أنهي درس؟', 'Which lesson?'),
+          value: S('في ' + found.length + ' دروس بالاسم ده', found.length + ' lessons share that name'), unit: null };
+        for(var fi = 0; fi < found.length; fi++){
+          var fsub = st.subjects.filter(function(x){ return x.id === found[fi].sid; })[0];
+          bRow(r, found[fi].title, found[fi].title, fsub ? fsub.name : '', fsub ? fsub.name : '');
+          if(fsub && !fsub.archived)
+            r.chips.push({ t: S('دروس ' + fsub.name, 'Lessons of ' + fsub.name), op: 'lessons', sid: fsub.id });
+        }
+        bNote(r, 'في أكتر من درس بالاسم ده، فمش هخمّن. افتح دروس المادة اللي تقصدها.',
+          'More than one lesson has that name; I will not guess.');
+        r.slots = { period: 'all', subject: null };
+        return r;
+      }
+      if(!found.length){
+        r.head = { label: S('مراجعة الدرس', 'Lesson review'),
+          value: S('مش لاقي درس بالاسم ده', 'No lesson by that name'), unit: null };
+        bNote(r, 'مش لاقي درس بالاسم ده في دروسك. اسألني «عندي مراجعات ايه النهاردة؟» وأقولك المستحق.',
+          'No lesson by that name.');
+        r.chips.push({ t: S('عندي مراجعات ايه النهاردة؟', 'What reviews are due today?'),
+          op: 'ask', q: 'عندي مراجعات ايه النهاردة؟' });
+        r.slots = { period: 'all', subject: null };
+        return r;
+      }
+      var les = found[0];
+      var lsub = st.subjects.filter(function(x){ return x.id === les.sid; })[0];
+      var due = bRevDue(les), step = bRevStep(les), today = deps.midnight(now);
+      var inQueue = lsub && !lsub.archived &&
+        (les.status === 'review' || (les.status === 'done' && due !== null && due <= today));
+      var val, note, valEn, noteEn;
+      if(step >= 5 && due === null){
+        val = 'خلصت مراجعاته'; valEn = 'Reviews finished';
+        note = 'درس «' + les.title + '» خلصت مراجعاته، مفيش مراجعة جاية متجدولة.';
+        noteEn = 'Its reviews are finished; none scheduled.';
+      }else if(les.status === 'review'){
+        val = 'محتاج مراجعة — مستحقة النهاردة'; valEn = 'Needs review — due today';
+        note = 'درس «' + les.title + '» متعلّم محتاج مراجعة، فهو في مراجعات النهاردة.';
+        noteEn = 'Flagged as needing review, so it is in today\'s queue.';
+      }else if(les.status === 'done' && due !== null && due <= today){
+        var od = deps.calendarDays(due, today);
+        val = od === 1 ? 'مستحقة من امبارح' : (od > 1 ? 'مستحقة من ' + deps.dayCount(od) : 'مستحقة النهاردة');
+        valEn = od === 1 ? 'Due since yesterday' : (od > 1 ? 'Due ' + od + ' days ago' : 'Due today');
+        note = 'مراجعة درس «' + les.title + '» ' + val + '.';
+        noteEn = 'Its review is due.';
+      }else if(les.status === 'done' && due !== null){
+        val = due === deps.addDays(today, 1) ? 'بكرة' : deps.fmtDayShort(due);
+        valEn = due === deps.addDays(today, 1) ? 'Tomorrow' : enDate(due);
+        note = 'المراجعة الجاية لدرس «' + les.title + '» ' +
+          (due === deps.addDays(today, 1) ? 'بكرة' : 'يوم ' + deps.fmtDayShort(due)) + '.';
+        noteEn = 'Next review is scheduled.';
+      }else if(les.status === 'done'){
+        val = 'لسه مفيش مراجعة متجدولة'; valEn = 'No review scheduled yet';
+        note = 'درس «' + les.title + '» خلص، بس لسه مفيش مراجعة متجدولة له.';
+        noteEn = 'Done, but no review is scheduled for it yet.';
+      }else if(due !== null){
+        val = 'المراجعة واقفة دلوقتي'; valEn = 'Review paused';
+        note = 'مراجعة درس «' + les.title + '» واقفة عشان الدرس مش متعلّم خلص، وكانت مستحقة يوم ' +
+          deps.fmtDayShort(due) + '. لما يرجع خلص هتكمل من بكرة على الأقل.';
+        noteEn = 'Paused while the lesson is not marked done.';
+      }else{
+        val = 'لسه مفيش مراجعة متجدولة'; valEn = 'No review scheduled yet';
+        note = 'درس «' + les.title + '» لسه مخلصش، فمفيش مراجعة متجدولة له.';
+        noteEn = 'Not finished yet, so no review is scheduled.';
+      }
+      if(lsub && lsub.archived){ note += ' المادة دي مؤرشفة، فالدرس مش بيظهر في مراجعات النهاردة.';
+        noteEn += ' The subject is archived.'; }
+      r.head = { label: S('مراجعة «' + les.title + '»', 'Review of ' + les.title),
+        value: S(val, valEn), unit: lsub ? S(lsub.name, lsub.name) : null };
+      bNote(r, note, noteEn);
+      if(inQueue)
+        r.chips.push({ t: S('ابدأ مراجعة «' + les.title + '»', 'Start this review'),
+          op: 'review', sid: les.sid, lid: les.id });
+      else if(lsub && !lsub.archived)
+        r.chips.push({ t: S('افتح الدروس', 'Open lessons'), op: 'lessons', sid: lsub.id });
+      r.slots = { period: 'all', subject: lsub ? lsub.id : null };
+      return r;
     }
 
     // ---- F2: lessons ------------------------------------------------------
@@ -2876,6 +3066,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
         tie = S('ذاكرت ' + dur2(kn.all.ms, false) + ' في ' + day2(kn.streak.days, false) + ' لحد دلوقتي.',
           'You have studied ' + dur2(kn.all.ms, true) + ' over ' + day2(kn.streak.days, true) + ' so far.');
       }
+      // F3: the spaced method names the real queue when there is one;
+      // empty queue, the answer is byte-identical to what it always was.
+      if(want.id === 'spaced'){
+        var rq = bReviewQueue(st, now);
+        if(rq.length) tie = S(tie.ar + ' وعندك ' + rq.length + ' مراجعة مستحقة النهاردة، أولها «' +
+            rq[0].lesson.title + '».',
+          tie.en + ' You have ' + rq.length + ' review(s) due today.');
+      }
       r.note = tie;
       r.chips.push({ t: S('ابدأ جلسة', 'Start a session'), op: 'start', sid: kn.subs.length ? kn.subs[0].id : null });
       r.slots = { period: per.kind, subject: null, method: want.id };
@@ -2967,7 +3165,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
     'start-hour': 'new', 'weekday': 'new', 'regular': 'new', 'rank': 'new', 'gaps': 'new',
     'count': 'new', 'goal-subject': 'new', 'projection': 'new', 'streak-break': 'new',
     // F2: lesson progress is the new engine's, like the refusal it replaces.
-    'lessons-progress': 'new', 'lessons-remaining': 'new', 'lessons-summary': 'new'
+    'lessons-progress': 'new', 'lessons-remaining': 'new', 'lessons-summary': 'new',
+    // F3: the review queue and next-review answers are the new engine's.
+    'reviews-today': 'new', 'review-next': 'new'
   };
   // The key a reply is routed by: the intent, plus the period when the intent
   // itself is split between the engines.
@@ -3140,6 +3340,27 @@ window.MZK_ASSIST_FACTORY = function(deps){
           les('m5', 'q9', 'الحضارة', 'done', 1024), les('m6', 'q9', 'الخرائط', 'todo', 2048)
         ] };
     }
+    // F3: review ladders — overdue, due today, flagged, graduated, future,
+    // paused, and an archived subject's lesson that must stay out.
+    if(kind === 'F13'){
+      var A9c = { id: 'q9', name: 'تاريخ', color: '#999999', goal: null, weeklyGoal: null, archived: true };
+      var rles = function(id, sid, title, status, ord, step, due){
+        return { id: id, sid: sid, title: title, status: status, ord: ord,
+          createdAt: t0, upd: t0, doneAt: status === 'done' ? t0 : null,
+          revStep: step, revDue: due, revLast: step ? t0 : null };
+      };
+      return { v: 4, subjects: [S1, S2, S3, A9c], active: null, breaks: [],
+        sessions: [rec('a1', 'q1', [0, 16, 60], 'مراجعة')],
+        lessons: [
+          rles('r1', 'q1', 'الاحتمالات', 'done', 1024, 0, t0),
+          rles('r2', 'q2', 'الحركة', 'done', 1024, 1, deps.addDays(t0, -3)),
+          rles('r3', 'q2', 'القوى', 'review', 2048, 0, null),
+          rles('r4', 'q1', 'الكسور', 'done', 2048, 5, null),
+          rles('r5', 'q3', 'الذرة', 'done', 1024, 2, deps.addDays(t0, 7)),
+          rles('r6', 'q3', 'الروابط', 'doing', 2048, 1, deps.addDays(t0, -1)),
+          rles('r7', 'q9', 'الحضارة', 'done', 1024, 0, deps.addDays(t0, -5))
+        ] };
+    }
     if(kind === 'F11') return { v: 2, subjects: [S1], active: null, breaks: [],
       sessions: [rec('s1', 'q1', [5, 10, 60]), rec('s2', 'q1', [4, 10, 60]), rec('s3', 'q1', [3, 10, 60])] };
     var out = { v: 2, subjects: [S1, S2, S3, S4], active: null,
@@ -3167,7 +3388,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     st.dayGoal = 0; st.weekGoal = 0; st.lastExport = 0;
     return st;
   }
-  // S2.5/F2: 168 cases. Every case (and every sequence turn) declares
+  // S2.5/F3: 175 cases. Every case (and every sequence turn) declares
   // intent, period (kind[:offset]) and subject (null asserts none), and the
   // exact chips as {op, sid, mins}. The diagnostics runner fails a case that
   // is missing any of those fields, an unknown fixture, or any xfail.
@@ -3206,7 +3427,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "عايز استراحة", "fx": "F1", "intent": "break", "period": "day", "subject": null, "chips": [{"op": "break", "sid": null, "mins": 5}], "contains": ["استراحة"]},
     {"q": "ازاي احفظ اسرع؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
     {"q": "اشرحلي طريقة فاينمان", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["اشرح"]},
-    {"q": "ايه التكرار المتباعد؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["راجع"]},
+    {"q": "ايه التكرار المتباعد؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["راجع"], "notContains": ["مستحقة النهاردة"]},
     {"q": "ازاي اركز اكتر؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["الموبايل"]},
     {"q": "طريقة بومودورو", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["25", "وسيط"]},
     {"q": "ازاي اذاكر للامتحان؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
@@ -3339,7 +3560,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "ايه اللي فاضل في رياضيات؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q1", "chips": [{"op": "lessons", "sid": "q1", "mins": null}], "contains": ["خلصت كل دروس رياضيات", "2/2"]},
     {"q": "خلصت كام درس فيزياء؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null}, {"op": "ask", "sid": "p2", "mins": null}], "contains": ["تقصد أنهي مادة"]},
     {"q": "ذاكرت درس الرياضيات قد ايه النهارده؟", "fx": "F12", "intent": "subject-total", "period": "day", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["رياضيات"], "notContains": ["2/2"]},
-    {"q": "دروسي وصلت لفين؟", "fx": "F6", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "subjects", "sid": null, "mins": null}], "contains": ["لسه مضفتش دروس لأي مادة"], "notContains": ["0/0"]}
+    {"q": "دروسي وصلت لفين؟", "fx": "F6", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "subjects", "sid": null, "mins": null}], "contains": ["لسه مضفتش دروس لأي مادة"], "notContains": ["0/0"]},
+    {"q": "عندي مراجعات ايه النهاردة؟", "fx": "F13", "intent": "reviews-today", "period": "day", "subject": null, "chips": [{"op": "review", "sid": "q2", "mins": null}], "contains": ["الحركة", "من 3 أيام", "الاحتمالات", "القوى", "محتاج مراجعة"], "notContains": ["الحضارة", "الذرة"]},
+    {"q": "عندي مراجعات ايه النهاردة؟", "fx": "F6", "intent": "reviews-today", "period": "day", "subject": null, "chips": [], "contains": ["مفيش مراجعات مستحقة النهاردة"]},
+    {"q": "امتى مراجعة درس الاحتمالات؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q1", "chips": [{"op": "review", "sid": "q1", "mins": null}], "contains": ["الاحتمالات", "مستحقة النهاردة"]},
+    {"q": "امتى مراجعة درس الكسور؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q1", "chips": [{"op": "lessons", "sid": "q1", "mins": null}], "contains": ["الكسور", "خلصت مراجعاته"]},
+    {"q": "امتى مراجعة درس الذرة؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}], "contains": ["الذرة", "26 ديسمبر"], "notContains": ["مستحقة"]},
+    {"q": "امتى مراجعة درس الروابط؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}], "contains": ["الروابط", "واقفة"]},
+    {"q": "ايه التكرار المتباعد؟", "fx": "F13", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["راجع", "3 مراجعة مستحقة النهاردة", "الحركة"]}
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -3363,7 +3591,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.17',
+    version: 'v24.8.18',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

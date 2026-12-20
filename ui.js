@@ -29,7 +29,7 @@
           setTarget = app.setTarget, stopAll = app.stopAll, toggleBreak = app.toggleBreak, closeSheet = app.closeSheet,
           openStats = app.openStats, openSessions = app.openSessions, openSubjects = app.openSubjects,
           openGoalSheet = app.openGoalSheet, openSheet = app.openSheet, doExport = app.doExport,
-          openLessons = app.openLessons;
+          openLessons = app.openLessons, startReview = app.startReview;   // F3
       // the moved body reaches for deps.* in several places; the aliases above
       // are the same functions, so one name covers both spellings
       var deps = app;
@@ -201,6 +201,22 @@
       if(c.op === 'stats'){ deps.closeSheet(); deps.openStats(); return; }
       if(c.op === 'sessions'){ deps.closeSheet(); deps.openSessions(); return; }
       if(c.op === 'subjects'){ deps.closeSheet(); deps.openSubjects(); return; }
+      if(c.op === 'review'){
+        // F3: start the review session; announce only what re-reading the
+        // store proves — a running timer on that lesson, marked as review.
+        if(startReview && c.sid && c.lid) startReview(c.sid, c.lid);
+        var a6 = deps.load().active;
+        if(a6 && a6.type === 'study' && a6.sid === c.sid && a6.lid === c.lid && a6.rev === 1){
+          sayLang('بدأت مراجعة ' + deps.subjectName(deps.load(), c.sid),
+                  'Started the review for ' + deps.subjectName(deps.load(), c.sid));
+          setChips([{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+        }else{
+          sayLang('مقدرتش أبدأ المراجعة دلوقتي. جرّب من مراجعات النهاردة في الشاشة الرئيسية.',
+                  'I could not start the review just now.');
+          setChips([{ t: S('افتح المواد', 'Open subjects'), op: 'subjects' }]);
+        }
+        return;
+      }
       if(c.op === 'lessons'){
         // F2: open the subject's lesson sheet; say so only if it opened.
         if(openLessons && c.sid){ openLessons(c.sid); return; }
