@@ -10,7 +10,7 @@
 
 **لمن هذا التطبيق؟** لطالب بيمسك موبايله بإيد واحدة وعايز يعرف وقته راح فين، من غير حساب ولا سيرفر ولا تحليلات.
 
-**تركيبه في 30 ثانية:** آيفون — افتح الرابط في Safari، دوس على زرار المشاركة، واختار «إضافة إلى الشاشة الرئيسية». أندرويد — افتحه في Chrome، ومن القائمة اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». بعد أول فتحة بيشتغل من غير نت خالص.
+**تركيبه في 30 ثانية:** آيفون — افتح الرابط في Safari، دوس على زرار المشاركة، واختار «إضافة إلى الشاشة الرئيسية». أندرويد — افتحه في Chrome، ومن القائمة اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». بعد أول فتحة تكتمل فيها عملية التثبيت بيشتغل من غير نت خالص.
 
 </div>
 
@@ -61,7 +61,7 @@ The app is a PWA. It installs from the browser and then opens from its icon like
 - **iPhone**: open the link in Safari, tap the share button, then "Add to Home Screen".
 - **Android**: open the link in Chrome, then from the menu "Install app" or "Add to Home Screen".
 
-After the first load it works with no internet at all. The installed icon also carries a shortcut straight to the statistics screen.
+After the first load in which the service worker finishes installing, it works with no internet at all. The installed icon also carries a shortcut straight to the statistics screen.
 
 **First session**: open the app, add a subject from «المواد» (a name and a colour are enough), tap that subject on the home screen to start, and tap stop when you are done. The session is saved with its start and end; the day's total, the streak and the statistics screen fill in from there. If you forget to stop it, fix the end time afterwards instead of losing the session.
 
@@ -72,7 +72,7 @@ After the first load it works with no internet at all. The installed icon also c
 - **One tap to start, one to save.** The subject you studied last is always one tap away, so the common case costs nothing.
 - **A session can carry a note and a target.** Notes have quick chips (review, problem solving, lecture, summary, practice). A target in minutes chimes once when it is reached and posts a notification if notifications are allowed. The screen is kept awake while a session runs.
 - **Forgot to stop it?** Fix the end time afterwards from the end-time sheet, or log the whole session after the fact with its start and end. Nothing is lost, and nothing is guessed.
-- **A clash is caught before it is saved.** Two records cannot share minutes by accident: the app checks the interval you are entering against everything already recorded, including the running timer.
+- **A clash is caught before it is saved.** A manually entered or edited interval is checked against every record and the running timer, and saving over a clash takes a second, deliberate press. Imported overlaps are reported on the data card instead of being silently summed.
 - **Breaks are measured, not guessed.** Break minutes are tracked beside study time and reported as rest per hour of study, so a long day is not mistaken for a long day of work.
 
 <p align="center"><img src="docs/sessions.png" width="330" alt="The sessions screen: the running session at the top, then each day with its total and its breaks"></p>
@@ -100,16 +100,16 @@ After the first load it works with no internet at all. The installed icon also c
 - Ask in Arabic about your own data: today, a named period, a subject, the busiest hour, the plan for the rest of the day.
 - It is **offline and deterministic**. It reads nothing from the network and computes from the same numbers on screen.
 - It carries **ten study methods** (Pomodoro, spaced repetition, active recall, Feynman, interleaving, Leitner boxes, sleep, exam triage, focus, summarising notes), each tied to the data point that justifies it.
-- If the assistant file is missing, the app still boots and still tracks. Only the assistant is gone.
+- If the assistant file is missing or fails to start, the app still boots and still tracks; the assistant button is disabled, labelled as unavailable, and explains itself instead of doing nothing.
 
 ### On the phone
 
 <p align="center"><img src="docs/subjects.png" width="330" alt="Subjects with their goals and weekly progress"></p>
 
 - **Responsive, CSS only**: phone, tablet and desktop layouts from the same markup.
-- **Installable and offline**: a service worker precaches the shell; a navigation gets 2.5 seconds of network before the cached page paints.
+- **Installable and offline**: a service worker precaches the shell and serves navigation cache-first from the current version's cache, so a page is never assembled from two releases; the network is used only when the shell is not cached yet.
 - **Updates never happen under your hands**: a new version parks in the waiting state and the page offers a bar that swaps it when you tap.
-- **Every control is at least 44×44**, with haptics and reduced-motion support.
+- **Every control is at least 44×44** — chart columns and heatmap cells included, in rows that scroll sideways on a narrow phone — with haptics and reduced-motion support.
 
 ## Privacy, security and offline guarantees
 
@@ -118,13 +118,13 @@ These are properties of the design, not settings: there is nothing to switch on,
 **Nothing leaves the device.**
 
 - The history lives in the browser's own database on the phone. There is no account, no sync, no server, no analytics, and no request to any other site.
-- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`. No other origin is allowed anywhere in the app.
+- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`. `script-src` and `style-src` still carry `'unsafe-inline'`: the app script, the service-worker registration and the stylesheet are inline in `index.html`, and rows carry generated style attributes. There are no inline event handlers, and no other origin is allowed anywhere in the app.
 - The fonts are eight `woff2` files (weights 400, 500, 600 and 700, Arabic and Latin subsets) served from the app's own origin, so a page load fetches nothing from a font CDN.
 - The backup file is the only way data leaves the phone, and it leaves because you exported it.
 
 **It works with no internet.**
 
-- The service worker precaches the shell after the first visit, so the app opens offline. A navigation gets 2.5 seconds of network before the cached page paints: the update lands when the network is there, and the app still opens when it is not.
+- The service worker precaches the shell on the first visit; once that install completes, the app opens offline. Navigation is cache-first from the current version's cache — an update parks in the waiting state and swaps only on a tap, so the shell and its scripts always come from one release.
 - Every path is relative (`./...`), so the app runs unchanged from a subpath.
 
 **The data can be checked and undone.**
@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.14** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **This build is v24.8.15** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 160-case corpus.
-- **Four scripts and a service worker**: `index.html` (13,283 lines, 708 KB on disk), `assistant.js` (3,196), `storage.js` (581), `ui.js` (273), `sw.js` (186). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
+- **Four scripts and a service worker**: `index.html` (13,677 lines, 748,911 bytes on disk), `assistant.js` (3,196 lines, 232,787 bytes), `storage.js` (586 lines, 29,988 bytes), `ui.js` (275 lines, 14,410 bytes), `sw.js` (185 lines, 8,348 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -173,7 +173,7 @@ The whole app is four scripts and a service worker. There is no build step and n
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.7. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.15. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `index.html`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -187,12 +187,14 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 13,283 lines (708 KB) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
-| `storage.js` | 581 lines | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
-| `ui.js` | 273 lines | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 3,196 lines | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
-| `sw.js` | 186 lines | The precache list, network-first navigation with a 2.5 second cap, stale-while-revalidate for assets, and the cache name. |
-| `manifest.webmanifest` | | Install metadata, the statistics shortcut, splash colours. |
+| `index.html` | 13,677 lines (748,911 bytes) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
+| `storage.js` | 586 lines (29,988 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `ui.js` | 275 lines (14,410 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
+| `assistant.js` | 3,196 lines (232,787 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `sw.js` | 185 lines (8,348 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
+| `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
+| `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
+| `README.md` | 559 lines (71,797 bytes) | This page. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -213,7 +215,7 @@ GitHub Pages serves the root of `main`. Every path in the app is relative (`./..
 
 ### The stored state
 
-One IndexedDB database, `mzakerati_db`, at version 3. Records live one per key, so a write costs the change rather than the history.
+One IndexedDB database, `mzakerati_db`, at version 4. Records live one per key, so a write costs the change rather than the history.
 
 Object stores:
 
@@ -221,8 +223,9 @@ Object stores:
 - `sessions`: keyPath `id`, index `byStart` on `s`.
 - `breaks`: keyPath `id`, index `byStart` on `s`.
 - `meta`: five out-of-line keys. `main` holds `{v, active, clearedAt}`. `rollup` holds the rollup's own `{v, updatedAt}`. `settings` holds the two goals, mute, snooze, last export, the change counter, the backup-banner flags and the persisted flag. `tomb` holds the ids deleted on this device (`{v, ids}`), so a second tab cannot bring one back. `epoch` holds the replace counter (`{v, n}`), which only ever moves forward and makes a tab that knows an older value replace instead of merging its history back.
-- `rollup`: keyPath `k`, one record per local day: `{k, studyMs, brkMs, byHour[24], bySubj{sid: ms}, sessBySubj{sid: count}, sessions, breaks, startedSessions, startedBreaks, longest, longestFull, longestBreak, longestBreakFull}`. `sessions`/`breaks` count a record's slices on that day, so a session that crosses midnight is one slice on each; `startedSessions`/`startedBreaks` count the records that began on it, which is the number a person reads as "how many sessions". The shape version is `ROLLUP_V = 4`.
-- `snapshots`: autoIncrement `id`, `{label, at, counts, state}`. `counts` holds the three record counts, so listing snapshots never reads a whole state back.
+- `rollup`: keyPath `k`, one record per local day: `{k, studyMs, brkMs, byHour[24], bySubj{sid: ms}, sessBySubj{sid: count}, sessions, breaks, startedSessions, startedBreaks, longest, longestFull, longestBreak, longestBreakFull}`. `sessions`/`breaks` count a record's slices on that day, so a session that crosses midnight is one slice on each; `startedSessions`/`startedBreaks` count the records that began on it, which is the number a person reads as "how many sessions". The shape version is `ROLLUP_V = 5`.
+- `snapshots`: autoIncrement `id`, `{label, at, counts, state}`.
+- `snapshotMeta`: keyPath `id`, `{id, label, at, counts}` — written in the same transaction as its snapshot, so listing snapshots reads only these small rows and never clones a whole state. Snapshots written before DB v4 are backfilled into it on first listing.
 - `logs`: autoIncrement `id`, the error ring, written out so the error that blanked a screen survives a reload.
 - `state`: the v1 whole-state record. Nothing writes it any more; it stays as the fallback for a build still open in another tab.
 
@@ -254,10 +257,10 @@ What the storage layer enforces:
 
 ### Backup, import and snapshots
 
-- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, active, dayGoal, weekGoal, settings, integrity}`. `integrity` is `sha256-<hex>` over a canonical form of the data, not over the file bytes. It catches a truncated or edited file, not a deliberate forgery. A file with no `integrity` field still imports.
+- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v: 1, canon: 4, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, active, clearedAt, dayGoal, weekGoal, settings, integrity?}`. `integrity` is `sha256-<hex>` over the canonical form declared by `canon`, not over the file bytes; it is present whenever WebCrypto is available, and its absence is announced at export time rather than silent. It catches a truncated or edited file, not a deliberate forgery. A file with no `integrity` field still imports.
 - **Import** refuses a newer `schema`, verifies the checksum before touching anything, takes an `import` snapshot of the state it is about to replace, and replaces rather than merges.
 - **CSV export** of sessions and breaks: date, kind, subject, from, to, minutes and the note. A cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
-- **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once the store passes 20,000 records.
+- **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once sessions plus breaks pass 20,000 records; the data card prints the number that applies to the current store.
 - **The backup nudge is not assumed.** Exporting asks whether the file actually landed, and only a yes records the date.
 
 ### The assistant module
@@ -272,13 +275,13 @@ Two engines answer, and the ownership is declared rather than implied:
 - One intent is split by reading: `total` over all time belongs to `new` as `total:all`, and `total` over a named period stays on `legacy`.
 - Every reply carries `r.engine`, so any answer can be traced to the engine that produced it.
 
-`BOT_CORPUS` holds 160 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins}`, plus the facts the answer must contain and the fixture it runs against. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
+`BOT_CORPUS` holds 160 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
 
 ### Diagnostics and safe mode
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()`: 127 checks in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was.
+- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()` in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was. No check count is claimed here: the count is whatever the last live-browser run printed, and it is only written down from such a run.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -296,7 +299,7 @@ The app compares the assistant's `version` against `APP_VERSION` at boot and log
 
 **Log rule**: every release gets a `### vN` heading, its first bullet is always the cache name, and after it a bullet for each change the user sees or feels. No bullet without code that changes with it.
 
-**Where the log lives**: this page keeps the latest three releases open and the rest folded. From here on, releases older than the latest three are recorded in `CHANGELOG.md` rather than folded into this page, so the page stays readable and the history stays searchable.
+**Where the log lives**: this page keeps the latest three releases open and the rest folded by series, newest first, so the history stays searchable in one place.
 
 ### Run it locally
 
@@ -308,7 +311,14 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.14**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.15**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.15: reachable by keyboard, honest at 250,000 records, and a README that measures true
+
+- Cache `mzakerati-v24.8.15`: an accessibility, performance, robustness and documentation round (S4). Modal focus returns to the control that opened the sheet and Tab/Shift+Tab stay inside it, including from the sheet container; a hidden toast's undo is no longer tabbable and never steals focus over a modal; pressed states are announced on swatches, note chips, assistant chips, heat scope, chart span, statistics tabs, session filters, chart columns, heat cells and ring rows; the subject form's error is an alert tied to the field that caused it; snapshot buttons name their snapshot; the goal day/week switch is an honest toggle group with arrow keys; chart and heat readouts are live regions; focus survives statistics/home re-renders. Small-text contrast is at least 4.5:1 (`--muted-2` lightened, heat numbers stepped, opacity dimming removed), every target is a real 44×44 (chart and heat rows scroll sideways instead of overlapping insets), reduced motion drops the sheet's visibility delay, sticky day headers sit below the app header, and text sizes are `rem`-based so 200% text scaling grows the layout instead of clipping it.
+- Performance at the 250,000-record cap, measured in desktop Node on a shared-CPU VM (not a phone): the statistics screen no longer requests per-record items, so period totals take the rollup/all-time shortcuts and the activity breakdown scans only its window — the all-time tab went from about 2.6 s to about 0.23 s on that fixture, the week tab from 25 ms to 3 ms. The accumulator cache accounts what entries retain and evicts oldest-first instead of wiping itself; the sessions screen builds slice objects only for the day-groups shown (about 2.0 s to 1.7 s for the full build on the fixture, with far less retained); cross-tab pulls are single-flight with a trailing pull; snapshot listing reads a new `snapshotMeta` store (DB v4, backfilled for older snapshots) instead of cloning whole states; one future-ending record no longer makes every repeated total rescan; export builds its canonical text and file JSON in chunks with yields, byte-identical checksum, compact instead of indented. The write diff still scans stamps (about 60 ms at 200,000 sessions on the fixture, debounced and queued): dirty-id tracking was deliberately not adopted, because a missed mutation site would lose data silently.
+- Robustness: a missing or throwing assistant/ui leaves a disabled, labelled button that explains itself and a recorded error, instead of a dead button or a dropped boot block; tick errors are recorded rate-limited; a snapshot list with no database says the read failed; WakeLock requests are single-flight with a generation guard and a visibility recheck; a closed AudioContext is recreated and resume failures are recorded; confirm and history entries carry generation ids so a late answer or a close-then-reopen cannot fire the wrong thing; stored subject colours are cleaned before they reach a style attribute. The CSP still carries `unsafe-inline` for script and style, and the page and this README now say precisely why.
+- Documentation measured true: file sizes and line counts below are from this build, the repository table lists every shipped file including `screenshot-home.png` (the manifest install screenshot, deliberately not precached — the offline shell does not need its ~130 KiB), `ROLLUP_V` is 5, the backup shape documents `canon: 4`, `clearedAt` and the conditional `integrity`, the navigation promise is cache-first with no 2.5-second timer, the sessions search names its real scope, the clash promise names manual entry and the second press, and no diagnostics count is claimed without a live-browser run.
 
 ### v24.8.14: one definition per figure, on every screen
 

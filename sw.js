@@ -9,20 +9,19 @@
    v15 rules:
    - nothing is fetched from another origin any more: the font is served from
      this same origin, so the font branch and its two hosts are gone;
-   - navigation is network-first, but the network gets 2.5 seconds. A connection
-     that hangs (captive portal, one bar, a tunnel) does not reject, it waits —
-     and the installed app showed a blank screen while a complete shell sat in
-     the cache. If the timer wins, the cached shell paints immediately and the
-     network response still lands in the cache for the next open;
+   - navigation is cache-first from THIS version's cache (D04: the old
+     network-first-with-2.5s rule described here was replaced so a page is
+     never assembled from two releases); the network is used only when the
+     shell is not cached yet, and a bad response is not the app;
    - a response that is not a 200 is never cached;
    - install caches each asset on its own, so one flaky icon can never abort the
      whole install the way cache.addAll() does;
-   - local static assets are stale-while-revalidate: instant from cache, then
-     refreshed in the background;
+   - local static assets are cache-first from this version's cache only, with
+     no background revalidation into it;
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.8.14';
+var CACHE = 'mzakerati-v24.8.15';
 var ASSETS = [
   './',
   './index.html',

@@ -15,7 +15,15 @@
 <!-- v20: Arabic only. The old mzakerati.lang key is ignored, not deleted. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F1114">
-<!-- v11: no third-party script, no tracker, nothing outbound but the two font hosts. -->
+<!-- v11: no third-party script, no tracker, nothing outbound.
+     D03 CSP, precisely: script 'unsafe-inline' remains because the app, the
+     service-worker registration and the MZK_LANG stub are inline blocks in
+     this file; style 'unsafe-inline' remains because the stylesheet is a
+     <style> block and rows carry generated style attributes (bar widths,
+     subject colours). Removing either means extracting app.js/styles.css
+     and reworking generated styles — a structural change, not done here.
+     Everything else is locked down: default-src 'self', object-src 'none',
+     base-uri 'self', form-action 'none', no inline event handlers. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="description" content="مذاكرتي — سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل.">
 <meta property="og:title" content="مذاكرتي">
@@ -64,7 +72,7 @@
     --line-2:rgba(210,174,98,.26);
     --text:#E9E6DC;
     --muted:#A39F93;
-    --muted-2:#8B8778;
+    --muted-2:#9E9A89;
     --accent:#D2AE62;
     --gold-bright:#E3C888;
     --gold-deep:#A97B1E;
@@ -112,10 +120,10 @@
        + the 1px rule), so the fixed band needs one value, not one per tier. */
     --hdr-h:62px;
 
-    --fs-xs:clamp(11px, 0.10vw + 10.6px, 12px);
-    --fs-sm:clamp(12.5px, 0.16vw + 11.9px, 14.5px);
-    --fs-md:clamp(14px, 0.30vw + 12.9px, 17px);
-    --fs-lg:clamp(17px, 0.40vw + 15.6px, 21px);
+    --fs-xs:clamp(.6875rem, 0.10vw + .6625rem, .75rem);
+    --fs-sm:clamp(.78125rem, 0.16vw + .74375rem, .90625rem);
+    --fs-md:clamp(.875rem, 0.30vw + .80625rem, 1.0625rem);
+    --fs-lg:clamp(1.0625rem, 0.40vw + .975rem, 1.3125rem);
 
     --fs-xl:34px;
     --fs-dial:44px;
@@ -158,12 +166,12 @@
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   /* the colour lives on html so body stays transparent over the fixed dot
      layer below it; the top glow still scrolls with the page, as it always did */
-  html{margin:0;padding:0;background:var(--bg)}
+  html{margin:0;padding:0;background:var(--bg);scroll-padding-top:calc(var(--hdr-h) + env(safe-area-inset-top) + 28px)}
   body{
     margin:0;padding:0;
     color:var(--text);
     font-family:var(--font-ar);
-    font-size:14px;line-height:1.55;
+    font-size:.875rem;line-height:1.55;
     background:radial-gradient(120% 340px at 50% 0%,rgba(210,174,98,.14) 0%,rgba(210,174,98,.03) 48%,rgba(0,0,0,0) 100%);
     background-size:100% 100%;
     -webkit-font-smoothing:antialiased;
@@ -197,7 +205,7 @@
      their own gold ring; nothing loses an outline without a replacement. */
   :focus-visible{outline:2px solid var(--gold-bright);outline-offset:2px}
   :focus:not(:focus-visible){outline:none}
-  button{font-family:inherit;font-size:14px;transition:transform .16s var(--ease),background .16s,border-color .16s,box-shadow .16s,opacity .16s}
+  button{font-family:inherit;font-size:.875rem;transition:transform .16s var(--ease),background .16s,border-color .16s,box-shadow .16s,opacity .16s}
   button:active{transform:scale(.975)}
   .wrap{
     max-width:var(--col-max);margin:0 auto;
@@ -275,7 +283,7 @@
   .navBack{
     display:inline-flex;align-items:center;gap:1px;justify-self:start;min-width:0;
     background:none;border:0;padding:8px 2px;margin:0;color:var(--accent);
-    font-size:16px;font-weight:500;cursor:pointer;
+    font-size:1rem;font-weight:500;cursor:pointer;
   }
   .navBack .chev{flex:none;display:block}
   .navBack span{white-space:nowrap}
@@ -349,7 +357,7 @@
     .hero{max-width:min(100%, calc(var(--dial) + 220px));margin-inline:auto}
   }
   .hero .label{font-size:12.5px;color:var(--muted);font-weight:500}
-  .hero .cur{font-size:16px;font-weight:600;color:var(--muted);margin-top:10px}
+  .hero .cur{font-size:1rem;font-weight:600;color:var(--muted);margin-top:10px}
   .hero .sub{font-size:12.5px;color:var(--muted);margin-top:10px;font-variant-numeric:tabular-nums}
 
   /* ---------- sections ---------- */
@@ -511,7 +519,7 @@
   .heroMeta .dotSep{color:var(--muted-2)}
 
   /* v19 (item 45): the zero state speaks once per card, quietly. */
-  .zeroPeriod .ringWrap,.zeroPeriod .chartWrap,.zeroPeriod .heat,.zeroPeriod .inset,.zeroPeriod .kv{opacity:.6}
+  /* D01: no opacity dimming here — it dropped small text below 4.5:1; the zero copy says it. */
   /* ---------- stats: activity ring ---------- */
   .ringWrap{display:flex;justify-content:center;margin:6px 0 18px;filter:drop-shadow(0 0 18px rgba(210,174,98,.3))}
   .ringWrap svg{display:block}
@@ -575,9 +583,9 @@
   }
   .chartWrap .grid{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
   .chartWrap .grid i{display:block;border-top:1px dashed rgba(255,255,255,.09)}
-  .bars{display:flex;align-items:flex-end;gap:4px;height:var(--bars-h);direction:ltr;position:relative;z-index:2}
+  .bars{display:flex;align-items:flex-end;gap:4px;height:var(--bars-h);direction:ltr;position:relative;z-index:2;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
   .bars .col{
-    flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;
+    flex:1 0 44px;min-width:44px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;
     height:100%;cursor:pointer;background:rgba(255,255,255,.045);
     border-radius:var(--r-pill);padding:4px;transition:background .16s;
   }
@@ -610,22 +618,22 @@
     touch-action:manipulation;white-space:nowrap;
     /* v16: the segment's visible height is 25px on some font stacks, which put
        the 44px hit area at 41. A floor keeps the target legal everywhere. */
-    min-height:28px;
+    min-height:28px;min-width:44px;
   }
   .seg button::after{content:'';position:absolute;inset:-8px -5px}
   .seg button.on{background:var(--gold-grad);color:var(--accent-ink);font-weight:700}
 
   /* ---------- stats: hour map ---------- */
-  .heat{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--heat-gap);margin-top:4px;direction:ltr}
+  .heat{display:grid;grid-template-columns:repeat(12,44px);gap:var(--heat-gap);margin-top:4px;direction:ltr;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:2px}
   .heat .h{
     position:relative;aspect-ratio:1;min-width:0;border-radius:var(--r-sm);background:rgba(255,255,255,.06);
     display:flex;align-items:center;justify-content:center;font-size:var(--fs-xs);color:var(--muted-2);
     font-variant-numeric:tabular-nums;cursor:pointer;transition:box-shadow .16s,transform .16s;
     touch-action:manipulation;
   }
-  /* the cell stays 24px on screen; the tap area is the 44px the guideline asks for */
-  .heat .h::after{content:'';position:absolute;inset:-10px}
-  .heat .h.on{color:var(--accent-ink);font-weight:700}
+  /* D01: the cell itself is the 44px target (grid columns are 44px and the
+     row scrolls); an overlapping inset only pretended to be one. */
+  .heat .h.on{font-weight:700}
   .heat .h.sel{box-shadow:0 0 0 2px #fff}
   .heat .h.peak{box-shadow:0 0 0 1.5px var(--gold),0 0 14px -1px rgba(227,200,136,.75)}
   /* v19 (item 30): the star sits inside the cell it belongs to, as a quiet
@@ -674,7 +682,7 @@
   /* v19 (item 36): the group header carries the structure of the list, so it
      stops being the same 11.5px grey as the row it groups. */
   .dayHead{
-    position:sticky;top:0;z-index:3;
+    position:sticky;top:calc(var(--hdr-h) + env(safe-area-inset-top));z-index:3;
     font-size:12.5px;color:var(--muted);margin:20px 0 0;font-variant-numeric:tabular-nums;
     font-weight:600;text-transform:none;background:var(--bg);
     content-visibility:auto;contain-intrinsic-size:auto 24px;
@@ -691,7 +699,7 @@
   .sesRow .nm{font-size:var(--fs-md);color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:2px;margin-inline:-2px}
   .sesRow .sub{font-size:var(--fs-sm);color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sesRow .dur{font-size:var(--fs-md);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;min-inline-size:clamp(56px,7vw,84px);text-align:end}
-  .sesRow.brk{opacity:.72}
+  .sesRow.brk{opacity:.88}
 
   /* ---------- buttons ---------- */
   .reportBtn{
@@ -765,7 +773,7 @@
   /* v19 (item 38): 44px of hit area, a 32px disc, and a glyph that no longer
      outweighs the title it dismisses. */
   .sheet .x{
-    position:relative;background:rgba(255,255,255,.06);border:0;color:var(--muted-2);font-size:16px;line-height:1;
+    position:relative;background:rgba(255,255,255,.06);border:0;color:var(--muted-2);font-size:1rem;line-height:1;
     width:32px;height:32px;border-radius:50%;cursor:pointer;display:grid;place-items:center;
     flex:none;touch-action:manipulation;
   }
@@ -774,7 +782,7 @@
   .field label{display:block;font-size:var(--fs-sm);color:var(--muted);margin-bottom:6px;font-weight:500}
   .field input{
     width:100%;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:var(--r);
-    padding:12px 16px;color:var(--text);font-size:16px;outline:none;
+    padding:12px 16px;color:var(--text);font-size:1rem;outline:none;
     font-variant-numeric:tabular-nums;min-height:48px;
   }
   .field input:focus{border-color:rgba(210,174,98,.55);background:rgba(210,174,98,.08);box-shadow:0 0 0 3px rgba(210,174,98,.14)}
@@ -871,6 +879,8 @@
       animation-iteration-count:1 !important;
       animation-name:none !important;
       transition-duration:.001ms !important;
+      transition-delay:0s !important;
+      animation-delay:0s !important;
       scroll-behavior:auto !important;
     }
     .dial circle{transition:none !important}
@@ -880,7 +890,7 @@
   /* ---------- live card: note, target, discard ---------- */
   .live .noteIn{
     width:100%;margin-top:12px;background:rgba(0,0,0,.3);border:1px solid rgba(210,174,98,.24);
-    border-radius:var(--r);padding:12px 12px;color:var(--text);font-size:16px;outline:none;
+    border-radius:var(--r);padding:12px 12px;color:var(--text);font-size:1rem;outline:none;
     min-height:44px;
   }
   .live .noteIn::placeholder{color:var(--muted-2);font-size:12.5px}
@@ -942,7 +952,7 @@
   .upd.on{display:flex}
   .upd button{
     background:var(--accent);border:0;border-radius:var(--r-pill);color:var(--accent-ink);
-    font-size:12.5px;font-weight:750;padding:8px 16px;cursor:pointer;white-space:nowrap;
+    font-size:12.5px;font-weight:750;padding:8px 16px;cursor:pointer;white-space:nowrap;min-height:44px;min-width:44px;
   }
 
   /* ---------- v8: squircle dials, capsule geometry ---------- */
@@ -1323,7 +1333,7 @@
   .chipRow button::after{content:'';position:absolute;inset:-8px 0}
   .sesSearch{position:relative;margin-top:14px}
   .sesSearch input{
-    width:100%;height:44px;border-radius:var(--r-pill);font-size:16px;outline:none;
+    width:100%;height:44px;border-radius:var(--r-pill);font-size:1rem;outline:none;
     -webkit-appearance:none;appearance:none;
     padding:0 16px;padding-inline-start:38px;
     background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--text);
@@ -1549,7 +1559,7 @@
   .botChips{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 8px}
   .botChips button{border:1px solid var(--line-2);background:var(--card-2);color:var(--text);border-radius:var(--r-pill);padding:8px clamp(10px,2.4vw,14px);font-size:var(--fs-sm);cursor:pointer}
   .botRow{display:flex;gap:8px;flex:none;width:100%;min-width:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
-  .botRow input{flex:1 1 0;min-width:0;min-height:44px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--card);color:var(--text);padding:0 12px;font:inherit;font-size:16px}
+  .botRow input{flex:1 1 0;min-width:0;min-height:44px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--card);color:var(--text);padding:0 12px;font:inherit;font-size:1rem}
   .botRow button{flex:none;min-height:44px;padding:0 16px;border-radius:var(--r);border:0;background:var(--accent);color:var(--accent-ink);font-weight:700;cursor:pointer}
 
   /* v19 (item 26): below 360px the 30-day chart stops being a barcode: one-pixel
@@ -1599,6 +1609,10 @@
     .live .acts{margin-top:4px}
     .live .cancel{margin-top:0}
   }
+  /* D01: 200% text — controls grow and wrap instead of clipping. */
+  .tabs button,.seg button,.pick,.bigBtn,.chipRow button,.sesFilters button,.snapRow button,.dRow .dA button{white-space:normal}
+  .cardTitle,.snapRow,.dRow{flex-wrap:wrap}
+  @media (max-width:359px){ .field.two{grid-template-columns:1fr} .picks{grid-template-columns:1fr} }
   @media (max-width:340px){
     .fvbKey{gap:12px}
     .navBack span{font-size:14px}
@@ -1616,25 +1630,25 @@
 
 <div class="sheet" id="shSubj" role="dialog" aria-modal="true" aria-labelledby="subjTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="subjTitle">مادة جديدة</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
-  <div class="field"><label for="subjName">اسم المادة</label><input id="subjName" type="text" maxlength="24" autocomplete="off" placeholder="مثلاً: إحصاء"></div>
-  <div class="field"><label>اللون</label><div class="swatches" id="swatches"></div></div>
-  <div class="field"><label for="subjGoal">هدف يومي بالدقايق (اختياري)</label><input id="subjGoal" type="number" inputmode="numeric" min="0" max="1440" step="5" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
-  <div class="field"><label for="subjWeeklyGoal">هدف أسبوعي بالدقايق (اختياري)</label><input id="subjWeeklyGoal" type="number" inputmode="numeric" min="0" max="10080" step="15" autocomplete="off" placeholder="مثلاً 300 = 5 ساعات في الأسبوع"></div>
-  <div class="err" id="subjErr"></div>
+  <div class="field"><label for="subjName">اسم المادة</label><input id="subjName" type="text" maxlength="24" autocomplete="off" placeholder="مثلاً: إحصاء" aria-describedby="subjErr"></div>
+  <div class="field"><label id="swatchesLbl">اللون</label><div class="swatches" id="swatches" role="group" aria-labelledby="swatchesLbl"></div></div>
+  <div class="field"><label for="subjGoal">هدف يومي بالدقايق (اختياري)</label><input id="subjGoal" aria-describedby="subjErr" type="number" inputmode="numeric" min="0" max="1440" step="5" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
+  <div class="field"><label for="subjWeeklyGoal">هدف أسبوعي بالدقايق (اختياري)</label><input id="subjWeeklyGoal" aria-describedby="subjErr" type="number" inputmode="numeric" min="0" max="10080" step="15" autocomplete="off" placeholder="مثلاً 300 = 5 ساعات في الأسبوع"></div>
+  <div class="err" id="subjErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn pri" type="button" id="subjSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="subjDel">مسح المادة</button>
 </div>
 
 <div class="sheet" id="shSes" role="dialog" aria-modal="true" aria-labelledby="sesTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="sesTitle">جلسة فاتت</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
-  <div class="field"><label>المادة</label><div class="picks" id="sesSubj"></div></div>
+  <div class="field"><label id="sesSubjLbl">المادة</label><div class="picks" id="sesSubj" role="group" aria-labelledby="sesSubjLbl"></div></div>
   <div class="field"><label for="sesDate">التاريخ</label><input id="sesDate" type="date"></div>
   <div class="field two">
     <div><label for="sesFrom">من</label><input id="sesFrom" type="time"></div>
     <div><label for="sesTo">إلى</label><input id="sesTo" type="time"></div>
   </div>
   <div class="sesPrev" id="sesPreview" aria-live="polite"></div>
-  <div class="field"><label for="sesNote">ملاحظة (اختياري)</label><input id="sesNote" type="text" maxlength="40" autocomplete="off" placeholder="مثلاً: مراجعة الفصل 3"><div class="chipRow" id="sesChips"><button type="button" data-chip="مراجعة">مراجعة</button><button type="button" data-chip="حل مسائل">حل مسائل</button><button type="button" data-chip="محاضرة">محاضرة</button><button type="button" data-chip="تلخيص">تلخيص</button><button type="button" data-chip="تطبيق عملي">تطبيق عملي</button></div></div>
+  <div class="field"><label for="sesNote">ملاحظة (اختياري)</label><input id="sesNote" type="text" maxlength="40" autocomplete="off" placeholder="مثلاً: مراجعة الفصل 3"><div class="chipRow" id="sesChips" role="group" aria-label="وسوم سريعة"><button type="button" data-chip="مراجعة">مراجعة</button><button type="button" data-chip="حل مسائل">حل مسائل</button><button type="button" data-chip="محاضرة">محاضرة</button><button type="button" data-chip="تلخيص">تلخيص</button><button type="button" data-chip="تطبيق عملي">تطبيق عملي</button></div></div>
   <div class="err" id="sesErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn pri" type="button" id="sesSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="sesDel">مسح الجلسة</button>
@@ -1655,7 +1669,7 @@
 <div class="sheet" id="shTarget" role="dialog" aria-modal="true" aria-labelledby="tgtTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="tgtTitle">هدف الجلسة</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <p class="sheetNote">اختار مدة الهدف، والتطبيق ينبهك لما توصلها. الوقت بيكمل عادي بعد الهدف لو كمّلت.</p>
-  <div class="picks" id="tgtPicks">
+  <div class="picks" id="tgtPicks" role="group" aria-label="مدة هدف الجلسة">
     <button class="pick" type="button" data-t="15">15 دقيقة</button>
     <button class="pick" type="button" data-t="25">25 دقيقة</button>
     <button class="pick" type="button" data-t="45">45 دقيقة</button>
@@ -1681,8 +1695,8 @@
 <div class="sheet" id="shBot" role="dialog" aria-modal="true" aria-labelledby="botTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="botTitle">مساعد مذاكرتي</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <div class="botMsgs" id="botMsgs" aria-live="polite"></div>
-  <div class="botChips" id="botChips"></div>
-  <div class="botRow"><input id="botIn" type="text" maxlength="80" autocomplete="off" placeholder="اسأل عن مذاكرتك..."><button type="button" id="botSend">ابعت</button></div>
+  <div class="botChips" id="botChips" role="group" aria-label="اقتراحات المساعد"></div>
+  <div class="botRow"><input id="botIn" aria-label="اسأل مساعد مذاكرتي" type="text" maxlength="80" autocomplete="off" placeholder="اسأل عن مذاكرتك..."><button type="button" id="botSend">ابعت</button></div>
 </div>
 
 <div class="sheet" id="shConfirm" role="dialog" aria-modal="true" aria-labelledby="cfTitle" aria-hidden="true" inert>
@@ -1696,7 +1710,7 @@
 
 <div class="sheet" id="shShot" role="dialog" aria-modal="true" aria-labelledby="shotTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="shotTitle">صورة الملخص</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
-  <div class="seg" id="shotSizes">
+  <div class="seg" id="shotSizes" role="group" aria-label="حجم الصورة">
     <button type="button" data-shot="story" class="on" aria-pressed="true">ستوري 1080×1920</button>
     <button type="button" data-shot="square" aria-pressed="false">مربع 1080×1080</button>
   </div>
@@ -1707,7 +1721,7 @@
 
 <div class="upd" id="upd" role="status"><span>تحديث جديد متاح</span><button type="button" id="updBtn">حدّث</button></div>
 
-<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="undo" type="button" aria-label="تراجع">تراجع</button></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="undo" type="button" aria-label="تراجع" style="display:none">تراجع</button></div>
 <input type="file" id="fileIn" accept="application/json,.json" class="hidden">
 
 <script src="./storage.js"></script>
@@ -1736,13 +1750,15 @@
   var LOG_KEEP = 50;
   function pushError(kind, message, where){
     var entry = { at: Date.now(), kind: kind, message: String(message === undefined ? '' : message).slice(0, 200), where: String(where || '').slice(0, 160) };
+    // D03: rate-limit before the ring, so a per-second tick error cannot
+    // churn the ring and evict the errors that matter.
+    var sig = entry.kind + '|' + entry.message + '|' + entry.where;
+    if(errSeen[sig] && entry.at - errSeen[sig] < 60000) return;
+    errSeen[sig] = entry.at;
     try{
       errRing.push(entry);
       if(errRing.length > 20) errRing.shift();
     }catch(e){}
-    var sig = entry.kind + '|' + entry.message + '|' + entry.where;
-    if(errSeen[sig] && entry.at - errSeen[sig] < 60000) return;
-    errSeen[sig] = entry.at;
     if(diagActive) return;   // ring only: a fixture log must never land in the real store after restore
     // Best-effort: a failure to record a failure must not become one. The ring
     // above still holds it for this session, and the checks read `logs`.
@@ -1791,7 +1807,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.14';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.15';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2123,7 +2139,7 @@
     var box = document.getElementById('sesChips'), note = document.getElementById('sesNote');
     if(!box || !note) return;
     var v = String(note.value || '').trim(), btns = box.querySelectorAll('[data-chip]');
-    for(var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-chip') === v);
+    for(var i = 0; i < btns.length; i++){ var on = btns[i].getAttribute('data-chip') === v; btns[i].classList.toggle('on', on); btns[i].setAttribute('aria-pressed', on ? 'true' : 'false'); }
   }
 
   // Entrance choreography: the first ten surfaces on a screen rise in order,
@@ -2151,7 +2167,7 @@
   var MIRROR_KEY = 'study.boot.v2';
   var MIGRATED_KEY = 'study.migrated.v2';
   var DB_NAME = 'mzakerati_db';
-  var DB_VERSION = 3;   // U-08: v2 stores records one by one. U-20 adds the error log.
+  var DB_VERSION = 4;   // U-08: v2 records one by one. U-20 error log. D02 v4: snapshotMeta.
   var PERSIST_MS = 140;         // one write per burst of taps, never per tap
   var SNAP_KEEP = 6;            // rolling pre-mutation snapshots
 
@@ -3801,43 +3817,91 @@
     // handler, on exactly the path a user takes when something already went
     // wrong. The record is passed by reference and the browser copies it.
     var keep = snapKeepFor((st.sessions ? st.sessions.length : 0) + (st.breaks ? st.breaks.length : 0));
-    // D-03: the three counts are stored next to the state, so listing a snapshot
-    // never needs to read the state back.
+    // D02: counts/label/at live in the small snapshotMeta store, written in
+    // the same transaction as the snapshot itself, so listing never clones
+    // a full state. Counts also stay on the snapshot record for older builds.
     var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length };
-    return queuedSnap(function(){ return STORAGE.dbPut('snapshots', { label: label || 'pre', at: Date.now(), counts: counts, state: st }); }).then(function(ok){
+    var at = Date.now(), lbl = label || 'pre';
+    return queuedSnap(function(){
+      return STORAGE.idbOpen().then(function(d){
+        if(!d) return false;
+        return new Promise(function(res){
+          try{
+            var tx = d.transaction(['snapshots', 'snapshotMeta'], 'readwrite');
+            var req = tx.objectStore('snapshots').put({ label: lbl, at: at, counts: counts, state: st });
+            req.onsuccess = function(){
+              try{ tx.objectStore('snapshotMeta').put({ id: req.result, label: lbl, at: at, counts: counts }); }catch(e){}
+            };
+            tx.oncomplete = function(){ res(true); };
+            tx.onerror = function(){ res(false); };
+            tx.onabort = function(){ res(false); };
+          }catch(e){ res(false); }
+        });
+      });
+    }).then(function(ok){
       if(!ok) return false;
       return snapKeys().then(function(keys){
         if(keys.length <= keep) return true;
         keys.sort(function(a, b){ return a - b; });
         var drop = keys.slice(0, keys.length - keep);
-        return queuedSnap(function(){ return Promise.all(drop.map(function(k){ return STORAGE.dbDelete('snapshots', k); })); }).then(function(){ return true; });
+        return queuedSnap(function(){ return Promise.all(drop.map(function(k){ return deleteSnapshotBoth(k); })); }).then(function(){ return true; });
       });
     }).catch(function(){ return false; });
   }
 
   // v15: the snapshots were written and never read back. These three make the
   // recovery the architecture always promised real: list, restore, delete.
+  function deleteSnapshotBoth(key){
+    return STORAGE.idbOpen().then(function(d){
+      if(!d) return false;
+      return new Promise(function(res){
+        try{
+          var tx = d.transaction(['snapshots', 'snapshotMeta'], 'readwrite');
+          tx.objectStore('snapshots').delete(key);
+          tx.objectStore('snapshotMeta').delete(key);
+          tx.oncomplete = function(){ res(true); };
+          tx.onerror = function(){ res(false); };
+          tx.onabort = function(){ res(false); };
+        }catch(e){ res(false); }
+      });
+    });
+  }
   function listSnapshots(){
-    return STORAGE.dbAll('snapshots').then(function(all){
+    // D02: metadata only. snapshotMeta rows are tiny; the full states are
+    // read once, only to backfill meta for snapshots written before v4.
+    return STORAGE.dbAll('snapshotMeta').then(function(metas){
       var out = [];
-      // D-13/D-03: a failed read is not "no snapshots". The array carries the
-      // flag, so the card can say so instead of printing the empty message.
-      if(!all || all.__error){ out.__error = true; return out; }
-      for(var i = 0; i < all.length; i++){
-        var r = all[i] || {}, st = r.state || {}, c = r.counts;
-        // D-03: a snapshot written by this build carries its counts. One written
-        // by an older build has none, so its state is counted as before.
-        out.push({
-          id: r.id, label: r.label || 'pre', at: r.at || 0,
-          counts: {
-            subjects: c ? c.subjects : (st.subjects || []).length,
-            sessions: c ? c.sessions : (st.sessions || []).length,
-            breaks: c ? c.breaks : (st.breaks || []).length
-          }
+      if(!metas || metas.__error){ out.__error = true; return out; }
+      return snapKeys().then(function(keys){
+        var have = {};
+        for(var i = 0; i < metas.length; i++) have[metas[i].id] = metas[i];
+        var missing = keys.filter(function(k){ return !have[k]; });
+        function finish(rows){
+          rows.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
+          return rows;
+        }
+        var rows = metas.map(function(r){
+          var c = r.counts || {};
+          return { id: r.id, label: r.label || 'pre', at: r.at || 0,
+            counts: { subjects: c.subjects || 0, sessions: c.sessions || 0, breaks: c.breaks || 0 } };
         });
-      }
-      out.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
-      return out;
+        if(!missing.length) return finish(rows);
+        return Promise.all(missing.map(function(k){ return STORAGE.dbGet('snapshots', k); })).then(function(recs){
+          var writes = [];
+          for(var j = 0; j < recs.length; j++){
+            var r = recs[j];
+            if(!r || r.__error) continue;
+            var st = r.state || {}, c = r.counts;
+            var meta = { id: r.id, label: r.label || 'pre', at: r.at || 0, counts: {
+              subjects: c ? c.subjects : (st.subjects || []).length,
+              sessions: c ? c.sessions : (st.sessions || []).length,
+              breaks: c ? c.breaks : (st.breaks || []).length } };
+            rows.push(meta);
+            writes.push(queuedSnap(function(){ return STORAGE.dbPut('snapshotMeta', meta); }));
+          }
+          return Promise.all(writes).then(function(){ return finish(rows); });
+        });
+      });
     }).catch(function(){ var e = []; e.__error = true; return e; });
   }
   // S1.5: import/restore replace atomically. Live memory, UI and settings
@@ -3901,7 +3965,7 @@
     if(refuseNewer()) return Promise.resolve(false);
     var key = snapId(id);
     if(key === null) return Promise.resolve(false);
-    return queuedSnap(function(){ return STORAGE.dbDelete('snapshots', key); }).then(function(ok){ return !!ok; }).catch(function(){ return false; });
+    return queuedSnap(function(){ return deleteSnapshotBoth(key); }).then(function(ok){ return !!ok; }).catch(function(){ return false; });
   }
 
   // v15: how much room the origin has, and whether the browser promised to
@@ -3997,12 +4061,18 @@
     for(i = 0; i < sj.length; i++) mix(sj[i].id + ':' + sj[i].name + ':' + sj[i].color + ':' + (sj[i].upd || 0) + ':' + (sj[i].archived ? 1 : 0) + ':' + (sj[i].goal || 0) + ':' + (sj[i].weeklyGoal || 0) + ';');
     return ss.length + '|' + bs.length + '|' + sj.length + '|' + h + '|' + activeSig(st) + '|' + STORAGE.numStamp(st.clearedAt, 0);
   }
+  var pullInFlight = false, pullAgain = false, sigCache = { rev: -1, val: '' };
   function storePull(){
     if(diagActive){ diagPullWanted = true; return; }
+    // D02: single-flight with a trailing pull. A broadcast arriving while a
+    // loadAll is in flight used to start a second parallel full pull; now
+    // it coalesces into exactly one more pull after this one settles.
+    if(pullInFlight){ pullAgain = true; return; }
     if(remoteTimer) return;
     remoteTimer = setTimeout(function(){
       remoteTimer = null;
       if(!hydrated) return;
+      pullInFlight = true;
       loadAll().then(function(saved){
         if(!saved) return;
         var norm = saved;
@@ -4027,7 +4097,8 @@
         // travels inside the state as `clearedAt`, so mergeStates answers it
         // for every page, and the old rule could drop a timer this tab had
         // just started before its own write landed.
-        if(stateSig(merged) === stateSig(mine)) return;   // already in step
+        if(sigCache.rev !== rev){ sigCache = { rev: rev, val: stateSig(mine) }; }
+        if(stateSig(merged) === sigCache.val) return;   // already in step
         var wasOpen = typeof sheetOpen === 'function' && sheetOpen();
         store = merged; mem = merged; state = merged; lastWritten = stampMapOf(norm);
         lastActiveS = (merged.active && merged.active.s) || 0;
@@ -4039,6 +4110,12 @@
         // pulling the form out from under whoever is filling it.
         if(wasOpen) pendingRemoteRefresh = true;
         else refreshScreen();
+      }).then(function(){
+        pullInFlight = false;
+        if(pullAgain){ pullAgain = false; storePull(); }
+      }, function(){
+        pullInFlight = false;
+        if(pullAgain){ pullAgain = false; storePull(); }
       });
     }, 120);
   }
@@ -4207,9 +4284,10 @@
 
   // ---- revision-keyed memo: the 1-second tick must not walk the whole history
   var accCache = Object.create(null), accCacheN = 0, allCache = null;
-  var accCacheRecords = 0;   // U-09: what the cache holds, in records
+  var accCacheRecords = 0;   // D02: retained cost of cached entries, not list lengths
+  var accCacheOrder = [], accCacheCost = Object.create(null);
   var accWithLiveCalls = 0;   // diagnostics: the ticker must not come through here
-  function accCacheClear(){ accCache = Object.create(null); accCacheN = 0; accCacheRecords = 0; allCache = null; ovCache = { rev: -1, val: null }; }
+  function accCacheClear(){ accCache = Object.create(null); accCacheN = 0; accCacheRecords = 0; accCacheOrder = []; accCacheCost = Object.create(null); allCache = null; ovCache = { rev: -1, val: null }; actCache = { key: '', val: null }; }
   // A10: a map keyed by a subject id is a null-prototype object. On a plain one,
   // a subject called «__proto__» or «toString» did not land in the map at all,
   // and its minutes disappeared from every total that read the map.
@@ -4243,11 +4321,29 @@
     return m;
   }
   function listHasFuture(kind, st, now){
+    // D02: the cache is keyed by the live revision, so only the live store
+    // may fill it. A foreign state (corpus fixture, comparison) filling it
+    // poisoned the live answer for the rest of the revision.
+    if(st && st !== store){
+      return maxEndOf(kind === 'study' ? (st.sessions || []) : (st.breaks || [])) > (now || Date.now());
+    }
     if(maxEndCache.rev !== rev){
       maxEndCache = { rev: rev, study: maxEndOf((st && st.sessions) || []), brk: maxEndOf((st && st.breaks) || []) };
     }
     var m = kind === 'study' ? maxEndCache.study : maxEndCache.brk;
     return m > (now || Date.now());
+  }
+  // D02: one future-ending record forces the scan path for its kind. Repeated
+  // calls in the same render/question share the same `now`, so memoising on
+  // the exact (rev, kind, window, items, now) keeps the answer exact while
+  // collapsing the repeats. A new second is a new key.
+  var futureMemo = Object.create(null), futureMemoRev = -1;
+  function futureScan(kind, st, from, to, now, wantItems){
+    if(!st || st !== store) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
+    if(futureMemoRev !== rev){ futureMemo = Object.create(null); futureMemoRev = rev; }
+    var k = kind + '|' + from + '|' + to + '|' + (wantItems ? 1 : 0) + '|' + now;
+    if(!futureMemo[k]) futureMemo[k] = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
+    return futureMemo[k];
   }
   function accBase(kind, st, from, to, now, wantItems){
     // U-16: the three shortcuts below (the running total, the rollup window and
@@ -4263,7 +4359,7 @@
     // This test used to sit BELOW the two shortcuts, so a window answered from
     // them counted a future-ending record in full: the home screen read two
     // hours where the statistics screen read ten minutes.
-    if(listHasFuture(kind, st, now)) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
+    if(listHasFuture(kind, st, now)) return futureScan(kind, st, from, to, now, wantItems);
     // U-11: a whole-day window that does not need the per-record list is
     // answered from the day buckets, so it costs the days in the window.
     // The all-time window is answered by the running total, which is O(1). A
@@ -4310,11 +4406,21 @@
     var base = accCache[key];
     if(!base){
       base = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
-      // U-09: bounded by records, not by entries. 200 entries of an all-time
-      // window is 200 copies of the history.
-      if(accCacheN > 200 || accCacheRecords > 150000) accCacheClear();
-      accCache[key] = base; accCacheN++;
-      accCacheRecords += (base.items ? base.items.length : 0) + (kind === 'study' ? st.sessions.length : st.breaks.length);
+      // D02: account what the entry actually retains (items + day/subject
+      // buckets), evict oldest entries one by one until it fits, and never
+      // store a single entry larger than the cap. The old accounting added
+      // the whole list length, so one all-time entry blew the cap and the
+      // next insert wiped the whole cache (and allCache/ovCache with it).
+      var cost = (base.items ? base.items.length : 0) +
+        Object.keys(base.byDay || {}).length + Object.keys(base.bySubj || {}).length + 8;
+      if(cost <= 150000){
+        while(accCacheOrder.length && (accCacheN >= 200 || accCacheRecords + cost > 150000)){
+          var oldKey = accCacheOrder.shift();
+          if(accCache[oldKey]){ delete accCache[oldKey]; accCacheN--; accCacheRecords -= (accCacheCost[oldKey] || 0); delete accCacheCost[oldKey]; }
+        }
+        accCache[key] = base; accCacheN++; accCacheRecords += cost;
+        accCacheOrder.push(key); accCacheCost[key] = cost;
+      }
     }
     return base;
   }
@@ -4389,7 +4495,7 @@
     // D-04 (v24.6.7): the running total has no clock either. A store holding a
     // record that ends in the future is summed from its records instead, the
     // same way the scan does it.
-    if(listHasFuture(kind, st, now)) return accumulate(kind === 'study' ? st.sessions : st.breaks, 0, now + 1, now, wantItems);
+    if(listHasFuture(kind, st, now)) return futureScan(kind, st, 0, now + 1, now, wantItems);
     var idx = allIndex(st);
     var base = kind === 'study' ? idx.study : idx.breaks;
     var act = st.active;
@@ -4438,7 +4544,9 @@
 
   function periodStats(st, from, to, now, wantItems){
     var study = accStudy(st, from, to, now, wantItems);
-    var brk = accBreak(st, from, to, now, wantItems);
+    // D02: no caller reads break items; asking for them disabled the rollup
+    // shortcut and built one object per break in the window.
+    var brk = accBreak(st, from, to, now, false);
     var days = 0, bestKey = null, bestMs = 0;
     for(var k in study.byDay){
       if(study.byDay[k] <= 0) continue;
@@ -4690,7 +4798,8 @@
   }
   function subjectColor(st, sid){
     var s = subjectById(st, sid);
-    return s ? s.color : '#8B8778';
+    // D03: never interpolate a stored colour raw into a style attribute.
+    return (s && STORAGE.cleanColor(s.color)) || '#8B8778';
   }
 
   /* ---------- ui ---------- */
@@ -4730,10 +4839,11 @@
   var toastFocusBack = null;
   function closeToast(){
     toastEl.classList.remove('on');
+    if(undoBtn) undoBtn.style.display = 'none';
     lastAction = null;
     var b = toastFocusBack;
     toastFocusBack = null;
-    if(b && b.focus && document.contains(b)){
+    if(b && b.focus && document.contains(b) && !sheetOpen()){
       try{ b.focus({ preventScroll: true }); }catch(e){}
     }
   }
@@ -4743,7 +4853,7 @@
     undoBtn.style.display = undoable ? '' : 'none';
     toastEl.classList.add('on');
     clearTimeout(toastTimer);
-    if(undoable){
+    if(undoable && !sheetOpen()){
       try{
         if(document.activeElement && document.activeElement !== document.body && document.activeElement !== undoBtn) toastFocusBack = document.activeElement;
         undoBtn.focus({ preventScroll: true });
@@ -4796,7 +4906,7 @@
   function onFrame(fn){
     if(framePending) return;
     framePending = true;
-    var run = function(){ framePending = false; try{ fn(); }catch(e){} };
+    var run = function(){ framePending = false; try{ fn(); }catch(e){ pushError('tick', e && e.message, 'tickPaint'); } };
     if(window.requestAnimationFrame) requestAnimationFrame(run); else setTimeout(run, 16);
   }
 
@@ -5067,8 +5177,18 @@
     try{
       var AC = window.AudioContext || window.webkitAudioContext;
       if(!AC) return;
-      if(!audioCtx) audioCtx = new AC();
-      if(audioCtx.state === 'suspended' && audioCtx.resume) audioCtx.resume();
+      // D03: a closed context never revives; recreate it. A rejected resume
+      // is recorded instead of an unhandled rejection, and notes are
+      // scheduled only once the context is actually running.
+      if(!audioCtx || audioCtx.state === 'closed') audioCtx = new AC();
+      if(audioCtx.state === 'suspended' && audioCtx.resume){
+        var ctxRef = audioCtx;
+        audioCtx.resume().then(function(){ if(audioCtx === ctxRef) playNotes(); },
+          function(e){ pushError('audio', e && e.message, 'chime'); });
+        return;
+      }
+      playNotes();
+      function playNotes(){
       var t0 = audioCtx.currentTime, notes = [659.25, 830.61, 987.77];
       for(var i = 0; i < notes.length; i++){
         var off = i * 0.17;
@@ -5080,7 +5200,8 @@
         o.connect(g); g.connect(audioCtx.destination);
         o.start(t0 + off); o.stop(t0 + off + 0.32);
       }
-    }catch(e){}
+      }
+    }catch(e){ pushError('audio', e && e.message, 'chime'); }
   }
 
   function snoozeWarn(){
@@ -5414,6 +5535,7 @@
   function render(){
     var sig = screenSig();
     if(screen === 'home' && sig === paintedSig) return;   // nothing the screen shows has moved
+    var fkHome = captureFocus();
     screen = 'home';
     state = load();
     if(!state) state = STORAGE.emptyState();
@@ -5501,7 +5623,7 @@
           '<div class="ls"><span class="k">السلسلة</span><span class="v">' + dayCount(stk.current) + '</span></div>' +
         '</div>' +
         (isBrk ? '' :
-          '<div class="noteWrap"><span class="noteLbl" aria-hidden="true">ملاحظة</span><input class="noteIn" id="liveNote" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
+          '<div class="noteWrap"><span class="noteLbl" aria-hidden="true">ملاحظة</span><input class="noteIn" id="liveNote" aria-label="ملاحظة الجلسة الحالية" type="text" maxlength="40" autocomplete="off" placeholder="أضف ملاحظة للجلسة الحالية..." value="' + esc(act.note || '') + '">' +
           '<button class="noteX' + (String(act.note || '').trim() ? ' on' : '') + '" id="btnClearNote" type="button" aria-label="مسح الملاحظة">&times;</button></div>') +
         (act.type === 'study' && act.targetHit
           ? '<button type="button" id="btnQuickBreak"><span class="btnIco">' + ICO.cup + '</span><span>خُد استراحة دلوقتي</span></button>'
@@ -5576,8 +5698,8 @@
         var ms = todayStudy.bySubj[s.id] || 0;
         var on = act && act.type === 'study' && act.sid === s.id;
         var wide = (i === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
-        subjectsBlock += '<button class="subj' + (on ? ' on' : '') + wide + '" type="button" data-subj="' + esc(s.id) + '" style="--sc:' + s.color + '">' +
-          '<span class="top"><span class="dot" style="background:' + s.color + '"></span><span class="nm">' + raw(esc(s.name)) + '</span>' +
+        subjectsBlock += '<button class="subj' + (on ? ' on' : '') + wide + '" type="button" data-subj="' + esc(s.id) + '" style="--sc:' + subjectColor(state, s.id) + '">' +
+          '<span class="top"><span class="dot" style="background:' + subjectColor(state, s.id) + '"></span><span class="nm">' + raw(esc(s.name)) + '</span>' +
             (on ? '<span class="onBadge" aria-hidden="true"><i></i>شغالة</span>' : ICO.play) + '</span>' +
           '<span class="tm" id="subjTm_' + esc(s.id) + '">' + (on ? 'شغالة دلوقتي · ' + fmtDur(ms) : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) + '</span>' +
         '</button>';
@@ -5602,9 +5724,9 @@
     if(live.length || dg || wgk || wgoals.length){
       html += '<div class="card' + (goalsUnset ? ' goalsEmpty' : '') + '"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
         '<span>' + (goalTab === 'week' ? 'هدف الأسبوع' : 'هدف النهاردة') + '</span>' +
-        '<span class="seg" id="goalTabSeg" role="tablist" aria-label="يومي أو أسبوعي">' +
-          '<button type="button" data-gtab="day" role="tab" aria-selected="' + (goalTab === 'day' ? 'true' : 'false') + '" class="' + (goalTab === 'day' ? 'on' : '') + '">يومي</button>' +
-          '<button type="button" data-gtab="week" role="tab" aria-selected="' + (goalTab === 'week' ? 'true' : 'false') + '" class="' + (goalTab === 'week' ? 'on' : '') + '">أسبوعي</button>' +
+        '<span class="seg" id="goalTabSeg" role="group" aria-label="يومي أو أسبوعي">' +
+          '<button type="button" data-gtab="day" aria-pressed="' + (goalTab === 'day' ? 'true' : 'false') + '" class="' + (goalTab === 'day' ? 'on' : '') + '">يومي</button>' +
+          '<button type="button" data-gtab="week" aria-pressed="' + (goalTab === 'week' ? 'true' : 'false') + '" class="' + (goalTab === 'week' ? 'on' : '') + '">أسبوعي</button>' +
         '</span></div>' +
         '<div class="goalTop"><button type="button" id="btnDayGoal">' +
           (goalTab === 'week'
@@ -5624,10 +5746,10 @@
           var wsub = wgoals[wq], wdone = weekStudy.bySubj[wsub.id] || 0;
           var wpct = Math.min(100, Math.round((wdone / (wsub.weeklyGoal * 60000)) * 100));
           html += '<div class="goal' + (wpct >= 100 ? ' full' : '') + '" data-goal-sid="' + esc(wsub.id) + '" role="button" tabindex="0">' +
-            '<div class="gl"><span class="dot" style="background:' + wsub.color + '"></span><span class="nm">' + esc(wsub.name) + '</span>' +
+            '<div class="gl"><span class="dot" style="background:' + subjectColor(state, wsub.id) + '"></span><span class="nm">' + esc(wsub.name) + '</span>' +
             '<span class="vl" id="wgvl_' + esc(wsub.id) + '">' + fmtDur(wdone) + ' / ' + fmtDur(wsub.weeklyGoal * 60000) + '</span>' +
             '<span class="pc" id="wgpc_' + esc(wsub.id) + '">' + pctHtml(wpct) + '</span></div>' +
-            '<div class="track' + (wpct >= 100 ? ' full' : '') + '"><i id="wgbar_' + esc(wsub.id) + '" style="width:' + wpct + '%;background:' + (wpct >= 100 ? 'var(--green)' : wsub.color) + '"></i></div>' +
+            '<div class="track' + (wpct >= 100 ? ' full' : '') + '"><i id="wgbar_' + esc(wsub.id) + '" style="width:' + wpct + '%;background:' + (wpct >= 100 ? 'var(--green)' : subjectColor(state, wsub.id)) + '"></i></div>' +
           '</div>';
         }
         if(!wgk && !wgoals.length){
@@ -5658,10 +5780,10 @@
         // 0%. The two `pct >= 100` comparisons were function-vs-number, always
         // false, so the full state was unreachable. `gp` is the number.
         html += '<div class="goal' + (gp >= 100 ? ' full' : '') + '" data-goal-sid="' + esc(sub.id) + '" role="button" tabindex="0">' +
-          '<div class="gl"><span class="dot" style="background:' + sub.color + '"></span><span class="nm">' + raw(esc(sub.name)) + '</span>' +
+          '<div class="gl"><span class="dot" style="background:' + subjectColor(state, sub.id) + '"></span><span class="nm">' + raw(esc(sub.name)) + '</span>' +
           '<span class="vl" id="gvl_' + esc(sub.id) + '">' + fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000) + '</span>' +
           '<span class="pc" id="gpc_' + esc(sub.id) + '">' + pctHtml(gp) + '</span></div>' +
-          '<div class="track' + (gp >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + gp + '%;background:' + (gp >= 100 ? 'var(--green)' : sub.color) + '"></i></div>' +
+          '<div class="track' + (gp >= 100 ? ' full' : '') + '"><i id="gbar_' + esc(sub.id) + '" style="width:' + gp + '%;background:' + (gp >= 100 ? 'var(--green)' : subjectColor(state, sub.id)) + '"></i></div>' +
         '</div>';
       }
       html += '</div>';
@@ -5679,6 +5801,7 @@
     innerHTMLWrites++;
     app.innerHTML = L(html);
     staggerIn(app);
+    restoreFocus(fkHome);
     paintedSig = screenSig(now);
 
     var el;
@@ -5756,6 +5879,19 @@
         haptic(8);
         render();
       });
+      gtabs[gt].addEventListener('keydown', function(e){
+        // RTL: ArrowLeft moves to the next toggle, ArrowRight to the previous.
+        var order = ['day', 'week'], cur = order.indexOf(goalTab), nxt = null;
+        if(e.key === 'ArrowLeft') nxt = order[Math.min(1, cur + 1)];
+        else if(e.key === 'ArrowRight') nxt = order[Math.max(0, cur - 1)];
+        else if(e.key === 'Home') nxt = 'day';
+        else if(e.key === 'End') nxt = 'week';
+        if(!nxt) return;
+        e.preventDefault();
+        if(nxt !== goalTab){ goalTab = nxt; haptic(8); render(); }
+        var b = app.querySelector('[data-gtab="' + nxt + '"]');
+        if(b) b.focus();
+      });
     }
     var subs = app.querySelectorAll('[data-subj]');
     for(var q = 0; q < subs.length; q++){
@@ -5792,18 +5928,26 @@
 
   // Keep the screen awake while a session runs, and only then. Every call is
   // safe: unsupported browsers and refused requests simply do nothing.
-  var wakeSentinel = null;
+  var wakeSentinel = null, wakePending = false, wakeGen = 0;
   function syncWakeLock(){
     try{
       var want = !!(state && state.active) && !document.hidden;
       if(want){
-        if(!wakeSentinel && navigator.wakeLock && navigator.wakeLock.request){
+        // D03: single-flight. Two calls while a request was in flight used
+        // to launch two requests and leak the first sentinel.
+        if(!wakeSentinel && !wakePending && navigator.wakeLock && navigator.wakeLock.request){
+          wakePending = true;
+          var gen = wakeGen;
           navigator.wakeLock.request('screen').then(function(sent){
+            wakePending = false;
+            // Released/hidden/ended while in flight: let it go at once.
+            if(gen !== wakeGen || !(state && state.active) || document.hidden){
+              try{ sent.release(); }catch(e){}
+              return;
+            }
             wakeSentinel = sent;
             try{ sent.addEventListener('release', function(){ if(wakeSentinel === sent) wakeSentinel = null; }); }catch(e){}
-            // The session may have ended while the request was in flight.
-            if(!(state && state.active)) releaseWakeLock();
-          }).catch(function(){});
+          }).catch(function(){ wakePending = false; });
         }
       }else{
         releaseWakeLock();
@@ -5811,6 +5955,7 @@
     }catch(e){}
   }
   function releaseWakeLock(){
+    wakeGen++;
     if(!wakeSentinel) return;
     try{ wakeSentinel.release(); }catch(e){}
     wakeSentinel = null;
@@ -5870,7 +6015,7 @@
         paintedDayKey = dkNow;
         // C01: never repaint behind an open sheet/form; closing it repaints.
         if(sheetOpen()){ pendingRemoteRefresh = true; return; }
-        try{ refreshScreen(); }catch(e){}
+        try{ refreshScreen(); }catch(e){ pushError('tick', e && e.message, 'tickPaint'); }
         return;
       }
 
@@ -5894,7 +6039,7 @@
       // so the streak pill and best move together instead of at next reload.
       if(prevTickStudyDay !== null && prevTickStudyDay < STREAK_MIN && lt.studyDay >= STREAK_MIN){
         if(sheetOpen()) pendingRemoteRefresh = true;
-        else { try{ refreshScreen(); }catch(e){} prevTickStudyDay = lt.studyDay; return; }
+        else { try{ refreshScreen(); }catch(e){ pushError('tick', e && e.message, 'tickPaint'); } prevTickStudyDay = lt.studyDay; return; }
       }
       prevTickStudyDay = lt.studyDay;
       var hp = heroParts(lt.studyDay);
@@ -6137,10 +6282,35 @@
     'مراجعة': '#D2AE62', 'حل مسائل': 'var(--done)', 'محاضرة': '#7FB3E8', 'تلخيص': 'var(--accent)',
     'تطبيق عملي': '#B78CF0', 'أنشطة أخرى': '#8FA6C4', 'بدون تصنيف': '#8B8778'
   };
-  function activityBreakdown(cur){
+  // D02: the activity breakdown is the only stats consumer of per-record
+  // items, and asking periodCompare for them disabled every shortcut. This
+  // scans only the window (binary-searched start) and buckets clipped
+  // minutes by note, building no per-record array. Same clipping as
+  // addInterval: window bounds, future cap at now, running session untagged.
+  var actCache = { key: '', val: null };
+  function activityFor(st, from, to, now){
+    var live = !st || st === store;
+    var key = rev + '|' + from + '|' + to + '|' + now;
+    if(live && actCache.key === key && actCache.val) return actCache.val;
+    var rows = [], list = (st && st.sessions) || [];
+    for(var i = lowerBoundByStart(list, from - MAX_KEEP); i < list.length; i++){
+      var r = list[i];
+      if(!r || r.s >= to) break;
+      var seg = Math.min(r.e, to, now) - Math.max(r.s, from);
+      if(seg > 0) rows.push({ note: r.note, ms: seg });
+    }
+    var act = st && st.active;
+    if(act && act.type === 'study' && act.s < now){
+      var lseg = Math.min(now, to) - Math.max(act.s, from);
+      if(lseg > 0) rows.push({ note: act.note, ms: lseg });
+    }
+    if(live) actCache = { key: key, val: rows };
+    return rows;
+  }
+  function activityBreakdown(cur, rowsIn){
     var chips = {}, by = {}, total = 0, hasNote = false;
     for(var c = 0; c < NOTE_CHIPS.length; c++) chips[normAr(NOTE_CHIPS[c])] = NOTE_CHIPS[c];
-    var items = (cur && cur.study && cur.study.items) ? cur.study.items : [];
+    var items = rowsIn || ((cur && cur.study && cur.study.items) ? cur.study.items : []);
     for(var i = 0; i < items.length; i++){
       var it = items[i], raw = String(it.note === null || it.note === undefined ? '' : it.note).trim(), key;
       if(!raw){ key = 'بدون تصنيف'; }
@@ -6188,12 +6358,13 @@
   }
 
   function renderStats(){
+    var fkStats = captureFocus();
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
     var now = Date.now();
-    // U-09: the stats screen is the one caller that reads `items`, through
-    // activityBreakdown. Everything else leaves it out.
-    var cmp = periodCompare(state, statsKind, periodOffset, now, true);
+    // D02: no items request — period totals take the rollup/all-time
+    // shortcuts and the activity breakdown scans its own window.
+    var cmp = periodCompare(state, statsKind, periodOffset, now, false);
     var r = cmp.r;
     statsRange = r;
     var cur = cmp.cur, prev = cmp.prev, prevFull = cmp.prevFull;
@@ -6225,7 +6396,7 @@
       '<div class="body">' +
       '<div class="tabs">' +
         ['day', 'week', 'month', 'all'].map(function(k){
-          return '<button type="button" data-kind="' + k + '" class="' + (statsKind === k ? 'on' : '') + '">' + tabName[k] + '</button>';
+          return '<button type="button" data-kind="' + k + '" aria-pressed="' + (statsKind === k ? 'true' : 'false') + '" class="' + (statsKind === k ? 'on' : '') + '">' + tabName[k] + '</button>';
         }).join('') +
       '</div>' +
       (statsKind === 'all' ? '' :
@@ -6324,7 +6495,7 @@
     }
 
     /* v12: activity-type breakdown, in the same inset pattern as the subjects */
-    var acts = activityBreakdown(cur);
+    var acts = activityBreakdown(cur, activityFor(state, r.from, r.to, now));
     if(acts.hasNote && acts.rows.length){
       var arows = '';
       for(var ai = 0; ai < acts.rows.length; ai++){
@@ -6402,7 +6573,7 @@
     for(var b = 0; b < vals.length; b++){
       var h = Math.round((vals[b].ms / maxV) * 100);
       var cls = vals[b].ms <= 0 ? 'zero' : (vals[b].ms === maxV ? 'hi' : '');
-      barsHtml += '<div class="col" role="button" tabindex="0" data-mark="1" data-bar="' + b + '" style="--bi:' + b + '" aria-label="' +
+      barsHtml += '<div class="col" role="button" tabindex="0" aria-pressed="false" data-mark="1" data-bar="' + b + '" style="--bi:' + b + '" aria-label="' +
           esc(fmtDayShort(parseDay(vals[b].key)) + ' — ' + fmtDur(vals[b].ms)) + '">' +
         '<i class="' + cls + '" style="height:' + (vals[b].ms > 0 ? Math.max(4, h) : 3) + '%"></i></div>';
     }
@@ -6410,8 +6581,8 @@
       return mk ? fmtDayShort(parseDay(mk)) + ' · ' + fmtDur(m) : '—'; })();
     html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:22px">' +
       '<span>آخر ' + chartSpan + ' يوم</span>' +
-      '<span class="seg"><button type="button" data-span="14" class="' + (chartSpan === 14 ? 'on' : '') + '">14</button>' +
-      '<button type="button" data-span="30" class="' + (chartSpan === 30 ? 'on' : '') + '">30</button></span></div>' +
+      '<span class="seg" role="group" aria-label="مدى الرسم بالأيام"><button type="button" data-span="14" aria-pressed="' + (chartSpan === 14 ? 'true' : 'false') + '" class="' + (chartSpan === 14 ? 'on' : '') + '">14</button>' +
+      '<button type="button" data-span="30" aria-pressed="' + (chartSpan === 30 ? 'true' : 'false') + '" class="' + (chartSpan === 30 ? 'on' : '') + '">30</button></span></div>' +
       '<div class="chartWrap">' +
         '<div class="yTop">' + (sumV > 0 ? fmtDur(maxV) : '0د') + '</div>' +
         '<div class="grid"><i></i><i></i><i></i></div>' +
@@ -6419,7 +6590,7 @@
         '<div class="avgLine" style="bottom:' + avgPct + '%"><span>المتوسط</span></div>' +
       '</div>' +
       '<div class="axis"><span>' + fmtDayShort(start) + '</span><span>النهاردة</span></div>' +
-      '<div class="read" id="barRead">دوس على أي عمود تشوف مدة اليوم بالظبط.</div>' +
+      '<div class="read" id="barRead" aria-live="polite" aria-atomic="true">دوس على أي عمود تشوف مدة اليوم بالظبط.</div>' +
       // v16 (B-03, B-04): this card measures the last 14 or 30 days, not the
       // selected period, so it names that window instead of borrowing the
       // period's words. The period's own best day is the KPI tile above.
@@ -6442,10 +6613,14 @@
       for(var c = from; c < from + 12; c++){
         var val = hourRange.byHour[c];
         var ratio = val / hourMax;
-        var alpha = val <= 0 ? 0 : (0.18 + ratio * 0.82);
+        // D01: stepped alpha so the hour number keeps 4.5:1 in both halves:
+        // light text on the faint half, dark ink on the strong half. A linear
+        // ramp had a middle band where neither colour passed.
+        var alpha = val <= 0 ? 0 : (ratio <= 0.5 ? (0.18 + ratio * 0.6) : (0.66 + (ratio - 0.5) * 0.68));
+        var ink = ratio > 0.5 ? 'color:var(--accent-ink);' : 'color:var(--text);';
         var isPeak = val > 0 && c === peak;
-        out += '<div class="h' + (val > 0 ? ' on' : '') + (isPeak ? ' peak' : '') + '" data-hour="' + c + '" role="button" tabindex="0" style="' +
-          (val > 0 ? 'background:rgba(210,174,98,' + alpha.toFixed(2) + ')' : '') + '" aria-label="' +
+        out += '<div class="h' + (val > 0 ? ' on' : '') + (isPeak ? ' peak' : '') + '" data-hour="' + c + '" role="button" tabindex="0" aria-pressed="false" style="' +
+          (val > 0 ? 'background:rgba(210,174,98,' + alpha.toFixed(2) + ');' + ink : '') + '" aria-label="' +
           esc(hourLabel(c) + ' — ' + fmtDur(val)) + '">' + hourNum(c) + '</div>';
       }
       return out;
@@ -6453,8 +6628,8 @@
     var peakMs = peak >= 0 ? hourRange.byHour[peak] : 0;
     html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
       '<span>خريطة الساعات<span class="heatLegend" aria-hidden="true">أقل<i></i><i></i><i></i><i></i>أكثر</span></span>' +
-      '<span class="seg"><button type="button" data-heat="period" class="' + (heatScope === 'period' ? 'on' : '') + '">الفترة</button>' +
-      '<button type="button" data-heat="all" class="' + (heatScope === 'all' ? 'on' : '') + '">كل الوقت</button></span></div>' +
+      '<span class="seg" role="group" aria-label="نطاق خريطة الساعات"><button type="button" data-heat="period" aria-pressed="' + (heatScope === 'period' ? 'true' : 'false') + '" class="' + (heatScope === 'period' ? 'on' : '') + '">الفترة</button>' +
+      '<button type="button" data-heat="all" aria-pressed="' + (heatScope === 'all' ? 'true' : 'false') + '" class="' + (heatScope === 'all' ? 'on' : '') + '">كل الوقت</button></span></div>' +
       '<div class="heat">' + heatRow(0) + '</div>' +
       '<div class="heatAxis">' +
         '<span><b>' + hourLabel(0) + '</b>فجر</span>' +
@@ -6465,7 +6640,7 @@
         '<span><b>' + hourLabel(12) + '</b>ظهر</span>' +
         '<span><b>' + hourLabel(18) + '</b>ليل</span>' +
       '</div>' +
-      '<div class="read" id="heatRead">دوس على أي ساعة تشوف إجمالي وقتها.</div>' +
+      '<div class="read" id="heatRead" aria-live="polite" aria-atomic="true">دوس على أي ساعة تشوف إجمالي وقتها.</div>' +
       '<div class="peak">' + hoursCaption(peak, peakMs, heatScope === 'period' ? cur.days : stk.days, heatScope) + '</div></div>';
 
     /* per subject detail: inset list with a proportional fill bar */
@@ -6498,6 +6673,7 @@
 
     app.innerHTML = L(html);
     staggerIn(app);
+    restoreFocus(fkStats);
     syncChartGutter(app);
     paintedSig = screenSig();
 
@@ -6523,7 +6699,7 @@
         var idx = parseInt(e.currentTarget.getAttribute('data-ring-idx'), 10);
         var off2 = e.currentTarget.classList.contains('sel');
         for(var r2 = 0; r2 < ringRows.length; r2++){
-          ringRows[r2].classList.toggle('sel', !off2 && parseInt(ringRows[r2].getAttribute('data-ring-idx'), 10) === idx);
+          { var onR = !off2 && parseInt(ringRows[r2].getAttribute('data-ring-idx'), 10) === idx; ringRows[r2].classList.toggle('sel', onR); ringRows[r2].setAttribute('aria-pressed', onR ? 'true' : 'false'); }
         }
         for(var s3 = 0; s3 < segEls.length; s3++){
           var hit = !off2 && parseInt(segEls[s3].getAttribute('data-ring-idx'), 10) === idx;
@@ -6588,7 +6764,7 @@
         // Tapping the column that is already open closes it again, so the chart
         // never traps the readout on one day.
         var off = e.currentTarget.classList.contains('on');
-        for(var z = 0; z < cols.length; z++) cols[z].classList.toggle('on', !off && z === i2);
+        for(var z = 0; z < cols.length; z++){ var onB = !off && z === i2; cols[z].classList.toggle('on', onB); cols[z].setAttribute('aria-pressed', onB ? 'true' : 'false'); }
         var rd = document.getElementById('barRead');
         if(!rd) return;
         if(off){
@@ -6611,7 +6787,7 @@
       cells[hc].addEventListener('click', function(e){
         haptic(10);
         var h2 = parseInt(e.currentTarget.getAttribute('data-hour'), 10);
-        for(var z2 = 0; z2 < cells.length; z2++) cells[z2].classList.toggle('sel', z2 === h2);
+        for(var z2 = 0; z2 < cells.length; z2++){ cells[z2].classList.toggle('sel', z2 === h2); cells[z2].setAttribute('aria-pressed', z2 === h2 ? 'true' : 'false'); }
         var val2 = hourRange.byHour[h2] || 0, rd2 = document.getElementById('heatRead');
         if(rd2){
           setAr(rd2, 'الساعة ' + hourLabel(h2) + ' — ' + (val2 > 0 ? 'إجمالي ' + fmtDur(val2) : 'مفيش مذاكرة مسجلة'));
@@ -6646,7 +6822,28 @@
     var f = el.getAttribute('data-flt'); if(f !== null) return '[data-flt="' + f + '"]';
     var k = el.getAttribute('data-pick'); if(k !== null) return '[data-pick="' + k + '"]';
     var t = el.getAttribute('data-t'); if(t !== null) return '[data-t="' + t + '"]';
+    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid'];
+    for(var i = 0; i < attrs.length; i++){
+      var v = el.getAttribute(attrs[i]);
+      if(v !== null) return '[' + attrs[i] + '="' + v + '"]';
+    }
     return null;
+  }
+  // D01: capture before a full re-render, restore after wiring. Never steal
+  // focus from an open sheet or the toast; cross-screen moves land on the
+  // matching control (stats button <-> back button).
+  function captureFocus(){
+    var el = document.activeElement;
+    if(!el || el === document.body) return null;
+    if(el.closest && (el.closest('.sheet') || el.closest('.toast'))) return null;
+    return focusKeyOf(el);
+  }
+  function restoreFocus(key){
+    if(!key || sheetOpen()) return;
+    var map = { '#btnStats': '#stBack', '#stBack': '#btnStats', '#stBack2': '#btnStats' };
+    var el = document.querySelector(key) || (map[key] ? document.querySelector(map[key]) : null);
+    if(el && el.disabled) el = document.querySelector('#stPrev');
+    if(el && el.focus){ try{ el.focus({ preventScroll: true }); }catch(e){} }
   }
   function renderSessions(){
     var focusKey = focusKeyOf(document.activeElement);
@@ -6686,91 +6883,125 @@
     if(sesOverlap){
       items = items.filter(function(it){ return ovInfo.ids[it.id]; });
     }
-    // C03: display slices. A record that crosses midnight is one row on each
-    // day it touches, carrying only that day's minutes, so group headers,
-    // totals, search sums and data-ms all read the same clipped figure.
-    var slices = [];
-    for(var sli = 0; sli < items.length; sli++){
-      var sit = items[sli];
-      var segFrom = sesDay ? Math.max(sit.s, dayFrom) : sit.s;
-      var segTo = sesDay ? Math.min(sit.e, dayTo) : sit.e;
-      var cur = segFrom, guardS = 0;
+    // C03/D02: display slices are built only for the day-groups actually
+    // shown (plus any group growList later asks for). Totals, pills and
+    // group headers are one numeric pass over the merged list — no slice
+    // object per record in the whole history. Segment clipping is exactly
+    // the C03 rule: a record crossing midnight contributes each day's part.
+    // The loops are inlined (no per-record closure) and day keys are cached
+    // by midnight, because Date construction dominated this screen.
+    var grpKeyCache = {};
+    function grpKeyAt(mid){ return grpKeyCache[mid] || (grpKeyCache[mid] = dayKey(mid)); }
+    function passesFilter(it){
+      if(!sesFilter) return true;
+      return it.kind === 'study' ? ((it.sid || '__none') === sesFilter) : (it.sid === sesFilter);
+    }
+    var bySub = {}, allStudy = 0, allCount = 0, seenAll = {};
+    var totMs = 0, totN = 0, seenTot = {};
+    var groupMeta = {}, groupKeys = [];
+    for(var fi = 0; fi < items.length; fi++){
+      var it = items[fi], inFlt = passesFilter(it), isStudy = it.kind === 'study';
+      var segFrom = sesDay ? Math.max(it.s, dayFrom) : it.s;
+      var segTo = sesDay ? Math.min(it.e, dayTo) : it.e;
+      var cur = segFrom, guardS = 0, made = false;
       while(cur < segTo && guardS++ < 4){
-        var segEnd = Math.min(segTo, addDays(midnight(cur), 1));
-        if(segEnd > cur) slices.push({ kind: sit.kind, id: sit.id, sid: sit.sid, s: sit.s, e: sit.e, note: sit.note,
-          clipMs: segEnd - cur, grpKey: sesDay || dayKey(cur) });
+        var mid = midnight(cur);
+        var segEnd = Math.min(segTo, addDays(mid, 1));
+        if(segEnd > cur){
+          made = true;
+          var clipMs = segEnd - cur, grpKey = sesDay || grpKeyAt(mid);
+          if(isStudy){
+            var fk = it.sid || '__none';
+            if(!bySub[fk]) bySub[fk] = { n: 0, ms: 0, seen: {} };
+            if(!bySub[fk].seen[it.id]){ bySub[fk].seen[it.id] = 1; bySub[fk].n++; }
+            bySub[fk].ms += clipMs;
+            allStudy += clipMs;
+            if(!seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
+          }
+          if(inFlt){
+            if(isStudy){
+              totMs += clipMs;
+              if(!seenTot[it.id]){ seenTot[it.id] = 1; totN++; }
+            }
+            var gm = groupMeta[grpKey];
+            if(!gm){ gm = groupMeta[grpKey] = { key: grpKey, ms: 0, brk: 0, list: null }; groupKeys.push(grpKey); }
+            if(isStudy) gm.ms += clipMs; else gm.brk += clipMs;
+          }
+        }
         cur = segEnd;
       }
-      if(!slices.length || slices[slices.length - 1].id !== sit.id){
-        if(segTo > segFrom) slices.push({ kind: sit.kind, id: sit.id, sid: sit.sid, s: sit.s, e: sit.e, note: sit.note,
-          clipMs: segTo - segFrom, grpKey: sesDay || dayKey(sit.s) });
-      }
-    }
-    items = slices;
-
-    // Subject pills: only the subjects that actually carry records, so the
-    // strip never offers a filter that opens an empty list.
-    var bySub = {}, allStudy = 0, allCount = 0, seenAll = {};
-    for(var fi = 0; fi < items.length; fi++){
-      if(items[fi].kind !== 'study') continue;
-      var fk = items[fi].sid || '__none';
-      if(!bySub[fk]) bySub[fk] = { n: 0, ms: 0, seen: {} };
-      if(!bySub[fk].seen[items[fi].id]){ bySub[fk].seen[items[fi].id] = 1; bySub[fk].n++; }
-      bySub[fk].ms += items[fi].clipMs;
-      allStudy += items[fi].clipMs;
-      if(!seenAll[items[fi].id]){ seenAll[items[fi].id] = 1; allCount++; }
-    }
-    // C03: the day header used to read a total only the subject filter ever
-    // filled, so opening a day from the week strip printed «0د · 0 جلسة» over
-    // rows that were right there. The day's minutes are its own slice.
-    var dayTotal = 0, dayCount = 0, seenDay = {};
-    if(sesDay){
-      for(var dj = 0; dj < items.length; dj++){
-        if(items[dj].kind !== 'study') continue;
-        dayTotal += items[dj].clipMs;
-        if(!seenDay[items[dj].id]){ seenDay[items[dj].id] = 1; dayCount++; }
-      }
-    }
-    var fltTotal = 0, fltCount = 0, seenFlt = {};
-    if(sesFilter){
-      var kept = [];
-      for(var ki = 0; ki < items.length; ki++){
-        var it0 = items[ki];
-        var same = it0.kind === 'study' ? ((it0.sid || '__none') === sesFilter) : (it0.sid === sesFilter);
-        if(same){
-          kept.push(it0);
-          if(it0.kind === 'study'){ fltTotal += it0.clipMs; if(!seenFlt[it0.id]){ seenFlt[it0.id] = 1; fltCount++; } }
+      if(!made && segTo > segFrom){
+        if(isStudy){
+          var fk2 = it.sid || '__none';
+          if(!bySub[fk2]) bySub[fk2] = { n: 0, ms: 0, seen: {} };
+          if(!bySub[fk2].seen[it.id]){ bySub[fk2].seen[it.id] = 1; bySub[fk2].n++; }
+          bySub[fk2].ms += segTo - segFrom; allStudy += segTo - segFrom;
+          if(!seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
+        }
+        if(inFlt){
+        var gk2 = sesDay || grpKeyAt(midnight(it.s));
+        var gm2 = groupMeta[gk2];
+        if(!gm2){ gm2 = groupMeta[gk2] = { key: gk2, ms: 0, brk: 0, list: null }; groupKeys.push(gk2); }
+        if(isStudy){ gm2.ms += segTo - segFrom; totMs += segTo - segFrom; if(!seenTot[it.id]){ seenTot[it.id] = 1; totN++; } }
+        else gm2.brk += segTo - segFrom;
         }
       }
-      items = kept;
     }
+    groupKeys.sort(function(a, b){ return a < b ? 1 : (a > b ? -1 : 0); });
+    var groups = groupKeys.map(function(k){ return groupMeta[k]; });
+    function buildGroupLists(fromIdx, toIdx){
+      var want = {};
+      for(var gi = fromIdx; gi < toIdx && gi < groups.length; gi++){
+        if(!groups[gi].list){ groups[gi].list = []; want[groups[gi].key] = groups[gi]; }
+      }
+      if(!Object.keys(want).length) return;
+      // items are newest-first: once starts fall a day before the oldest
+      // wanted group, no later record can slice into it.
+      var oldestWant = null;
+      for(var wk in want) if(oldestWant === null || wk < oldestWant) oldestWant = wk;
+      var stopBefore = sesDay ? 0 : (parseDay(oldestWant) - MAX_KEEP);
+      for(var ii = 0; ii < items.length; ii++){
+        var it2 = items[ii];
+        if(stopBefore && it2.s < stopBefore) break;
+        if(!passesFilter(it2)) continue;
+        var sf = sesDay ? Math.max(it2.s, dayFrom) : it2.s;
+        var st2 = sesDay ? Math.min(it2.e, dayTo) : it2.e;
+        var cur2 = sf, g2 = 0, made2 = false;
+        while(cur2 < st2 && g2++ < 4){
+          var mid2 = midnight(cur2);
+          var segEnd2 = Math.min(st2, addDays(mid2, 1));
+          if(segEnd2 > cur2){
+            made2 = true;
+            var gk3 = sesDay || grpKeyAt(mid2), grp = want[gk3];
+            if(grp) grp.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, clipMs: segEnd2 - cur2, grpKey: gk3 });
+          }
+          cur2 = segEnd2;
+        }
+        if(!made2 && st2 > sf){
+          var gk4 = sesDay || grpKeyAt(midnight(it2.s)), grp4 = want[gk4];
+          if(grp4) grp4.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, clipMs: st2 - sf, grpKey: gk4 });
+        }
+      }
+    }
+    buildGroupLists(0, Math.min(groups.length, sesWindow));
     var pillHtml = '';
     // v16 (A-09, B-12): every filter that is on says so, and says how to drop it.
     if(sesDay){
-      pillHtml += '<button type="button" data-dayoff="1" class="on">' + esc(fmtDayLong(parseDay(sesDay))) + ' <b>×</b></button>';
+      pillHtml += '<button type="button" data-dayoff="1" aria-pressed="true" class="on">' + esc(fmtDayLong(parseDay(sesDay))) + ' <b>×</b></button>';
     }
     if(sesOverlap){
-      pillHtml += '<button type="button" data-ovoff="1" class="on">متداخلة <b>×</b></button>';
+      pillHtml += '<button type="button" data-ovoff="1" aria-pressed="true" class="on">متداخلة <b>×</b></button>';
     }
     pillHtml += '<button type="button" data-flt="" aria-pressed="' + (sesFilter || sesDay || sesOverlap ? 'false' : 'true') + '" class="' + (sesFilter || sesDay || sesOverlap ? '' : 'on') + '">الكل <b>' + allCount + '</b></button>';
     var withRec = state.subjects.filter(function(x){ return bySub[x.id]; });
     for(var oi = 0; oi < withRec.length; oi++){
       var so = withRec[oi];
       pillHtml += '<button type="button" data-flt="' + esc(so.id) + '" aria-pressed="' + (sesFilter === so.id ? 'true' : 'false') + '" class="' + (sesFilter === so.id ? 'on' : '') + '">' +
-        '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + so.color + ';margin-inline-end:6px;vertical-align:middle"></span>' +
+        '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + subjectColor(state, so.id) + ';margin-inline-end:6px;vertical-align:middle"></span>' +
         raw(esc(so.name)) + ' <b>' + bySub[so.id].n + '</b></button>';
     }
     if(bySub['__none']){
-      pillHtml += '<button type="button" data-flt="__none" class="' + (sesFilter === '__none' ? 'on' : '') + '">مادة قديمة <b>' + bySub['__none'].n + '</b></button>';
-    }
-    // C03: one total, computed after every filter (day, subject, overlap)
-    // from the clipped slices actually listed, so day+subject totals the
-    // subject in that day and never prints 0 over visible rows.
-    var totMs = 0, totN = 0, seenTot = {};
-    for(var ti = 0; ti < items.length; ti++){
-      if(items[ti].kind !== 'study') continue;
-      totMs += items[ti].clipMs;
-      if(!seenTot[items[ti].id]){ seenTot[items[ti].id] = 1; totN++; }
+      pillHtml += '<button type="button" data-flt="__none" aria-pressed="' + (sesFilter === '__none' ? 'true' : 'false') + '" class="' + (sesFilter === '__none' ? 'on' : '') + '">مادة قديمة <b>' + bySub['__none'].n + '</b></button>';
     }
     var totHtml = sesOverlap
       ? 'السجلات المتداخلة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN) + ' · ' + fmtDur(ovInfo.ms) + ' محسوبة مرتين'
@@ -6781,17 +7012,6 @@
           : (sesFilter
             ? 'المادة المختارة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN)
             : 'إجمالي المذاكرة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN))));
-
-    var groups = [], groupByKey = {};
-    for(var q = 0; q < items.length; q++){
-      var k = items[q].grpKey;
-      var cur = groupByKey[k];
-      if(!cur){ cur = { key: k, ms: 0, brk: 0, list: [] }; groupByKey[k] = cur; groups.push(cur); }
-      cur.list.push(items[q]);
-      if(items[q].kind === 'study') cur.ms += items[q].clipMs;
-      else cur.brk += items[q].clipMs;
-    }
-    groups.sort(function(a, b){ return a.key < b.key ? 1 : (a.key > b.key ? -1 : 0); });
 
     // v15: one row builder, so the first thirty days and every appended batch
     // are made the same way (P-02). The screen no longer renders every record
@@ -6844,7 +7064,7 @@
         '<button class="bigBtn pri" type="button" id="addSes">+ سجّل جلسة فاتت</button>' +
         '<button class="bigBtn" type="button" id="addBrk">+ سجّل استراحة فاتت</button>' +
       '</div>' +
-      '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في المعروض (الملاحظات أو المواد)..." aria-label="بحث في الجلسات المعروضة"></div>' +
+      '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في المعروض بالفلتر الحالي (مواد/ملاحظات/وقت/تاريخ)..." aria-label="بحث في الجلسات المعروضة"></div>' +
       '<div class="sesFilters">' + pillHtml + '</div>' +
       '<div class="sesTot" id="sesTot" aria-live="polite">' + totHtml + '</div>';
     // the running interval is the first row, and the ticker keeps its clock moving
@@ -6901,7 +7121,7 @@
     var searchEl = document.getElementById('sesSearch');
     function paintSearchScope(){
       if(!searchEl) return;
-      var lbl = 'ابحث في المعروض: ' + shownDays + ' يوم (الملاحظات أو المواد)...';
+      var lbl = 'ابحث في المعروض بالفلتر الحالي: آخر ' + shownDays + ' يوم فيه سجلات (مواد/ملاحظات/وقت/تاريخ)...';
       searchEl.placeholder = lbl;
       searchEl.setAttribute('aria-label', 'بحث في الجلسات المعروضة: ' + shownDays + ' يوم');
     }
@@ -6971,6 +7191,7 @@
       if(target <= shownDays) return;
       var list = document.getElementById('sesList');
       if(!list) return;
+      buildGroupLists(shownDays, target);
       var frag = '';
       for(var i = shownDays; i < target; i++) frag += groupHtml(groups[i]);
       list.insertAdjacentHTML('beforeend', frag);
@@ -7060,7 +7281,7 @@
     optHtml += pickList.map(function(s, idx){
       var wide = (idx === pickList.length - 1 && pickList.length % 2 === 1) ? ' wide' : '';
       return '<button class="pick' + (s.id === sesPickSid ? ' on' : '') + wide + '" type="button" data-pick="' + esc(s.id) + '" aria-pressed="' + (s.id === sesPickSid ? 'true' : 'false') + '">' +
-        '<span class="dot" style="background:' + s.color + '"></span><span class="nm">' + raw(esc(s.name)) + (s.archived ? ' (مؤرشفة)' : '') + '</span></button>';
+        '<span class="dot" style="background:' + subjectColor(state, s.id) + '"></span><span class="nm">' + raw(esc(s.name)) + (s.archived ? ' (مؤرشفة)' : '') + '</span></button>';
     }).join('');
     picks.innerHTML = optHtml;
     var pb = picks.querySelectorAll('[data-pick]');
@@ -7485,7 +7706,7 @@
   // origin, the browser's language and a system font inside an otherwise fully
   // Arabic product, blocks the main thread and cannot be styled or focused.
   var sheetConfirm = document.getElementById('shConfirm');
-  var cfOnYes = null, cfOnNo = null, cfOnAlt = null;
+  var cfOnYes = null, cfOnNo = null, cfOnAlt = null, cfGen = 0;
   // v16 (D-03d): a confirm sentence can embed the user's own words ("delete
   // «رياضيات»?"). The sentence is the app's and gets translated; the name is his
   // and must not. rawSeg marks it, confirmText translates around it.
@@ -7549,12 +7770,17 @@
     setAr(no, opt.no || 'إلغاء');
     if(opt.alt){ alt.textContent = opt.alt; alt.classList.remove('hidden'); }
     else { alt.classList.add('hidden'); }
+    cfGen++;
     cfOnYes = opt.onYes || null; cfOnNo = opt.onNo || null; cfOnAlt = opt.onAlt || null;
     openSheet(sheetConfirm);
   }
   (function(){
     function fire(which){
+      // D03: a late answer to a superseded confirm must not fire the new one.
+      var gen = cfGen;
       var f = which === 'yes' ? cfOnYes : (which === 'no' ? cfOnNo : cfOnAlt);
+      if(gen !== cfGen) return;
+      cfGen++;
       cfOnYes = null; cfOnNo = null; cfOnAlt = null;
       closeSheet();
       if(f){ try{ f(); }catch(e){ pushError('confirm', e && e.message, 'askConfirm'); } }
@@ -7592,23 +7818,38 @@
     try{ window.scrollTo(0, scrollLockY); }catch(e){}
   }
   var histDepth = 0;             // entries this page pushed and has not popped
+  // D03: every entry carries a generation and the stack is tracked, so a
+  // close-then-reopen before history.back() lands cannot dedupe against the
+  // dying entry, and two self-pops cannot be mistaken for a user Back.
+  var histGen = 0, histStack = [], selfPopGens = [];
   function pushSheetHistory(id){
     try{
       if(!window.history || !history.pushState) return;
-      // v18 (V18-22): one entry per destination. Pushing the same one again
-      // (a re-render of a screen the user is already on) is what used to leave
-      // a trail of entries that the back button had to chew through.
       var cur = history.state;
-      if(cur && cur.mzk === id) return;
-      histDepth++;
-      history.pushState({ mzk: id }, '');
+      var top = histStack[histStack.length - 1];
+      if(cur && cur.mzk === id && top && top.id === id && cur.gen === top.gen &&
+         selfPopGens.indexOf(top.gen) < 0) return;
+      var gen = ++histGen;
+      histStack.push({ id: id, gen: gen });
+      histDepth = histStack.length;
+      history.pushState({ mzk: id, gen: gen }, '');
     }catch(e){}
+  }
+  function popOwnHistory(){
+    var top = histStack.pop();
+    histDepth = histStack.length;
+    if(top) selfPopGens.push(top.gen);
+    try{ history.back(); return true; }
+    catch(e){
+      if(top){ histStack.push(top); histDepth = histStack.length; selfPopGens.pop(); }
+      return false;
+    }
   }
   // The in-app back arrow consumes the entry it came from instead of painting
   // over it, so Home -> Sessions -> back leaves no depth behind.
   function backToHome(){
     try{
-      if(histDepth > 0){ histDepth--; history.back(); return; }
+      if(histDepth > 0 && popOwnHistory()) return;
     }catch(e){}
     render();
   }
@@ -7668,13 +7909,19 @@
     if(appEl){ appEl.inert = true; appEl.setAttribute('aria-hidden', 'true'); }
     var fabEl = document.getElementById('botFab');
     if(fabEl){ fabEl.inert = true; fabEl.setAttribute('aria-hidden', 'true'); }
+    var toastEl2 = document.getElementById('toast'), updEl = document.getElementById('upd');
+    if(toastEl2){ toastEl2.inert = true; toastEl2.setAttribute('aria-hidden', 'true'); }
+    if(updEl){ updEl.inert = true; updEl.setAttribute('aria-hidden', 'true'); }
+    // D01: capture the invoking element BEFORE focus moves to the sheet
+    // container; keep the original outside trigger when switching sheets.
+    try{
+      var prev = document.activeElement;
+      if(prev && prev !== document.body && !(prev.closest && prev.closest('.sheet'))) sheetFocusBack = prev;
+    }catch(e){}
     if(!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     try{ el.focus({ preventScroll: true }); }catch(e){}
     translateNow(el);
     pushSheetHistory(el.id || 'sheet');
-    // Remember where focus came from so closing puts the user back on the card
-    // they touched, but never move focus on open (that would raise the keyboard).
-    try{ if(document.activeElement && document.activeElement !== document.body) sheetFocusBack = document.activeElement; }catch(e){}
   }
   function closeSheet(fromPop){
     scrim.classList.remove('on');
@@ -7684,6 +7931,9 @@
     if(appEl0){ appEl0.inert = false; appEl0.removeAttribute('aria-hidden'); }
     var fabEl0 = document.getElementById('botFab');
     if(fabEl0){ fabEl0.inert = false; fabEl0.removeAttribute('aria-hidden'); }
+    var toastEl0 = document.getElementById('toast'), updEl0 = document.getElementById('upd');
+    if(toastEl0){ toastEl0.inert = false; toastEl0.removeAttribute('aria-hidden'); }
+    if(updEl0){ updEl0.inert = false; updEl0.removeAttribute('aria-hidden'); }
     for(var i = 0; i < all.length; i++){
       if(all[i].classList.contains('on')) wasOpen = true;
       all[i].classList.remove('on');
@@ -7697,9 +7947,7 @@
     if(wasOpen){
       unlockScroll();
       if(!fromPop && topIsOurs() && histDepth > 0){
-        popSelf = true;
-        histDepth--;
-        try{ history.back(); }catch(e){ popSelf = false; histDepth++; }
+        popOwnHistory();
       }
     }
     var back = sheetFocusBack;
@@ -7715,8 +7963,22 @@
   // Without this, back on a sheet exited the whole app, which is the most
   // common complaint about a web app installed on a home screen.
   window.addEventListener('popstate', function(e){
+    var gen = e && e.state && typeof e.state.gen === 'number' ? e.state.gen : null;
+    // Our own history.back(): consume exactly the generation it was for.
+    if(gen !== null && selfPopGens.indexOf(gen) >= 0){
+      selfPopGens.splice(selfPopGens.indexOf(gen), 1);
+      return;
+    }
     if(popSelf){ popSelf = false; return; }
-    if(histDepth > 0) histDepth--;
+    // A user Back pops the top entry; if the landed state is one of ours
+    // below the top, trim the stack to it.
+    if(gen !== null){
+      for(var i = histStack.length - 1; i >= 0; i--){
+        if(histStack[i].gen === gen){ histStack.length = i + 1; break; }
+      }
+      if(histStack.length && histStack[histStack.length - 1].gen > gen) histStack.pop();
+    }else if(histStack.length) histStack.pop();
+    histDepth = histStack.length;
     var open = document.querySelector('.sheet.on');
     if(open){ closeSheet(true); return; }
     if(screen !== 'home'){ render(); return; }
@@ -7739,7 +8001,7 @@
     var f = focusablesIn(open);
     if(!f.length){ e.preventDefault(); return; }
     var first = f[0], last = f[f.length - 1], cur = document.activeElement;
-    if(!open.contains(cur)){ e.preventDefault(); first.focus(); return; }
+    if(cur === open || !open.contains(cur)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
     if(e.shiftKey && cur === first){ e.preventDefault(); last.focus(); return; }
     if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
   });
@@ -7832,14 +8094,14 @@
   function buildSwatches(){
     var box = document.getElementById('swatches');
     box.innerHTML = COLORS.map(function(c){
-      return '<button class="sw' + (c === subjColor ? ' on' : '') + '" type="button" data-col="' + c + '" style="background:' + c + '" aria-label="لون ' + colorName(c) + '"></button>';
+      return '<button class="sw' + (c === subjColor ? ' on' : '') + '" type="button" data-col="' + c + '" style="background:' + c + '" aria-label="لون ' + colorName(c) + '" aria-pressed="' + (c === subjColor ? 'true' : 'false') + '"></button>';
     }).join('');
     var btns = box.querySelectorAll('[data-col]');
     for(var i = 0; i < btns.length; i++){
       btns[i].addEventListener('click', function(e){
         subjColor = e.currentTarget.getAttribute('data-col');
         var all = box.querySelectorAll('[data-col]');
-        for(var j = 0; j < all.length; j++) all[j].classList.toggle('on', all[j].getAttribute('data-col') === subjColor);
+        for(var j = 0; j < all.length; j++){ var on2 = all[j].getAttribute('data-col') === subjColor; all[j].classList.toggle('on', on2); all[j].setAttribute('aria-pressed', on2 ? 'true' : 'false'); }
       });
     }
   }
@@ -7848,7 +8110,7 @@
     state = load();
     if(!state) return;
     subjEditId = id || null;
-    subjErr.textContent = '';
+    setSubjErr('');
     var sub = id ? subjectById(state, id) : null;
     setAr(document.getElementById('subjTitle'), sub ? 'تعديل المادة' : 'مادة جديدة');
     document.getElementById('subjName').value = sub ? sub.name : '';
@@ -7865,34 +8127,45 @@
       del.classList.add('hidden');
     }
     openSheet(sheetSubj);
-    setTimeout(function(){ if(!sub) document.getElementById('subjName').focus(); }, 80);
+    setTimeout(function(){ var n = document.getElementById('subjName'); if(!sub && sheetSubj.classList.contains('on') && n && document.contains(n)) n.focus(); }, prefersReduced() ? 0 : 80);
   }
 
+  function setSubjErr(msg, fieldId){
+    setAr(subjErr, msg || '');
+    var ids = ['subjName', 'subjGoal', 'subjWeeklyGoal'];
+    for(var i = 0; i < ids.length; i++){
+      var f = document.getElementById(ids[i]);
+      if(!f) continue;
+      if(ids[i] === fieldId) f.setAttribute('aria-invalid', 'true');
+      else f.removeAttribute('aria-invalid');
+    }
+    if(fieldId){ var t = document.getElementById(fieldId); if(t) t.focus(); }
+  }
   function saveSubject(){
     if(refuseNewer()) return;
     if(refuseNewer()) return;
     state = load();
     if(!state) return;
     var name = String(document.getElementById('subjName').value || '').trim().slice(0, 24);
-    if(!name){ setAr(subjErr, 'اكتب اسم المادة.'); return; }
+    if(!name){ setSubjErr('اكتب اسم المادة.', 'subjName'); return; }
     var goalRaw = String(document.getElementById('subjGoal').value || '').trim();
     var goal = null;
     if(goalRaw){
       var g = parseInt(goalRaw, 10);
-      if(!isFinite(g) || g <= 0 || g > 1440){ setAr(subjErr, 'الهدف اليومي من 1 لـ 1440 دقيقة.'); return; }
+      if(!isFinite(g) || g <= 0 || g > 1440){ setSubjErr('الهدف اليومي من 1 لـ 1440 دقيقة.', 'subjGoal'); return; }
       goal = g;
     }
     var wGoalRaw = String(document.getElementById('subjWeeklyGoal').value || '').trim();
     var wGoal = null;
     if(wGoalRaw){
       var wgv = parseInt(wGoalRaw, 10);
-      if(!isFinite(wgv) || wgv <= 0 || wgv > 10080){ setAr(subjErr, 'الهدف الأسبوعي من 1 لـ 10080 دقيقة.'); return; }
+      if(!isFinite(wgv) || wgv <= 0 || wgv > 10080){ setSubjErr('الهدف الأسبوعي من 1 لـ 10080 دقيقة.', 'subjWeeklyGoal'); return; }
       wGoal = wgv;
     }
     var clash = state.subjects.filter(function(s){
       return s.id !== subjEditId && !s.archived && s.name.trim().toLowerCase() === name.toLowerCase();
     });
-    if(clash.length){ setAr(subjErr, 'فيه مادة بنفس الاسم.'); return; }
+    if(clash.length){ setSubjErr('فيه مادة بنفس الاسم.', 'subjName'); return; }
 
     // U-06: the reader is the boundary and stays strict, so the writer hands it
     // a value it will keep. Same colour, lower case, no substitution later.
@@ -8058,7 +8331,7 @@
           '<div class="dA"><button type="button" class="pri" id="dOverlap">اعرضها</button></div></div>';
       })() +
       '<div class="dRow"><div class="dBody"><div class="dK">النسخ السابقة</div>' +
-        '<div class="dV">الوضع قبل آخر ' + SNAP_KEEP + ' عمليات مسح أو استيراد. ترجّعها لو غلطت.</div>' +
+        '<div class="dV">الوضع قبل آخر ' + snapKeepFor((state.sessions || []).length + (state.breaks || []).length) + ' عمليات مسح أو استيراد. ترجّعها لو غلطت.</div>' +
         '<div class="snapList" id="dSnaps"><div class="snapEmpty">بيتحمّل…</div></div></div></div>' +
       installRow +
       '<div class="dNote">البيانات كلها على الجهاز ده. النسخة الاحتياطية هي الطريقة الوحيدة تنقلها لجهاز تاني.</div>' +
@@ -8101,9 +8374,10 @@
       var out = '';
       for(var i = 0; i < list.length; i++){
         var r = list[i];
-        out += '<div class="snapRow"><span class="snL">' + snapLabel(r.label) + ' · ' + relTime(r.at) + ' · ' + sesCount(r.counts.sessions) + '</span>' +
-          '<button type="button" data-snap="' + esc(String(r.id)) + '">رجّع</button>' +
-          '<button type="button" class="warnB" data-snapdel="' + esc(String(r.id)) + '">امسح</button></div>';
+        var snapCtx = snapLabel(r.label) + ' · ' + relTime(r.at) + ' · ' + sesCount(r.counts.sessions);
+        out += '<div class="snapRow"><span class="snL">' + snapCtx + '</span>' +
+          '<button type="button" data-snap="' + esc(String(r.id)) + '" aria-label="استرجاع نسخة: ' + esc(snapCtx) + '">رجّع</button>' +
+          '<button type="button" class="warnB" data-snapdel="' + esc(String(r.id)) + '" aria-label="حذف نسخة: ' + esc(snapCtx) + '">امسح</button></div>';
       }
       box.innerHTML = out;
       var bs = box.querySelectorAll('[data-snap]');
@@ -8180,7 +8454,7 @@
         var s = live[i], t = totalsFor(s.id);
         var liveBase = t.ms - (state.active && state.active.type === 'study' && state.active.sid === s.id ? Math.max(0, Date.now() - state.active.s) : 0);
         html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(s.id) + '">' +
-          '<span class="dot" style="background:' + s.color + '"></span>' +
+          '<span class="dot" style="background:' + subjectColor(state, s.id) + '"></span>' +
           '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
             (t.n || liveBase > 0 || (state.active && state.active.type === 'study' && state.active.sid === s.id) ? sesCount(t.n) + ' · <span id="subjAll_' + esc(s.id) + '" data-base="' + liveBase + '">' + fmtDur(t.ms) + '</span>' : 'لسه مفيش جلسات') +
             (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') + '</div></div>' +
@@ -8192,8 +8466,8 @@
       html += '<div class="dayHead">مواد مؤرشفة</div>';
       for(var a = 0; a < arch.length; a++){
         var ar = arch[a], at = totalsFor(ar.id);
-        html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(ar.id) + '" style="opacity:.7">' +
-          '<span class="dot" style="background:' + ar.color + '"></span>' +
+        html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(ar.id) + '" style="opacity:.88">' +
+          '<span class="dot" style="background:' + subjectColor(state, ar.id) + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
           '<div class="dur" style="font-size:12.5px;color:var(--accent)">رجّع ‹</div>' +
         '</div>';
@@ -8402,6 +8676,57 @@
       breaks: st.breaks.map(canonRec),
       dayGoal: dg || null
     });
+  }
+  // D02: canonical text built in chunks with yields, byte-identical to
+  // canonicalStateV4 (same key order, same per-record shapes), so a 250k
+  // export no longer builds two multi-megabyte strings in one task.
+  function yieldTask(){ return new Promise(function(r){ setTimeout(r, 0); }); }
+  function stringifyArrayChunked(list, mapFn){
+    var parts = ['['], i = 0;
+    function step(){
+      var end = Math.min(list.length, i + 5000);
+      for(; i < end; i++){ if(i) parts.push(','); parts.push(JSON.stringify(mapFn ? mapFn(list[i]) : list[i])); }
+      if(i < list.length) return yieldTask().then(step);
+      parts.push(']');
+      return Promise.resolve(parts.join(''));
+    }
+    return step();
+  }
+  function canonicalStateV4Chunked(st, dg, wg, active, settings, clearedAt, counts, schema){
+    var c = (counts && typeof counts === 'object') ? counts : {};
+    function cnt(v){ var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0; return x < 0 ? 0 : x; }
+    var head = '{"canon":4,"schema":' + JSON.stringify((typeof schema === 'number' && isFinite(schema)) ? schema : SCHEMA) +
+      ',"clearedAt":' + JSON.stringify(STORAGE.numStamp(clearedAt, 0)) +
+      ',"counts":{"subjects":' + cnt(c.subjects) + ',"sessions":' + cnt(c.sessions) + ',"breaks":' + cnt(c.breaks) + '},"subjects":';
+    return stringifyArrayChunked(st.subjects, canonSubj4).then(function(subj){
+      return stringifyArrayChunked(st.sessions, canonRec4).then(function(sess){
+        return stringifyArrayChunked(st.breaks, canonRec4).then(function(brk){
+          return head + subj + ',"sessions":' + sess + ',"breaks":' + brk +
+            ',"dayGoal":' + JSON.stringify(dg || null) +
+            ',"weekGoal":' + JSON.stringify(wg || null) +
+            ',"active":' + JSON.stringify(canonActive(active)) +
+            ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}';
+        });
+      });
+    });
+  }
+  // Compact body JSON in chunks. Whitespace was never part of the checksum
+  // (import parses either shape); dropping the indent also shrinks the file.
+  function stringifyBodyChunked(body){
+    var keys = Object.keys(body), parts = ['{'], ki = 0;
+    function step(){
+      if(ki >= keys.length){ parts.push('}'); return Promise.resolve(parts.join('')); }
+      var k = keys[ki++];
+      if(ki > 1) parts.push(',');
+      parts.push(JSON.stringify(k) + ':');
+      var v = body[k];
+      if(Array.isArray(v) && v.length > 5000){
+        return stringifyArrayChunked(v, null).then(function(txt){ parts.push(txt); return step(); });
+      }
+      parts.push(JSON.stringify(v === undefined ? null : v));
+      return step();
+    }
+    return step();
   }
   function sha256Hex(text){
     if(!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest)) return Promise.resolve(null);
@@ -8614,21 +8939,21 @@
     // settings included. A12: and the body is built once, here, before the
     // digest, so an edit during the hash cannot produce a file that fails its
     // own checksum.
-    var body, canon;
+    var body;
     try{
       body = exportBody();
-      canon = canonicalStateV4(STORAGE.normalizeState(body) || state, body.dayGoal, body.weekGoal, body.active, body.settings, body.clearedAt, body.counts, SCHEMA);
     }catch(e){
       showToast('مش قادر أجهّز ملف النسخة الاحتياطية — جرّب تاني');
       return Promise.resolve();
     }
+    var canonState = STORAGE.normalizeState(body) || state;
     var canHash = !!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest);
     var wroteOut = false;
     function writeOut(hex){
       if(wroteOut) return;
       wroteOut = true;
       if(hex) body.integrity = 'sha256-' + hex;
-      var payload = JSON.stringify(body, null, 1);
+      return stringifyBodyChunked(body).then(function(payload){
       var blob = new Blob([payload], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
@@ -8651,21 +8976,22 @@
         onYes: function(){ recordExport(); },
         onNo: function(){ showToast('لسه من غير نسخة — هفضل أذكّرك'); }
       });
+      });
     }
     // A12: a browser without WebCrypto used to write the file with no warning at
     // all, and the app promised a signed backup. It says so instead.
     if(!canHash){
       showToast('المتصفح ده مش بيدعم بصمة الملف — النسخة هتتحفظ من غير تحقق');
-      writeOut(null);
-      return Promise.resolve();
+      return writeOut(null);
     }
-    return sha256Hex(canon).then(function(hex){
+    return canonicalStateV4Chunked(canonState, body.dayGoal, body.weekGoal, body.active, body.settings, body.clearedAt, body.counts, SCHEMA)
+    .then(function(canon){ return sha256Hex(canon); }).then(function(hex){
       if(!hex) showToast('مش قادر أحسب بصمة الملف — النسخة هتتحفظ من غير تحقق');
-      writeOut(hex);
+      return writeOut(hex);
     }).catch(function(){
       // S1.6: an unsigned file is never written silently.
       showToast('مش قادر أحسب بصمة الملف — النسخة هتتحفظ من غير تحقق');
-      writeOut(null);
+      return writeOut(null);
     });
   }
 
@@ -10345,12 +10671,12 @@
     step(function(){
       var screens = ['home', 'stats', 'sessions', 'subjects'], bad = [], checked = 0, smallest = 999, marks = 0;
       function measure(root){
-        var list = root.querySelectorAll('button,[role="button"],a[href]');
+        var list = root.querySelectorAll('button,[role="button"],a[href],input:not([type="hidden"]):not([type="file"])');
         for(var i = 0; i < list.length; i++){
           var el = list[i];
           if(!el.getClientRects().length) continue;
           if(el.closest('[inert]')) continue;
-          if(el.getAttribute('data-mark')){ marks++; continue; }
+          if(el.getAttribute('data-mark')) marks++;   // D01: chart columns are 44px now, measured like everything else
           var r = el.getBoundingClientRect();
           if(r.width === 0 && r.height === 0) continue;
           var af = getComputedStyle(el, '::after');
@@ -10371,7 +10697,7 @@
         screen = screens[i]; refreshScreen();
         measure(document);
       }
-      var ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm'];
+      var ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm', 'shShot'];
       for(var j = 0; j < ids.length; j++){
         var sh = document.getElementById(ids[j]);
         if(!sh) continue;
@@ -10384,7 +10710,45 @@
         checked + ' controls on ' + screens.length + ' screens and ' + ids.length + ' sheets, smallest ' +
         (isFinite(smallest) ? Math.round(smallest) : '?') + 'px' +
         (bad.length ? ', under 44: ' + bad.slice(0, 6).join(' / ') : '') +
-        (marks ? ' · ' + marks + ' chart mark(s) measured by their column pitch, not 44' : ''));
+        (marks ? ' · ' + marks + ' chart column(s) included' : ''));
+    });
+
+    // S4 (D01-D03): contrast token, activity-scan equivalence, chunked
+    // export byte-equality, snapshot metadata listing, toast/history guards.
+    step(function(){
+      function lum(hex){
+        var c = [1, 3, 5].map(function(i){ return parseInt(hex.substr(i, 2), 16) / 255; })
+          .map(function(v){ return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      }
+      function ratio(a, b){ var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+      var cs = getComputedStyle(document.documentElement);
+      var muted2 = cs.getPropertyValue('--muted-2').trim(), card2 = cs.getPropertyValue('--card-2').trim();
+      var r1 = ratio(muted2, card2);
+      add('s4-contrast-muted2', r1 >= 4.5, '--muted-2 ' + muted2 + ' on --card-2 ' + card2 + ' = ' + r1.toFixed(2) + ':1');
+      var undo = document.getElementById('undo');
+      add('s4-toast-undo-hidden', !!undo && undo.style.display === 'none',
+        'hidden toast undo display: ' + (undo && undo.style.display));
+      var nowD = Date.now(), d0 = midnight(nowD);
+      var fx = { v: SCHEMA, subjects: [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
+        sessions: [
+          { id: 'a', sid: 's1', s: d0 - 3600000, e: d0 + 3600000, note: 'مراجعة', upd: 2 },
+          { id: 'b', sid: 's1', s: d0 + 7200000, e: Math.min(nowD, d0 + 10800000), note: '', upd: 3 }
+        ], breaks: [], active: null };
+      var viaScan = activityBreakdown(null, activityFor(fx, d0, addDays(d0, 1), nowD));
+      var viaItems = activityBreakdown(periodStats(fx, d0, addDays(d0, 1), nowD, true));
+      add('s4-activity-scan-equivalence', viaScan.total === viaItems.total && viaScan.rows.length === viaItems.rows.length,
+        'scan total ' + viaScan.total + ' vs items total ' + viaItems.total);
+      var body = { subjects: fx.subjects, sessions: fx.sessions, breaks: [] };
+      return canonicalStateV4Chunked(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0 }, SCHEMA)
+        .then(function(chunked){
+          var sync = canonicalStateV4(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0 }, SCHEMA);
+          add('s4-export-chunk-equality', chunked === sync, 'chunked canonical ' + chunked.length + ' bytes, sync ' + sync.length);
+          return listSnapshots();
+        }).then(function(snaps){
+          add('s4-snapshot-meta-list', Array.isArray(snaps) && !snaps.__error,
+            'metadata rows: ' + (snaps && snaps.length));
+        });
     });
 
     // V18-19: with prefers-reduced-motion: reduce, the decorative animations
@@ -10897,7 +11261,7 @@
           'a 23:00-01:00 session opened on its second day: header "' + tot.replace(/\s+/g, ' ').slice(0, 60) + '", rows ' + rows);
       }finally{
         sesDay = day0; screen = scr; store = s0; mem = m0; rev++; accCacheClear();
-        try{ refreshScreen(); }catch(e){}
+        try{ refreshScreen(); }catch(e){ pushError('tick', e && e.message, 'tickPaint'); }
       }
     });
 
@@ -12889,7 +13253,7 @@
     return STORAGE.idbOpen().then(function(d){
       if(!d) return null;
       return new Promise(function(res){
-        var names = ['state', 'snapshots', 'meta', 'subjects', 'sessions', 'breaks', 'rollup', 'logs'];
+        var names = ['state', 'snapshots', 'snapshotMeta', 'meta', 'subjects', 'sessions', 'breaks', 'rollup', 'logs'];
         var out = {}, pending = names.length, failed = false;
         names.forEach(function(n){
           try{
@@ -12960,7 +13324,7 @@
           for(var k2 in lsBefore) if(now[k2] !== lsBefore[k2]) localStorage.setItem(k2, lsBefore[k2]); // ls-ok: diagnostics restore
         }catch(e){}
         diagRestoreGlobals(globals0);
-        try{ refreshScreen(); }catch(e){}
+        try{ refreshScreen(); }catch(e){ pushError('tick', e && e.message, 'tickPaint'); }
         return realDump();
       }).then(function(after){
         var sigAfter = dumpSig(after);
@@ -12993,15 +13357,27 @@
      The aliases below keep every existing call site in this file unchanged,
      and they fall back to inert stubs so a missing assistant.js can never
      stop the tracker from booting. */
-  var BOT = (typeof window !== "undefined" && window.MZK_ASSIST_FACTORY)
-    ? window.MZK_ASSIST_FACTORY({
+  var BOT = null, botWired = false;
+  try{
+    if(typeof window !== "undefined" && window.MZK_ASSIST_FACTORY){
+      BOT = window.MZK_ASSIST_FACTORY({
         HOUR: HOUR, MONTHS: MONTHS, STREAK_MIN: STREAK_MIN, accAll: accAll, accStudy: accStudy, activityBreakdown: activityBreakdown, addDays: addDays, brkCount: brkCount, calendarDays: calendarDays, chgCount: chgCount, closeSheet: closeSheet, dayCount: dayCount,
         dayGoal: dayGoal, dayKey: dayKey, dirtyCount: dirtyCount, doExport: doExport, esc: esc, findOverlaps: findOverlaps, fmtClock: fmtClock, fmtDayLong: fmtDayLong, fmtDayShort: fmtDayShort, fmtDur: fmtDur, fmtTime: fmtTime, haptic: haptic,
         getRev: function(){ return rev; },
         hourLabel: hourLabel, lastExport: lastExport, load: load, midnight: midnight, minCount: minCount, openGoalSheet: openGoalSheet, openSessions: openSessions, openSheet: openSheet, openStats: openStats, openSubjects: openSubjects, parseDay: parseDay, pctTxt: pctTxt,
         periodStats: periodStats, rangeOf: rangeOf, restPerHourMs: restPerHourMs, sesCount: sesCount, setTarget: setTarget, startOfWeek: startOfWeek, startSubject: startSubject, stopAll: stopAll, streaks: streaks, subjCount: subjCount, subjectName: subjectName, toggleBreak: toggleBreak, weekGoal: weekGoal
-      })
-    : null;
+      });
+    }
+  }catch(e){
+    // D03: a throwing factory used to drop the rest of the boot block,
+    // window.APP included. The tracker boots without the assistant.
+    pushError('boot', 'assistant factory failed: ' + (e && e.message), 'boot');
+    BOT = null;
+  }
+  if(BOT && typeof BOT.answer !== 'function'){
+    pushError('boot', 'assistant surface malformed', 'boot');
+    BOT = null;
+  }
   function botAnswerStub(){
     return { intent: "unknown", shape: "list", head: null, lines: [], steps: [], note: null, chips: [], slots: {} };
   }
@@ -13012,14 +13388,32 @@
   // U-18: the assistant sheet's DOM wiring lives in ui.js now. It runs once,
   // here, with the assistant's surface and the app helpers it reaches for.
   if(BOT && window.MZK_UI_FACTORY){
-    window.MZK_UI_FACTORY().wireBot(BOT, {
+    try{
+    botWired = window.MZK_UI_FACTORY().wireBot(BOT, {
       // D-10: ui.js reports a broken sheet through the app's own error ring.
       pushError: pushError,
       load: load, haptic: haptic, startSubject: startSubject, subjectName: subjectName,
       setTarget: setTarget, stopAll: stopAll, toggleBreak: toggleBreak, closeSheet: closeSheet,
       openStats: openStats, openSessions: openSessions, openSubjects: openSubjects,
       openGoalSheet: openGoalSheet, openSheet: openSheet, doExport: doExport
-    });
+    }) === true;
+    }catch(e){
+      pushError('boot', 'assistant ui failed: ' + (e && e.message), 'boot');
+      botWired = false;
+    }
+  }
+  if(!botWired){
+    // D03: a missing assistant.js/ui.js left a live-looking button that did
+    // nothing. It is disabled, labelled, and the failure is recorded once;
+    // tapping it (keyboard/AT may still reach it) explains instead of silence.
+    pushError('boot', 'assistant unavailable', 'boot');
+    var fabOff = document.getElementById('botFab');
+    if(fabOff){
+      fabOff.setAttribute('aria-disabled', 'true');
+      fabOff.setAttribute('aria-label', 'المساعد مش متاح دلوقتي');
+      fabOff.style.opacity = '.45';
+      fabOff.addEventListener('click', function(){ showToast('المساعد مش متاح دلوقتي — جرّب تحدّث الصفحة'); });
+    }
   }
   var botAnswer = BOT ? BOT.answer : botAnswerStub;
   var botPlain = BOT ? BOT.plain : function(){ return ""; };

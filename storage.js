@@ -53,6 +53,8 @@
             // one error that matters, the one that just blanked a screen, was
             // gone on reload. This is where it survives.
             if(!d.objectStoreNames.contains('logs')) d.createObjectStore('logs', { keyPath: 'id', autoIncrement: true });
+            // D02 (DB v4): snapshot listing metadata, so listing never clones states.
+            if(!d.objectStoreNames.contains('snapshotMeta')) d.createObjectStore('snapshotMeta', { keyPath: 'id' });
           }catch(e){}
         };
         req.onsuccess = function(){
@@ -155,7 +157,10 @@
     }
     function dbAll(storeName){
       return idbOpen().then(function(d){
-        if(!d) return [];
+        // D03: no database is a failed read, not an empty store. Returning []
+        // made the snapshot card claim «مفيش نسخ سابقة» exactly when
+        // IndexedDB was blocked and snapshots mattered most.
+        if(!d) return { __error: true };
         return new Promise(function(res){
           try{
             var r = d.transaction(storeName, 'readonly').objectStore(storeName).getAll();
