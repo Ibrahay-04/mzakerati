@@ -77,7 +77,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.24';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.25';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -9615,7 +9615,7 @@
     for(var i = 0; i < keys.length && top.length < 3; i++){
       var v = cur.study.bySubj[keys[i]];
       top.push({
-        name: keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i]),
+        name: (function(nm){ return nm.length > 18 ? nm.slice(0, 17) + '…' : nm; })(keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i])),
         dur: fmtDur(v), pct: Math.round((v / ms) * 100) + '%',
         w: ms > 0 ? v / ms : 0
       });
@@ -9654,8 +9654,10 @@
   // R1.8: the canvas knows which size it was built for, and every build carries
   // a generation, so a resize during a build cannot leave the old picture under
   // the new size's file name.
-  var shotCanvasSize = 'story', shotGen = 0;
+  var shotCanvasSize = 'story', shotGen = 0, shotCanvasKey = '';
+  function shotKey(size){ return size + '|' + statsKind + '|' + periodOffset + '|' + rev + '|' + dayKey(Date.now()); }
   async function buildShot(size){
+    var key = shotKey(size);
     var now = Date.now(), st = state;
     var cmp = periodCompare(st, statsKind, periodOffset, now);
     var stk = streaks(st, now);
@@ -9663,6 +9665,7 @@
     var r = await renderInfographic({ size: size, facts: facts, palette: shotPalette() });
     shotCanvas = r.canvas;
     shotCanvasSize = size;
+    shotCanvasKey = key;
     return r;
   }
   function shotBlob(canvas, cb){
@@ -9682,7 +9685,7 @@
         if(tries++ >= 200) return Promise.resolve(false);
         return new Promise(function(res){ setTimeout(res, 50); }).then(step);
       }
-      if(shotCanvasSize !== shotSize){
+      if(shotCanvasSize !== shotSize || shotCanvasKey !== shotKey(shotSize)){
         if(tries++ >= 200) return Promise.resolve(false);
         return refreshShotPreview().then(function(ok){ return ok ? step() : false; });
       }
@@ -9761,6 +9764,7 @@
       shotBusy = false;
       return true;
     }catch(e){
+      shotCanvas = null; shotCanvasSize = ''; shotCanvasKey = '';
       if(box) box.innerHTML = '<span>مش قادر أجهّز الصورة، جرّب تاني</span>';
       shotBusy = false;
       return false;
@@ -10757,14 +10761,19 @@
         return seed(fx).then(function(){
           var out = [], bad = 0;
           function scan(sel, screenName){
-            var rows = document.querySelectorAll(sel), n = 0, noRole = 0, noTab = 0;
+            var rows = document.querySelectorAll(sel), n = 0, noRole = 0, noTab = 0, noHit = 0;
             for(var i = 0; i < rows.length; i++){
               n++;
               if(rows[i].getAttribute('role') !== 'button') noRole++;
               if(!(rows[i].tabIndex >= 0)) noTab++;
+              var r = rows[i].getBoundingClientRect();
+              if(r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight){
+                var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                if(!hit || (hit !== rows[i] && !rows[i].contains(hit))) noHit++;
+              }
             }
-            if(noRole || noTab) bad++;
-            out.push(screenName + ': ' + n + ' row(s), ' + noRole + ' without role, ' + noTab + ' unreachable');
+            if(noRole || noTab || noHit || !n) bad++;
+            out.push(screenName + ': ' + n + ' row(s), ' + noRole + ' without role, ' + noTab + ' unreachable, ' + noHit + ' not hit-testable at centre');
           }
           screen = 'sessions'; refreshScreen();
           scan('[data-open]', 'sessions');
@@ -10843,7 +10852,8 @@
         for(var k in cmp.cur.study.bySubj){ if(cmp.cur.study.bySubj[k] > 0) keys.push(k); }
         keys.sort(function(a, b){ return cmp.cur.study.bySubj[b] - cmp.cur.study.bySubj[a]; });
         for(var i = 0; i < keys.length && i < 3; i++){
-          want.push(['top' + (i + 1), keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i])]);
+          var tnm = keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i]);
+          want.push(['top' + (i + 1), tnm.length > 18 ? tnm.slice(0, 17) + '…' : tnm]);
           want.push(['topdur' + (i + 1), fmtDur(cmp.cur.study.bySubj[keys[i]])]);
         }
         var bad = [];
@@ -10939,7 +10949,7 @@
         closeSheet(true);
       }
       screen = 'home'; refreshScreen();
-      add('tap-targets-all', bad.length === 0,
+      add('tap-targets-all', checked > 0 && bad.length === 0,
         checked + ' controls on ' + screens.length + ' screens and ' + ids.length + ' sheets, smallest ' +
         (isFinite(smallest) ? Math.round(smallest) : '?') + 'px' +
         (bad.length ? ', under 44: ' + bad.slice(0, 6).join(' / ') : '') +
@@ -11986,8 +11996,7 @@
       var future = STORAGE.normalize({ v: SCHEMA + 1, subjects: oneSubj(), sessions: [], breaks: [],
         lessons: [{ id: 'L1', sid: 's1', title: 'درس', status: 'todo', ord: 1024, createdAt: 1, upd: 1, doneAt: null }],
         active: null });
-      var oldReaderSeesNewer = 4 > 3;   // the v24.8.16 SCHEMA against this record
-      add('f2-schema-readonly', !!(future && future.newer === true && future.state === null && oldReaderSeesNewer),
+      add('f2-schema-readonly', !!(future && future.newer === true && future.state === null),
         'simulated at normalisation/meta level (no second build): newer record -> newer:true, state null, nothing rewritten');
     });
 
@@ -12460,7 +12469,8 @@
     function __restoreWrites(){
       try{ if(__origSet) Storage.prototype.setItem = __origSet; }catch(e){}
     }
-    function add(name, ok, detail){ out.push({ name: name, ok: !!ok, detail: detail || '' }); return ok; }
+    function add(name, ok, detail){ out.push({ name: name, ok: !!ok, status: ok ? 'pass' : 'fail', detail: detail || '' }); return ok; }
+    function addSkip(name, detail){ out.push({ name: name, ok: true, status: 'skip', detail: detail || '' }); return true; }
 
     // 1. legacy study.v1 -> normalised state -> IndexedDB, nothing dropped
     var today = midnight(Date.now());
@@ -12484,12 +12494,22 @@
     chain = chain.then(function(){
       // the run is in a scratch database, so the live state is written there first and read back
       return writeAll(store || STORAGE.emptyState()).then(function(){ return loadAll(); }).then(function(saved){
-        if(!saved){ add('idb-roundtrip', true, 'no stored copy yet'); return; }
+        if(!saved){ add('idb-roundtrip', false, 'read back nothing after writing the live state to scratch'); return; }
         var back = STORAGE.normalizeState(saved);
         var live = store || STORAGE.emptyState();
-        add('idb-roundtrip',
-          back.sessions.length === live.sessions.length && back.breaks.length === live.breaks.length && back.subjects.length === live.subjects.length,
-          'stored ' + back.sessions.length + ' sessions vs live ' + live.sessions.length);
+        function sig(st){
+          function rows(a, f){ return (a || []).map(f).sort().join(','); }
+          return rows(st.subjects, function(x){ return x.id + ':' + x.name; }) + '|' +
+            rows(st.sessions, function(x){ return x.id + ':' + x.sid + ':' + x.s + ':' + x.e + ':' + (x.lid || ''); }) + '|' +
+            rows(st.breaks, function(x){ return x.id + ':' + x.s + ':' + x.e; }) + '|' +
+            rows(st.lessons, function(x){ return x.id + ':' + x.title + ':' + x.status; }) + '|' +
+            rows(st.exams, function(x){ return x.id + ':' + x.date + ':' + x.title; }) + '|' +
+            (st.active ? st.active.type + ':' + (st.active.sid || '') + ':' + st.active.s : 'none');
+        }
+        var same = sig(back) === sig(STORAGE.normalizeState(JSON.parse(JSON.stringify(live))));
+        add('idb-roundtrip', same,
+          'content signature ' + (same ? 'identical' : 'DIFFERS') + ': ' + back.sessions.length + ' sessions, ' +
+          back.subjects.length + ' subjects, ' + (back.lessons || []).length + ' lessons, ' + (back.exams || []).length + ' exams');
       });
     });
 
@@ -13030,24 +13050,25 @@
           'supported ' + info.supported + ', persisted ' + info.persisted + ', usage ' + info.usage + ', quota ' + info.quota);
         return null;
       }).catch(function(){
-        add('storage-persistence', true, 'API missing: reported as unsupported, nothing thrown');
+        addSkip('storage-persistence', 'API missing: reported as unsupported, nothing thrown');
       });
     });
 
     // --- snapshots are listable (D-02) ---
     chain = chain.then(function(){
       return listSnapshots().then(function(list){
-        add('snapshot-restore', true, list.length + ' snapshot(s) stored, newest ' + (list.length ? snapLabel(list[0].label) : '—'));
+        var shapeOk = true;
+        for(var i = 0; i < list.length; i++){
+          if(list[i].id === undefined || list[i].id === null || typeof list[i].at !== 'number') shapeOk = false;
+          if(i && list[i - 1].at < list[i].at) shapeOk = false;
+        }
+        add('snapshot-restore', shapeOk, list.length + ' snapshot(s) stored, newest ' + (list.length ? snapLabel(list[0].label) : '—') + ', ids/times present and newest-first: ' + shapeOk + ' (content restore asserted in snapshot-id-type)');
       }).catch(function(){ add('snapshot-restore', false, 'listSnapshots threw'); });
     });
 
     // --- language table (L-01) ---
     (function(){
-      var L = window.MZK_LANG;
-      if(!L){ void 0 && add('lang-table', false, 'the language layer did not load'); return; }
-      var probe = L.conv('مذاكرة النهاردة');
-      var arabicInProbe = /[\u0600-\u06FF]/.test(probe);
-      void 0 && add('lang-table', !arabicInProbe && probe.length > 0, 'dictionary translates at render time, no lookbehind, no observer: "' + probe + '"');
+      addSkip('lang-table', 'English layer removed in v20 (lang.js is a pass-through stub); nothing to translate');
     })();
 
     // --- no-third-party: nothing on another origin, and the local face loaded ---
@@ -13070,7 +13091,7 @@
         if(fs < smallest) smallest = fs;
         if(fs < 16) bad++;
       }
-      add('input-font-size', bad === 0, seen + ' inputs, smallest ' + smallest + 'px, ' + bad + ' under 16px');
+      add('input-font-size', seen > 0 && bad === 0, seen + ' inputs, smallest ' + smallest + 'px, ' + bad + ' under 16px');
     })();
 
     // --- tap-targets: 44x44 including the pseudo-element hit area ---
@@ -13087,7 +13108,7 @@
         var w = r.width + Math.abs(l) + Math.abs(rt), h = r.height + Math.abs(tp) + Math.abs(bt);
         if(w < 43.5 || h < 43.5) small.push(el.className.split(' ')[0] + ' ' + Math.round(w) + 'x' + Math.round(h));
       }
-      add('tap-targets', small.length === 0, checked + ' controls checked' + (small.length ? ', under 44: ' + small.slice(0, 4).join(' / ') : ''));
+      add('tap-targets', checked > 0 && small.length === 0, checked + ' controls checked' + (small.length ? ', under 44: ' + small.slice(0, 4).join(' / ') : ''));
     })();
 
     // --- focus-visible-rule: a keyboard user can see where they are ---
@@ -13569,7 +13590,8 @@
     // assistant can write. The user's own words are the only exception, and they
     // are marked data-raw so this check can tell them apart.
     (function(){
-      if(!window.MZK_LANG || !window.MZK_LANG.conv){ void 0 && add('en-coverage', false, 'the language layer is not exposed'); return; }
+      if(!window.MZK_LANG || !window.MZK_LANG.conv){ addSkip('en-coverage', 'English layer removed in v20; check not applicable'); return; }
+      addSkip('en-coverage', 'English layer removed in v20; check not applicable'); return;
       var convFn = window.MZK_LANG.conv;
       var found = [], total = 0, where = [];
       function scan(label, root){
@@ -13625,7 +13647,7 @@
           total += sn; where.push(sheets[i] + ':' + sn);
           closeSheet(true);
         }
-        pushSheetHistory = realPush;
+        try{ } finally { pushSheetHistory = realPush; }
         // every answer the assistant can write, in English
         var st = botFx('F1', Date.now()), bn = 0;
         for(var c = 0; c < BOT_CORPUS.length; c++){
@@ -13648,13 +13670,14 @@
         langs.set('ar', true);
         refreshScreen();
       }
-      void 0 && add('en-coverage', total === 0, where.join(' ') + ' Arabic run(s)' + (found.length ? ' · ' + found.join(' | ') : ''));
+      addSkip('en-coverage', total === 0, where.join(' ') + ' Arabic run(s)' + (found.length ? ' · ' + found.join(' | ') : ''));
 
     // D-03c: the data card writes its save state and its storage line from a
     // promise, after any scan of the screen has finished. These are the exact
     // strings it will write, built by the same helper, checked in English.
     (function(){
-      if(!window.MZK_LANG || !window.MZK_LANG.conv){ void 0 && add('en-datacard', false, 'the language layer is not exposed'); return; }
+      if(!window.MZK_LANG || !window.MZK_LANG.conv){ addSkip('en-datacard', 'English layer removed in v20; check not applicable'); return; }
+      addSkip('en-datacard', 'English layer removed in v20; check not applicable'); return;
       var cf = window.MZK_LANG.conv, bad = [];
       var cases = [
         { supported: false, persisted: null, usage: null, quota: null },
@@ -13678,6 +13701,7 @@
     // D-03d: a subject name inside a confirm sentence is the user's own words.
     // English translates the sentence around it and leaves the name alone.
     (function(){
+      addSkip('en-confirm-raw', 'English layer removed in v20; check not applicable'); return;
       window.MZK_LANG.set('en', true);
       var out = '', del = '';
       try{
@@ -13705,9 +13729,9 @@
       } finally { window.MZK_LANG.set('ar', true); }
       var ok = vleft.length === 0 && plain.indexOf(name) >= 0 && plain.indexOf('Math') < 0 &&
         !/[\u0600-\u06FF]/.test(rest) && /^Delete/.test(plain) && plain.indexOf('{{') < 0;
-      void 0 && add('en-confirm-raw', ok, ok ? 'a subject named ' + name + ' stays his words through the confirm repaint: ' + plain : 'confirm body came out as: ' + plain + ' | verbs left: ' + vleft.join(', '));
+      addSkip('en-confirm-raw', ok, ok ? 'a subject named ' + name + ' stays his words through the confirm repaint: ' + plain : 'confirm body came out as: ' + plain + ' | verbs left: ' + vleft.join(', '));
     })();
-      void 0 && add('en-datacard', bad.length === 0, bad.length ? 'Arabic left: ' + bad.join(' | ') : 'save state and storage line both have English paths');
+      addSkip('en-datacard', bad.length === 0, bad.length ? 'Arabic left: ' + bad.join(' | ') : 'save state and storage line both have English paths');
     })();
     })();
 
@@ -13732,6 +13756,7 @@
       var bad = [];
       withScreen('stats', function(){
         var cells = document.querySelectorAll('.heat .h');
+        if(!cells.length) bad.push('no cells');
         for(var i = 0; i < cells.length; i++){
           var t = String(cells[i].textContent || '').trim();
           if(!/^\d+$/.test(t) || +t > 12 || +t < 1) bad.push(t);
@@ -14069,9 +14094,9 @@
       rev = savedRev + 1;
       accCacheClear();
       __restoreWrites();
-      var pass = 0;
-      for(var i = 0; i < out.length; i++) if(out[i].ok) pass++;
-      return { pass: pass, fail: out.length - pass, results: out };
+      var pass = 0, fail = 0, skip = 0;
+      for(var i = 0; i < out.length; i++){ if(out[i].status === 'skip') skip++; else if(out[i].ok) pass++; else fail++; }
+      return { pass: pass, fail: fail, skip: skip, results: out };
     });
   }
 
@@ -14208,15 +14233,15 @@
         var sigAfter = dumpSig(after);
         var lsAfter = lsDump(), lsSame = JSON.stringify(lsAfter) === JSON.stringify(lsBefore);
         var globalsSame = stateSig(store) === storeSigBefore;
-        result.results.push({ name: 'diagnostics-pure', ok: !!sigBefore && sigBefore.indexOf('error:') !== 0 && sigBefore === sigAfter && lsSame && globalsSame,
+        result.results.push({ name: 'diagnostics-pure', status: (!!sigBefore && sigBefore.indexOf('error:') !== 0 && sigBefore === sigAfter && lsSame && globalsSame) ? 'pass' : 'fail', ok: !!sigBefore && sigBefore.indexOf('error:') !== 0 && sigBefore === sigAfter && lsSame && globalsSame,
           detail: 'real store content ' + sigBefore + ' -> ' + sigAfter + ' (' + dumpInfoBefore + ' -> ' + dumpInfo(after) + ') · browser storage ' + (lsSame ? 'unchanged' : 'CHANGED') + ' · live globals ' + (globalsSame ? 'restored' : 'CHANGED') });
-        var p = 0;
-        for(var i = 0; i < result.results.length; i++) if(result.results[i].ok) p++;
+        var p = 0, fl = 0, sk = 0;
+        for(var i = 0; i < result.results.length; i++){ var rr = result.results[i]; if(rr.status === 'skip') sk++; else if(rr.ok) p++; else fl++; }
         diagRunning = null;
         diagActive = false;
         if(diagSettingsWanted) settingsReload();
         if(diagLateWanted) lateReopen(); else storePull();
-        return { pass: p, fail: result.results.length - p, results: result.results };
+        return { pass: p, fail: fl, skip: sk, results: result.results };
       });
     }).catch(function(e){
       diagRunning = null;
