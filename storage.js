@@ -445,9 +445,27 @@
           ldone = numStamp(L0.doneAt, lupd || lcreated);
           if(ldone > now) ldone = now;
         }
+        // F3: review fields. Garbage defaults safely and the lesson always
+        // survives: a bad step is 0, a bad due day is no due day, a bad last
+        // stamp is none. A paused ladder on a lesson that is not done keeps
+        // its fields, so re-entering done can resume it. revDue must be a
+        // local midnight (the normalised start of its day, which on a
+        // spring-forward day is 01:00) inside [2000, now + 5 years].
+        var lstep = (typeof L0.revStep === 'number' && isFinite(L0.revStep) &&
+          Math.floor(L0.revStep) === L0.revStep && L0.revStep >= 0 && L0.revStep <= 5) ? L0.revStep : 0;
+        var ldue = null;
+        if(typeof L0.revDue === 'number' && isFinite(L0.revDue) && Math.floor(L0.revDue) === L0.revDue &&
+           L0.revDue >= 946684800000 && L0.revDue <= now + 5 * 366 * 86400000){
+          var dd = new Date(L0.revDue);
+          if(new Date(dd.getFullYear(), dd.getMonth(), dd.getDate()).getTime() === L0.revDue) ldue = L0.revDue;
+        }
+        var llast = null;
+        if(typeof L0.revLast === 'number' && isFinite(L0.revLast) && Math.floor(L0.revLast) === L0.revLast &&
+           L0.revLast > 0 && L0.revLast <= now) llast = L0.revLast;
         perSubjLessons[lsid] = (perSubjLessons[lsid] || 0) + 1;
         lessons.push({ id: lid2, sid: lsid, title: ltitle, status: lstatus, ord: lord,
-          createdAt: lcreated, upd: lupd, doneAt: ldone });
+          createdAt: lcreated, upd: lupd, doneAt: ldone,
+          revStep: lstep, revDue: ldue, revLast: llast });
       }
       // F2: a repaired lesson id takes its session links with it.
       for(var sj = 0; sj < sessions.length; sj++){
@@ -482,6 +500,10 @@
             var au2 = numStamp(a.upd, 0); if(au2) live.upd = au2 > now ? now : au2;
             if(at === 'study' && typeof a.lid === 'string' && a.lid && a.lid.length <= 24)
               live.lid = renamedLid[a.lid] || a.lid;
+            // F3: the review marker rides the timer, so stopping a review
+            // session after a reload still advances the ladder. It means
+            // nothing without its lesson link.
+            if(at === 'study' && live.lid && a.rev === 1) live.rev = 1;
             active = live;
           }
         }

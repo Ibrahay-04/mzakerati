@@ -1585,5 +1585,15 @@
   .lessonEditIn{flex:1;min-width:0;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:var(--r-pill);
     padding:0 14px;color:var(--text);font-size:1rem;min-height:44px;outline:none}
   .srLive{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  /* F3: «مراجعات النهاردة» — quiet card, factual labels, 44px actions. */
+  .revRow{border:1px solid var(--line);border-radius:var(--r2);padding:12px;margin-top:10px;background:var(--tile)}
+  .revCard .revRow:first-of-type{margin-top:0}
+  .revRow .revTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .revRow .revTitle{flex:1 1 10rem;min-width:0;font-weight:650;overflow-wrap:anywhere}
+  .revRow .revMeta{color:var(--muted);font-size:var(--fs-sm)}
+  .revRow .revActs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .revRow .revActs button{min-height:44px;min-width:44px;padding:0 12px;border-radius:var(--r-pill);
+    background:var(--tile-strong);border:1px solid var(--line);color:var(--text);font-size:var(--fs-sm);font-weight:650;cursor:pointer}
+  .lessonRow .lRev{color:var(--muted);font-size:var(--fs-sm);margin-top:6px}
   .lesBtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:var(--r-pill);background:var(--tile-strong);
     border:1px solid var(--line);color:var(--gold-ink);font-size:var(--fs-sm);font-weight:700;cursor:pointer;flex:none}
