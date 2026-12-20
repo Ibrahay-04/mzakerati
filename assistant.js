@@ -366,12 +366,36 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // revision and the minute, which is what makes it safe: a write bumps rev.
   var knCache = { key: '', kn: null }, knBuilds = 0;
   function botKnowledge(st, now){
+    // A state snapshot may carry its own general goals/last-export (the corpus
+    // fixtures do, explicitly zero). Only a live snapshot without those fields
+    // reads the device settings through deps: otherwise Ibrahim's real 14h
+    // day goal leaked into fixture answers and the corpus judged the fixture
+    // by his settings instead of by the state it was handed.
+    var ownNum = function(k){
+      return st && typeof st[k] === 'number' && isFinite(st[k]) ? Math.max(0, st[k]) : null;
+    };
+    var dayGoal = ownNum('dayGoal'), weekGoal = ownNum('weekGoal'), lastExport = ownNum('lastExport');
+    if(dayGoal === null) dayGoal = deps.dayGoal ? deps.dayGoal() : 0;
+    if(weekGoal === null) weekGoal = deps.weekGoal ? deps.weekGoal() : 0;
+    if(lastExport === null) lastExport = deps.lastExport ? deps.lastExport() : 0;
     // B11: the goals are part of the answer and are not in the store's revision,
     // so changing the day goal used to leave the old one in the cache for up to
-    // a minute. They are in the key now.
+    // a minute. They are in the key now. The boundary records are too: a
+    // fixture and the live store can share counts, revision and minute (both
+    // held 17 sessions on the device that found this), and counts alone would
+    // hand one state's snapshot to the other.
+    var ses = (st && st.sessions) || [], brk = (st && st.breaks) || [], sub = (st && st.subjects) || [];
+    var edge = function(list){
+      if(!list.length) return '-';
+      var a = list[0], b = list[list.length - 1];
+      return a.id + ':' + a.s + ':' + a.e + '..' + b.id + ':' + b.s + ':' + b.e;
+    };
     var key = (deps.getRev ? deps.getRev() : '?') + '|' + Math.floor(now / 60000) + '|' +
-      (st && st.sessions ? st.sessions.length : 0) + '|' + (st && st.subjects ? st.subjects.length : 0) + '|' +
-      (deps.dayGoal ? deps.dayGoal() : 0) + '|' + (deps.weekGoal ? deps.weekGoal() : 0);
+      ses.length + '|' + brk.length + '|' + sub.length + '|' +
+      ((st && st.lessons) || []).length + '|' + ((st && st.exams) || []).length + '|' +
+      dayGoal + '|' + weekGoal + '|' + lastExport + '|' +
+      sub.map(function(x){ return x.id; }).join(',') + '|' + edge(ses) + '|' + edge(brk) + '|' +
+      (st && st.active ? st.active.type + ':' + st.active.sid + ':' + st.active.s : '-');
     if(knCache.key === key && knCache.kn) return knCache.kn;
     knBuilds++;
     var t0 = deps.midnight(now), ws = deps.startOfWeek(now);
@@ -433,8 +457,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // D-06: the week with items when it holds study, otherwise the all-time
       // aggregate asked for items in this one call.
       acts: deps.activityBreakdown(weekItems.study.ms ? weekItems : { study: deps.accAll(st, 'study', now, true), brk: breaksAll }),
-      dayGoal: deps.dayGoal(), weekGoal: deps.weekGoal(), subs: subs,
-      lastExport: deps.lastExport(), overlaps: deps.findOverlaps(st),
+      dayGoal: dayGoal, weekGoal: weekGoal, subs: subs,
+      lastExport: lastExport, overlaps: deps.findOverlaps(st),
       sessions: st.sessions.length, breaks: st.breaks.length, subjects: st.subjects.length,
       restPerHour: deps.restPerHourMs(week.study.ms ? week : { study: all, brk: breaksAll })
     };
@@ -3258,7 +3282,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
   }
 
   // ---- the corpus fixtures and cases (count stated at BOT_CORPUS) --------
-  function botFx(kind, now){
+  function botFxInner(kind, now){
     var t0 = deps.midnight(now);
     var d = function(back, h, mins){ return { s: deps.addDays(t0, -back) + h * deps.HOUR, e: deps.addDays(t0, -back) + h * deps.HOUR + mins * 60000 }; };
     var S1 = { id: 'q1', name: 'رياضيات', color: '#D2AE62', goal: 90, weeklyGoal: 600, archived: false };
@@ -3354,6 +3378,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
     out.sessions.sort(function(a, b){ return a.s - b.s; });
     out.breaks.sort(function(a, b){ return a.s - b.s; });
     return out;
+  }
+  // Every fixture is a complete snapshot, general goals and last export
+  // included: zero, on purpose. Without these fields botKnowledge fell back
+  // to the device's real settings, so the corpus passed on a fresh profile
+  // and failed on a device whose owner had set a goal.
+  function botFx(kind, now){
+    var st = botFxInner(kind, now);
+    st.dayGoal = 0; st.weekGoal = 0; st.lastExport = 0;
+    return st;
   }
   // S2.5/F3: 175 cases. Every case (and every sequence turn) declares
   // intent, period (kind[:offset]) and subject (null asserts none), and the
