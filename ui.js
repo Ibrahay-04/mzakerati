@@ -28,7 +28,8 @@
       var load = app.load, haptic = app.haptic, startSubject = app.startSubject, subjectName = app.subjectName,
           setTarget = app.setTarget, stopAll = app.stopAll, toggleBreak = app.toggleBreak, closeSheet = app.closeSheet,
           openStats = app.openStats, openSessions = app.openSessions, openSubjects = app.openSubjects,
-          openGoalSheet = app.openGoalSheet, openSheet = app.openSheet, doExport = app.doExport;
+          openGoalSheet = app.openGoalSheet, openSheet = app.openSheet, doExport = app.doExport,
+          openLessons = app.openLessons;
       // the moved body reaches for deps.* in several places; the aliases above
       // are the same functions, so one name covers both spellings
       var deps = app;
@@ -137,9 +138,9 @@
           setChips(subjectStartChips());
           return;
         }
-        deps.startSubject(c.sid);
+        deps.startSubject(c.sid, c.lid || null);
         var a1 = deps.load().active;
-        if(a1 && a1.type === 'study' && a1.sid === c.sid){
+        if(a1 && a1.type === 'study' && a1.sid === c.sid && (!c.lid || a1.lid === c.lid)){
           sayLang('بدأت ' + deps.subjectName(deps.load(), c.sid), 'Started ' + deps.subjectName(deps.load(), c.sid));
           setChips([{ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: c.sid },
                     { t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
@@ -200,6 +201,12 @@
       if(c.op === 'stats'){ deps.closeSheet(); deps.openStats(); return; }
       if(c.op === 'sessions'){ deps.closeSheet(); deps.openSessions(); return; }
       if(c.op === 'subjects'){ deps.closeSheet(); deps.openSubjects(); return; }
+      if(c.op === 'lessons'){
+        // F2: open the subject's lesson sheet; say so only if it opened.
+        if(openLessons && c.sid){ openLessons(c.sid); return; }
+        sayLang('مقدرتش أفتح الدروس دلوقتي.', 'I could not open the lessons just now.');
+        return;
+      }
       if(c.op === 'goal'){ deps.openGoalSheet(); return; }
       if(c.op === 'export'){ deps.doExport(); return; }
     }

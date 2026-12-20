@@ -1564,3 +1564,26 @@
     .fvbKey{gap:12px}
     .navBack span{font-size:14px}
   }
+
+  /* F2: lessons. Additive and scoped; every control is a real 44px target
+     and status is text, never colour alone. */
+  .lessonRow{border:1px solid var(--line);border-radius:var(--r2);padding:12px;margin-top:10px;background:var(--tile)}
+  .lessonRow .lTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .lessonRow .lTitle{flex:1 1 10rem;min-width:0;font-weight:650;overflow-wrap:anywhere}
+  .lessonRow .lStatus{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .lessonRow .lStatus button,.lessonRow .lActs button{min-height:44px;min-width:44px;padding:0 12px;border-radius:var(--r-pill);
+    background:var(--tile-strong);border:1px solid var(--line);color:var(--text);font-size:var(--fs-sm);font-weight:650;cursor:pointer}
+  .lessonRow .lStatus button.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--gold-ink)}
+  .lessonRow .lActs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .lessonRow .lActs button.danger{color:var(--red)}
+  .lessonAddRow{display:flex;gap:8px;align-items:stretch}
+  .lessonAddRow input{flex:1;min-width:0}
+  .lessonAddRow .bigBtn{width:auto;margin-top:0;padding:0 22px;flex:none}
+  .field textarea{width:100%;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:var(--r2);
+    padding:12px 16px;color:var(--text);font-size:1rem;outline:none;font-family:inherit;min-height:44px}
+  .field textarea:focus{border-color:rgba(210,174,98,.55);background:rgba(210,174,98,.08);box-shadow:0 0 0 3px rgba(210,174,98,.14)}
+  .lessonEditIn{flex:1;min-width:0;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:var(--r-pill);
+    padding:0 14px;color:var(--text);font-size:1rem;min-height:44px;outline:none}
+  .srLive{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .lesBtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:var(--r-pill);background:var(--tile-strong);
+    border:1px solid var(--line);color:var(--gold-ink);font-size:var(--fs-sm);font-weight:700;cursor:pointer;flex:none}

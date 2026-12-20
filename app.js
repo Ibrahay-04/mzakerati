@@ -77,8 +77,8 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.16';      // one source of truth, shown in the data card
-  var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
+  var APP_VERSION = 'v24.8.17';      // one source of truth, shown in the data card
+  var SCHEMA = 4;               // F2: 4 adds lessons + lid; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
   var STREAK_MIN = 5 * 60000;   // a day needs five real minutes to count as a streak day
@@ -285,6 +285,11 @@
     n = Math.round(n) || 0;
     if(n === 2) return 'استراحتين';
     return n + ' ' + arUnit(n, 'استراحة', 'استراحتين', 'استراحات', 'استراحة');
+  }
+  function lessonCount(n){
+    n = Math.round(n) || 0;
+    if(n === 2) return 'درسين';
+    return n + ' ' + arUnit(n, 'درس', 'درسين', 'دروس', 'درس');
   }
   // "1:24:05" while a session is open, so it visibly moves.
   function fmtClock(ms){
@@ -520,7 +525,74 @@
     st.subjects = st.subjects.filter(function(x){ return !tombstones[x.id]; });
     st.sessions = st.sessions.filter(function(x){ return !tombstones[x.id]; });
     st.breaks = st.breaks.filter(function(x){ return !tombstones[x.id]; });
+    // F2: a deleted lesson stays deleted through every merge, like any record.
+    if(st.lessons) st.lessons = st.lessons.filter(function(x){ return !tombstones[x.id]; });
     return st;
+  }
+  // F2: lesson readers. A lid that names no lesson, or a lesson of another
+  // subject, reads as null everywhere; the stored value is left alone so
+  // undoing a lesson delete re-links its history.
+  function lessonsOf(st, sid){
+    var out = [], list = (st && st.lessons) || [];
+    for(var i = 0; i < list.length; i++) if(list[i].sid === sid) out.push(list[i]);
+    out.sort(function(a, b){
+      return (a.ord - b.ord) || ((a.createdAt || 0) - (b.createdAt || 0)) ||
+        (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+    });
+    return out;
+  }
+  function lessonById(st, lid){
+    if(!lid || !st || !st.lessons) return null;
+    for(var i = 0; i < st.lessons.length; i++) if(st.lessons[i].id === lid) return st.lessons[i];
+    return null;
+  }
+  function lessonFor(st, sid, lid){
+    var l = lessonById(st, lid);
+    return (l && l.sid === sid) ? l : null;
+  }
+  function lessonProgress(st, sid){
+    var list = lessonsOf(st, sid), done = 0, review = 0;
+    for(var i = 0; i < list.length; i++){
+      if(list[i].status === 'done') done++;
+      else if(list[i].status === 'review') review++;
+    }
+    return { done: done, total: list.length, review: review };
+  }
+  // F2: one aggregate pass per render, never a scan per card or per row.
+  function lessonAgg(st){
+    var map = Object.create(null), list = (st && st.lessons) || [];
+    for(var i = 0; i < list.length; i++){
+      var a = map[list[i].sid] || (map[list[i].sid] = { done: 0, total: 0, review: 0 });
+      a.total++;
+      if(list[i].status === 'done') a.done++;
+      else if(list[i].status === 'review') a.review++;
+    }
+    return map;
+  }
+  function mergeLessonLists(x, y){
+    var map = Object.create(null), order = [], i, r, prev;
+    x = x || []; y = y || [];
+    for(i = 0; i < y.length; i++){
+      r = y[i];
+      if(!r || !r.id || tombstones[r.id]) continue;
+      if(!map[r.id]) order.push(r.id);
+      map[r.id] = r;
+    }
+    for(i = 0; i < x.length; i++){
+      r = x[i];
+      if(!r || !r.id || tombstones[r.id]) continue;
+      prev = map[r.id];
+      if(!prev){ map[r.id] = r; order.push(r.id); }
+      else if((r.upd || 0) >= (prev.upd || 0)) map[r.id] = r;   // live copy wins a tie
+    }
+    var out = [];
+    for(i = 0; i < order.length; i++) out.push(map[order[i]]);
+    out.sort(function(a, b){
+      if(a.sid !== b.sid) return a.sid < b.sid ? -1 : 1;
+      return (a.ord - b.ord) || ((a.createdAt || 0) - (b.createdAt || 0)) ||
+        (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+    });
+    return out;
   }
   var replaceNextWrite = false;          // import / restore replace, they do not merge
   // v16.1: when this page last cleared the running timer, and the start time of
@@ -607,7 +679,7 @@
   // let a rename be reverted while an archive stuck.
   function mergeStates(a, b, clearedAt){
     a = a || STORAGE.emptyState(); b = b || STORAGE.emptyState();
-    var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], active: null, clearedAt: 0 };
+    var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], lessons: [], active: null, clearedAt: 0 };
     var byId = Object.create(null), i, r, prev;
     for(i = 0; i < b.subjects.length; i++){
       r = b.subjects[i];
@@ -625,6 +697,7 @@
     for(var k in byId) out.subjects.push(byId[k]);
     out.sessions = mergeRecords(a.sessions, b.sessions);
     out.breaks = mergeRecords(a.breaks, b.breaks);
+    out.lessons = mergeLessonLists(a.lessons, b.lessons);
     var aa = a.active, bb = b.active;
     // C01: the active timer carries its own last-write stamp (upd), so a note
     // or target edited in another tab wins by when it was edited, not by when
@@ -699,8 +772,21 @@
   var V2_STORES = ['meta', 'subjects', 'sessions', 'breaks', 'rollup'];
 
   function stampOfRec(r){ return STORAGE.recStamp(r); }
+  // F2: lessons persist as one meta record, so the delta diffs a signature
+  // (count + a hash of every field) instead of per-record stamps; unchanged
+  // lessons are not rewritten on every save.
+  function lessonsSig(st){
+    var list = (st && st.lessons) || [], h = 0, i;
+    function mix(str){ str = String(str); for(var q = 0; q < str.length; q++) h = (h * 31 + str.charCodeAt(q)) % 2147483647; }
+    for(i = 0; i < list.length; i++){
+      var l = list[i];
+      mix(l.id + ':' + l.sid + ':' + l.title + ':' + l.status + ':' + l.ord + ':' +
+        (l.createdAt || 0) + ':' + (l.upd || 0) + ':' + (l.doneAt || 0) + ';');
+    }
+    return list.length + '|' + h;
+  }
   function stampMapOf(st){
-    var map = { subjects: Object.create(null), sessions: Object.create(null), breaks: Object.create(null), active: '', clearedAt: 0, counts: { subjects: 0, sessions: 0, breaks: 0 } };
+    var map = { subjects: Object.create(null), sessions: Object.create(null), breaks: Object.create(null), lessons: '0|0', active: '', clearedAt: 0, counts: { subjects: 0, sessions: 0, breaks: 0, lessons: 0 } };
     if(!st) return map;
     var i;
     for(i = 0; i < st.subjects.length; i++) map.subjects[st.subjects[i].id] = st.subjects[i].upd || 0;
@@ -709,16 +795,18 @@
     map.counts.subjects = st.subjects.length;
     map.counts.sessions = st.sessions.length;
     map.counts.breaks = st.breaks.length;
+    map.counts.lessons = (st.lessons || []).length;
+    map.lessons = lessonsSig(st);
     // C01: reaching the target is part of the running record. Without it here
     // the write that stores it looked like "nothing changed", so the target rang
     // again after a reload.
-    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '') + ':' + (st.active.upd || 0)) : '';
+    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '') + ':' + (st.active.lid || '') + ':' + (st.active.upd || 0)) : '';
     map.clearedAt = STORAGE.numStamp(st.clearedAt, 0);
     return map;
   }
   function activeSig(st){
     var a = st && st.active;
-    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '') + ':' + (a.upd || 0)) : '';
+    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '') + ':' + (a.lid || '') + ':' + (a.upd || 0)) : '';
   }
 
   // Every store, one read transaction, no normalisation: the app wrote these
@@ -782,6 +870,9 @@
           var sq = tx.objectStore('subjects').getAll();
           var se = tx.objectStore('sessions').getAll();
           var br = tx.objectStore('breaks').getAll();
+          // F2: lessons live in one meta record (no DB_VERSION bump, so an
+          // old tab still opens the database and goes read-only by schema).
+          var lq = tx.objectStore('meta').get('lessons');
           mq.onsuccess = function(){
             var m = mq.result;
             if(m && typeof m === 'object'){
@@ -811,6 +902,10 @@
           sq.onsuccess = function(){ out.subjects = sq.result || []; };
           se.onsuccess = function(){ out.sessions = se.result || []; };
           br.onsuccess = function(){ out.breaks = br.result || []; };
+          lq.onsuccess = function(){
+            var lr = lq.result;
+            out.lessons = (lr && Array.isArray(lr.items)) ? lr.items : [];
+          };
           tx.oncomplete = function(){
             // A03: the deletes another tab made arrive before the records do.
             loadedEpoch = epochStored || 0;
@@ -847,12 +942,19 @@
                 var rec = { id: r.id, sid: r.sid, s: Math.round(r.s), e: Math.round(r.e),
                   upd: Math.min(STORAGE.numStamp(r.upd, r.e), nowMs) };
                 if(typeof r.note === 'string' && r.note.trim()) rec.note = r.note.trim().slice(0, 40);
+                if(storeName === 'sessions' && typeof r.lid === 'string' && r.lid && r.lid.length <= 24) rec.lid = r.lid;
                 kept.push(rec);
               });
               return kept;
             }
             out.sessions = cleanStored(out.sessions, false, 'sessions');
             out.breaks = cleanStored(out.breaks, true, 'breaks');
+            // F2: stored lessons are validated to normalize() equivalence
+            // through the normaliser itself, against the cleaned subjects;
+            // a lesson whose subject is gone or is «مادة قديمة» is dropped.
+            var normLessons = STORAGE.normalizeState({ v: SCHEMA, subjects: out.subjects,
+              sessions: [], breaks: [], lessons: out.lessons || [], active: null, clearedAt: 0 });
+            out.lessons = normLessons ? (normLessons.lessons || []) : [];
             if(out.active){
               var aa = out.active, activeOk = aa && typeof aa === 'object' &&
                 (aa.type === 'study' || aa.type === 'break') &&
@@ -866,6 +968,7 @@
                 if(tg2) cleanActive.target = tg2;
                 if(aa.targetHit === true) cleanActive.targetHit = true;
                 var au = STORAGE.numStamp(aa.upd, 0); if(au) cleanActive.upd = Math.min(au, nowMs);
+                if(aa.type === 'study' && typeof aa.lid === 'string' && aa.lid && aa.lid.length <= 24) cleanActive.lid = aa.lid;
                 out.active = cleanActive;
               }
             }
@@ -919,6 +1022,8 @@
           var m = { v: SCHEMA, active: st.active || null, clearedAt: STORAGE.numStamp(st.clearedAt, 0) };
           if(metaExtra) for(var k in metaExtra) if(Object.prototype.hasOwnProperty.call(metaExtra, k)) m[k] = metaExtra[k];
           meta.put(m, STATE_KEY);
+          // F2: the lessons record rides the same transaction as the records.
+          meta.put({ v: 1, items: st.lessons || [] }, 'lessons');
           // A03: a replace resets the tombstones (the state that arrives is the
           // whole truth) and moves the epoch, so a tab still holding the old
           // history replaces instead of merging it back.
@@ -940,6 +1045,8 @@
             for(pi = 0; pi < st.subjects.length; pi++) present[st.subjects[pi].id] = 1;
             for(pi = 0; pi < st.sessions.length; pi++) present[st.sessions[pi].id] = 1;
             for(pi = 0; pi < st.breaks.length; pi++) present[st.breaks[pi].id] = 1;
+            var stLessons = st.lessons || [];
+            for(pi = 0; pi < stLessons.length; pi++) present[stLessons[pi].id] = 1;
             var tgReq = meta.get('tomb');
             tgReq.onsuccess = function(){
               var cur = (tgReq.result && tgReq.result.ids) || {}, mine = tombRecord().ids, kk;
@@ -1031,9 +1138,13 @@
     diffKind('breaks', next.breaks, false);
     var act = activeSig(next);
     var metaChanged = (act !== prevMap.active) || (STORAGE.numStamp(next.clearedAt, 0) !== prevMap.clearedAt);
+    // F2: signature-diffed; a prevMap from before lessons existed has no
+    // signature, which reads as changed and writes the record once.
+    var lessonsChanged = lessonsSig(next) !== prevMap.lessons;
+    var mergedLessons = null;
     // A03: a delete made since the last write is a write of its own.
     var tombChanged = tombDirty, tombSeqAt = tombSeq, tombRemovedAt = Object.keys(tombRemoved);
-    var count = writes.length + dels.length + (metaChanged ? 1 : 0);
+    var count = writes.length + dels.length + (metaChanged ? 1 : 0) + (lessonsChanged ? 1 : 0);
     if(!count && !tombChanged){ lastWriteRecords = 0; return Promise.resolve({ ok: true, records: 0 }); }
     // U-11: which days this write touches, and what they looked like before it.
     var touched = Object.create(null);
@@ -1084,6 +1195,21 @@
             }
             for(var d3 = 0; d3 < dels.length; d3++) stores[dels[d3][0]].delete(dels[d3][1]);
             if(metaChanged) stores.meta.put({ v: SCHEMA, active: next.active || null, clearedAt: STORAGE.numStamp(next.clearedAt, 0) }, STATE_KEY);
+            if(lessonsChanged){
+              // F2: merge with the stored record inside this transaction, so
+              // a lesson another tab just added is not overwritten by this
+              // tab's older copy of the single meta record.
+              var lget = stores.meta.get('lessons');
+              lget.onsuccess = function(){
+                var storedItems = (lget.result && Array.isArray(lget.result.items)) ? lget.result.items : [];
+                mergedLessons = mergeLessonLists(next.lessons || [], storedItems);
+                stores.meta.put({ v: 1, items: mergedLessons }, 'lessons');
+              };
+              lget.onerror = function(){
+                mergedLessons = (next.lessons || []).slice();
+                stores.meta.put({ v: 1, items: mergedLessons }, 'lessons');
+              };
+            }
             // R1.4: the dirty flag used to clear here, when the write was only
             // issued. A transaction that aborted then left the tombstones
             // unmarked, so the next delta never wrote them and a deleted record
@@ -1201,6 +1327,18 @@
             if(mergedDays){ for(var mk in mergedDays){ if(mergedDays[mk]) rollupState.days[mk] = mergedDays[mk]; else delete rollupState.days[mk]; } }
             prevMap.active = act;
             prevMap.clearedAt = STORAGE.numStamp(next.clearedAt, 0);
+            if(lessonsChanged){
+              // F2: lastWritten describes what is on disk — the merged
+              // record — and the live copy adopts it so this tab sees the
+              // other tab's lesson without waiting for a pull.
+              prevMap.lessons = lessonsSig({ lessons: mergedLessons || next.lessons || [] });
+              prevMap.counts.lessons = (mergedLessons || next.lessons || []).length;
+              if(mergedLessons && lessonsSig({ lessons: mergedLessons }) !== lessonsSig(next) && store === next){
+                next.lessons = mergedLessons;
+                rev++; accCacheClear();
+                if(sheetOpen()) pendingRemoteRefresh = true; else refreshScreen();
+              }
+            }
             lastWritten = prevMap;
             lastWriteRecords = count;
             // D-04: the transaction committed, so the records in `next` are the
@@ -1674,7 +1812,7 @@
     if(!storageOK || !st) return;
     try{
       localStorage.setItem(MIRROR_KEY, JSON.stringify({
-        active: st.active || null, subjects: st.subjects || [], dayGoal: dayGoal(), weekGoal: weekGoal(), mute: isMuted(),
+        active: st.active || null, subjects: st.subjects || [], lessons: st.lessons || [], dayGoal: dayGoal(), weekGoal: weekGoal(), mute: isMuted(),
         // R1.6: the clear stamp and the moment the timer was closed travel with
         // the mirror, so a device killed between stopping a timer and writing
         // the record cannot bring that timer back from the mirror.
@@ -1690,7 +1828,7 @@
       if(!raw) return null;
       var m = JSON.parse(raw);
       if(!m || typeof m !== 'object') return null;
-      var partial = { v: 1, subjects: m.subjects || [], sessions: [], breaks: [], active: m.active || null,
+      var partial = { v: 1, subjects: m.subjects || [], sessions: [], breaks: [], lessons: m.lessons || [], active: m.active || null,
         clearedAt: STORAGE.numStamp(m.clearedAt, 0) };
       // S1.4: a timer stopped just before the app was killed left its record
       // only in the debounce. The mirror carries that one record; hydration
@@ -2090,7 +2228,7 @@
     // D02: counts/label/at live in the small snapshotMeta store, written in
     // the same transaction as the snapshot itself, so listing never clones
     // a full state. Counts also stay on the snapshot record for older builds.
-    var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length };
+    var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length, lessons: (st.lessons || []).length };
     var at = Date.now(), lbl = label || 'pre';
     return queuedSnap(function(){
       return STORAGE.idbOpen().then(function(d){
@@ -2153,7 +2291,7 @@
         var rows = metas.map(function(r){
           var c = r.counts || {};
           return { id: r.id, label: r.label || 'pre', at: r.at || 0,
-            counts: { subjects: c.subjects || 0, sessions: c.sessions || 0, breaks: c.breaks || 0 } };
+            counts: { subjects: c.subjects || 0, sessions: c.sessions || 0, breaks: c.breaks || 0, lessons: c.lessons || 0 } };
         });
         if(!missing.length) return finish(rows);
         return Promise.all(missing.map(function(k){ return STORAGE.dbGet('snapshots', k); })).then(function(recs){
@@ -2165,7 +2303,8 @@
             var meta = { id: r.id, label: r.label || 'pre', at: r.at || 0, counts: {
               subjects: c ? c.subjects : (st.subjects || []).length,
               sessions: c ? c.sessions : (st.sessions || []).length,
-              breaks: c ? c.breaks : (st.breaks || []).length } };
+              breaks: c ? c.breaks : (st.breaks || []).length,
+              lessons: c ? (c.lessons || 0) : (st.lessons || []).length } };
             rows.push(meta);
             writes.push(queuedSnap(function(){ return STORAGE.dbPut('snapshotMeta', meta); }));
           }
@@ -2326,10 +2465,12 @@
     if(!st) return '-';
     var a = st.active, ss = st.sessions || [], bs = st.breaks || [], sj = st.subjects || [], h = 0, i;
     function mix(str){ str = String(str); for(var q = 0; q < str.length; q++) h = (h * 31 + str.charCodeAt(q)) % 2147483647; }
-    for(i = 0; i < ss.length; i++) mix(ss[i].id + ':' + ss[i].sid + ':' + ss[i].s + ':' + ss[i].e + ':' + (ss[i].upd || 0) + ':' + (ss[i].note || '') + ';');
+    for(i = 0; i < ss.length; i++) mix(ss[i].id + ':' + ss[i].sid + ':' + ss[i].s + ':' + ss[i].e + ':' + (ss[i].upd || 0) + ':' + (ss[i].note || '') + ':' + (ss[i].lid || '') + ';');
+    var ls = st.lessons || [];
+    for(i = 0; i < ls.length; i++) mix(ls[i].id + ':' + ls[i].sid + ':' + ls[i].title + ':' + ls[i].status + ':' + ls[i].ord + ':' + (ls[i].upd || 0) + ';');
     for(i = 0; i < bs.length; i++) mix(bs[i].id + ':' + bs[i].sid + ':' + bs[i].s + ':' + bs[i].e + ':' + (bs[i].upd || 0) + ':' + (bs[i].note || '') + ';');
     for(i = 0; i < sj.length; i++) mix(sj[i].id + ':' + sj[i].name + ':' + sj[i].color + ':' + (sj[i].upd || 0) + ':' + (sj[i].archived ? 1 : 0) + ':' + (sj[i].goal || 0) + ':' + (sj[i].weeklyGoal || 0) + ';');
-    return ss.length + '|' + bs.length + '|' + sj.length + '|' + h + '|' + activeSig(st) + '|' + STORAGE.numStamp(st.clearedAt, 0);
+    return ss.length + '|' + bs.length + '|' + sj.length + '|' + (st.lessons || []).length + '|' + h + '|' + activeSig(st) + '|' + STORAGE.numStamp(st.clearedAt, 0);
   }
   var pullInFlight = false, pullAgain = false, sigCache = { rev: -1, val: '' };
   function storePull(){
@@ -3200,6 +3341,9 @@
     if(a.type === 'study'){
       var rec = { id: uid(), sid: a.sid, s: a.s, e: now, upd: STORAGE.updNow() };
       if(a.note && String(a.note).trim()) rec.note = String(a.note).trim().slice(0, 40);
+      // F2: the lesson link travels from the timer onto the saved session.
+      if(a.lid && lessonFor(state, a.sid, a.lid)) rec.lid = a.lid;
+      else if(a.lid && typeof a.lid === 'string' && a.lid.length <= 24) rec.lid = a.lid;
       state.sessions.push(rec);
       state.sessions.sort(function(x, y){ return x.s - y.s; });
       pendingClosed = { kind: 'study', rec: rec };
@@ -3253,16 +3397,22 @@
     return true;
   }
 
-  function startSubject(sid){
+  function startSubject(sid, lid){
     if(refuseNewer()) return;
     state = load();
     if(!state) return;
     captureLiveNote();
     var now = Date.now();
-    if(state.active && state.active.type === 'study' && state.active.sid === sid){
+    // F2: starting the lesson already running is the same no-op; starting a
+    // different lesson of the running subject switches through the normal
+    // settle path, so the running session is closed, never discarded.
+    if(state.active && state.active.type === 'study' && state.active.sid === sid &&
+       (!lid || (state.active.lid || null) === lid)){
       showToast('المادة دي بتتسجل دلوقتي أصلاً');
       return;
     }
+    var lesson = lid ? lessonFor(state, sid, lid) : null;
+    if(lid && !lesson){ showToast('الدرس ده مش موجود'); return; }
     haptic(10);
     // A timer under 15s is thrown away by the switch rather than closed, so the
     // toast must not claim it was closed.
@@ -3276,6 +3426,11 @@
     var startedAt = Date.now();
     if(guardClock() !== 0) startedAt = Date.now();
     state.active = { type: 'study', sid: sid, s: startedAt, upd: STORAGE.updNow() };
+    if(lesson){
+      state.active.lid = lesson.id;
+      // F2: only todo -> doing is automatic; starting never marks done.
+      if(lesson.status === 'todo'){ lesson.status = 'doing'; lesson.upd = STORAGE.updNow(); }
+    }
     save(state);
     warnShownFor = null;
     render();
@@ -3319,11 +3474,30 @@
       showToast('الجلسة دي أطول من ' + (MAX_SES / HOUR) + ' ساعة — حدّد وقت النهاية');
       return;
     }
+    // F2: offer, never force — the session is saved first, and declining
+    // changes nothing. Only when the lesson is not already done.
+    var stoppedLesson = (a.type === 'study' && a.lid) ? lessonFor(state, a.sid, a.lid) : null;
     closeActive(now);
     save(state);
     warnShownFor = null;
     render();
     showToast('قفلت ' + label + ' — ' + fmtDur(dur));
+    if(stoppedLesson && stoppedLesson.status !== 'done'){
+      var lidDone = stoppedLesson.id;
+      askConfirm({
+        title: 'خلصت الدرس؟',
+        body: '«{{n}}» — لو خلصته هعلّمه خلص، ولو لسه سيبه زي ما هو.',
+        vals: { n: stoppedLesson.title },
+        yes: 'خلصته', no: 'لسه', danger: false,
+        onYes: function(){
+          var cur = load(), l2 = lessonById(cur, lidDone);
+          if(!l2) return;
+          l2.status = 'done'; l2.doneAt = Date.now(); l2.upd = STORAGE.updNow();
+          save(cur); refreshScreen();
+          showToast('اتعلّم الدرس خلص');
+        }
+      });
+    }
   }
 
   function toggleBreak(){
@@ -3963,6 +4137,7 @@
         '<button class="bigBtn pri" type="button" id="btnFirstSubj">+ ضيف أول مادة</button>';
     }else{
       subjectsBlock += '<div class="secHead"><h2>المواد</h2><button type="button" id="btnManage">تعديل</button></div><div class="subjects">';
+      var lesAggHome = lessonAgg(state);   // F2: one pass for every card
       for(var i = 0; i < live.length; i++){
         var s = live[i];
         var ms = todayStudy.bySubj[s.id] || 0;
@@ -3971,7 +4146,8 @@
         subjectsBlock += '<button class="subj' + (on ? ' on' : '') + wide + '" type="button" data-subj="' + esc(s.id) + '" style="--sc:' + subjectColor(state, s.id) + '">' +
           '<span class="top"><span class="dot" style="background:' + subjectColor(state, s.id) + '"></span><span class="nm">' + raw(esc(s.name)) + '</span>' +
             (on ? '<span class="onBadge" aria-hidden="true"><i></i>شغالة</span>' : ICO.play) + '</span>' +
-          '<span class="tm" id="subjTm_' + esc(s.id) + '">' + (on ? 'شغالة دلوقتي · ' + fmtDur(ms) : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) + '</span>' +
+          '<span class="tm" id="subjTm_' + esc(s.id) + '" data-lesprog="' + (lesAggHome[s.id] && lesAggHome[s.id].total ? ' · دروس ' + lesAggHome[s.id].done + '/' + lesAggHome[s.id].total : '') + '">' + (on ? 'شغالة دلوقتي · ' + fmtDur(ms) : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) +
+            (lesAggHome[s.id] && lesAggHome[s.id].total ? ' · دروس ' + lesAggHome[s.id].done + '/' + lesAggHome[s.id].total : '') + '</span>' +
         '</button>';
       }
       subjectsBlock += '</div>';
@@ -4337,7 +4513,8 @@
           // to a full bar the moment it stopped. The render is the only writer
           // of a bar's width now; the label and the badge above still tick.
         }
-        setTxt('subjTm_' + act.sid, 'شغالة دلوقتي · ' + fmtDur(done));
+        var tmEl = document.getElementById('subjTm_' + act.sid);
+        setTxt('subjTm_' + act.sid, 'شغالة دلوقتي · ' + fmtDur(done) + ((tmEl && tmEl.getAttribute('data-lesprog')) || ''));
       }
 
       var dg = dayGoal();
@@ -5092,7 +5269,7 @@
     var f = el.getAttribute('data-flt'); if(f !== null) return '[data-flt="' + f + '"]';
     var k = el.getAttribute('data-pick'); if(k !== null) return '[data-pick="' + k + '"]';
     var t = el.getAttribute('data-t'); if(t !== null) return '[data-t="' + t + '"]';
-    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid'];
+    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid','data-lessons'];
     for(var i = 0; i < attrs.length; i++){
       var v = el.getAttribute(attrs[i]);
       if(v !== null) return '[' + attrs[i] + '="' + v + '"]';
@@ -5134,7 +5311,7 @@
       else takeStudy = ss[si].s >= bs[bj].s;
       if(takeStudy){
         var s = ss[si--];
-        items.push({ kind: 'study', id: s.id, sid: s.sid, s: s.s, e: s.e, note: s.note });
+        items.push({ kind: 'study', id: s.id, sid: s.sid, s: s.s, e: s.e, note: s.note, lid: s.lid });
       }else{
         var b = bs[bj--];
         items.push({ kind: 'break', id: b.id, sid: b.sid, s: b.s, e: b.e });
@@ -5243,13 +5420,13 @@
           if(segEnd2 > cur2){
             made2 = true;
             var gk3 = sesDay || grpKeyAt(mid2), grp = want[gk3];
-            if(grp) grp.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, clipMs: segEnd2 - cur2, grpKey: gk3 });
+            if(grp) grp.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, lid: it2.lid, clipMs: segEnd2 - cur2, grpKey: gk3 });
           }
           cur2 = segEnd2;
         }
         if(!made2 && st2 > sf){
           var gk4 = sesDay || grpKeyAt(midnight(it2.s)), grp4 = want[gk4];
-          if(grp4) grp4.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, clipMs: st2 - sf, grpKey: gk4 });
+          if(grp4) grp4.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, lid: it2.lid, clipMs: st2 - sf, grpKey: gk4 });
         }
       }
     }
@@ -5286,15 +5463,21 @@
     // v15: one row builder, so the first thirty days and every appended batch
     // are made the same way (P-02). The screen no longer renders every record
     // ever stored: two years of study was about 2,000 rows in one string.
+    // F2: lesson titles by id, built once; a dangling/cross-subject lid
+    // shows nothing, exactly as every other reader treats it.
+    var lesById = Object.create(null);
+    (state.lessons || []).forEach(function(l){ lesById[l.id] = l; });
     function rowHtml(it, grpKey){
       var isB = it.kind === 'break';
+      var les = (!isB && it.lid && lesById[it.lid] && lesById[it.lid].sid === it.sid) ? lesById[it.lid] : null;
       var col = isB ? 'var(--warn)' : (it.sid ? subjectColor(state, it.sid) : '#8B8778');
       var nm = isB ? 'استراحة' + (it.sid ? ' من ' + subjectName(state, it.sid) : '') : (it.sid ? subjectName(state, it.sid) : 'مادة قديمة');
       var sub = rangeTxt(it.s, it.e);
+      if(les) sub += ' · ' + raw(esc(les.title));
       if(!isB && it.note) sub += ' · ' + raw(esc(it.note));
       // Everything the search box needs is carried on the row, so filtering is
       // a class toggle instead of a re-render that restarts the entrance.
-      var qraw = normAr(nm + ' ' + fmtTime(it.s) + ' ' + fmtTime(it.e) + ' ' + (it.note || '') + ' ' + fmtDayLong(parseDay(grpKey)));
+      var qraw = normAr(nm + ' ' + fmtTime(it.s) + ' ' + fmtTime(it.e) + ' ' + (it.note || '') + ' ' + (les ? les.title : '') + ' ' + fmtDayLong(parseDay(grpKey)));
       // v18 (I7): a row that opens a sheet is a control, so it is announced and
       // reachable as one. It was a bare div with a click handler.
       return '<div class="sesRow' + (isB ? ' brk' : '') + '" role="button" tabindex="0" data-open="' + esc(it.id) + '" data-kind="' + it.kind + '"' +
@@ -5342,7 +5525,7 @@
       var la = state.active, lBrk = la.type === 'break';
       html += '<div class="sesRow liveRow"><span class="dot" style="background:' + (lBrk ? 'var(--warn)' : (la.sid ? subjectColor(state, la.sid) : '#8B8778')) + '"></span>' +
         '<div class="meta"><div class="nm">' + (lBrk ? 'استراحة شغالة' : raw(esc(subjectName(state, la.sid)))) + '</div>' +
-        '<div class="sub">شغالة دلوقتي · بدأت ' + fmtTime(la.s) + '</div></div>' +
+        '<div class="sub">شغالة دلوقتي · بدأت ' + fmtTime(la.s) + (la.lid && lessonFor(state, la.sid, la.lid) ? ' · ' + raw(esc(lessonFor(state, la.sid, la.lid).title)) : '') + '</div></div>' +
         '<div class="dur" id="liveRowDur">' + fmtClock(now - la.s) + '</div></div>';
     }
 
@@ -5484,7 +5667,7 @@
 
   /* ---------- interval sheet (add / edit a past session or break) ---------- */
   var sheetSes = document.getElementById('shSes');
-  var sesMode = 'study', sesEditId = null, sesPickSid = null, sesForce = false, sesClashKey = null;
+  var sesMode = 'study', sesEditId = null, sesPickSid = null, sesPickLid = null, sesForce = false, sesClashKey = null;
   var sesOrig = null;             // C04: the record being edited, seconds included
   var sesErr = document.getElementById('sesErr');
 
@@ -5492,6 +5675,34 @@
   function dateVal(ms){ var d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
   function timeVal(ms){ var d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
 
+  // F2: the lesson picker follows the picked subject; changing subject
+  // clears the lid unless the lesson belongs to the new subject.
+  function paintSesLessons(){
+    var field = document.getElementById('sesLessonField');
+    var box = document.getElementById('sesLesson');
+    if(!field || !box) return;
+    var list = (sesMode === 'study' && sesPickSid && sesPickSid !== OLD_SID)
+      ? lessonsOf(state, sesPickSid) : [];
+    if(sesPickLid && !list.some(function(l){ return l.id === sesPickLid; })) sesPickLid = null;
+    field.classList.toggle('hidden', !list.length);
+    if(!list.length){ box.innerHTML = ''; return; }
+    var html = '<button class="pick' + (sesPickLid ? '' : ' on') + '" type="button" data-lpick="" aria-pressed="' +
+      (sesPickLid ? 'false' : 'true') + '"><span class="nm">من غير درس</span></button>';
+    html += list.map(function(l){
+      return '<button class="pick' + (l.id === sesPickLid ? ' on' : '') + '" type="button" data-lpick="' + esc(l.id) +
+        '" aria-pressed="' + (l.id === sesPickLid ? 'true' : 'false') + '"><span class="nm">' + raw(esc(l.title)) + '</span></button>';
+    }).join('');
+    box.innerHTML = html;
+    var btns = box.querySelectorAll('[data-lpick]');
+    for(var i = 0; i < btns.length; i++){
+      btns[i].addEventListener('click', function(e){
+        sesPickLid = e.currentTarget.getAttribute('data-lpick') || null;
+        paintSesLessons();
+        var cur = box.querySelector('[data-lpick="' + (sesPickLid || '') + '"]');
+        if(cur) cur.focus();
+      });
+    }
+  }
   function openIntervalSheet(id, kind){
     state = load();
     if(!state) return;
@@ -5564,6 +5775,7 @@
           all[z].classList.toggle('on', onPick);
           all[z].setAttribute('aria-pressed', onPick ? 'true' : 'false');
         }
+        paintSesLessons();
       });
     }
 
@@ -5573,6 +5785,8 @@
     var noteEl = document.getElementById('sesNote');
     noteEl.value = rec && rec.note ? rec.note : '';
     noteEl.parentElement.classList.toggle('hidden', sesMode === 'break');
+    sesPickLid = (sesMode === 'study' && rec && rec.lid && lessonFor(state, sesPickSid, rec.lid)) ? rec.lid : null;
+    paintSesLessons();
     paintSesChips();
     document.getElementById('sesDel').classList.toggle('hidden', !rec);
     setAr(document.getElementById('sesDel'), sesMode === 'break' ? 'مسح الاستراحة' : 'مسح الجلسة');
@@ -5746,6 +5960,8 @@
       if(!found){ setAr(sesErr, 'السجل ده مش موجود.'); return; }
       found.s = got.s; found.e = got.e; found.sid = sid;
       if(note) found.note = note; else delete found.note;
+      if(sesMode === 'study' && sesPickLid && lessonFor(state, sid, sesPickLid)) found.lid = sesPickLid;
+      else delete found.lid;
       found.upd = STORAGE.updNow();
       arr.sort(function(a, b){ return a.s - b.s; });
       bumpDirty();
@@ -5757,6 +5973,7 @@
     }
     var rec = { id: uid(), sid: sid, s: got.s, e: got.e, upd: STORAGE.updNow() };
     if(note && sesMode === 'study') rec.note = note;
+    if(sesMode === 'study' && sesPickLid && lessonFor(state, sid, sesPickLid)) rec.lid = sesPickLid;
     arr.push(rec);
     arr.sort(function(a, b){ return a.s - b.s; });
     bumpDirty();
@@ -6356,6 +6573,270 @@
     }
   })();
 
+  /* ---------- F2: lessons per subject ---------- */
+  var sheetLessons = document.getElementById('shLessons');
+  var lessonsSid = null, lessonEditId = null;
+  var LESSON_STATUS = [
+    ['todo', 'لسه'], ['doing', 'بذاكره'], ['done', 'خلص'], ['review', 'محتاج مراجعة']
+  ];
+  function lessonStatusLabel(st){
+    for(var i = 0; i < LESSON_STATUS.length; i++) if(LESSON_STATUS[i][0] === st) return LESSON_STATUS[i][1];
+    return 'لسه';
+  }
+  function lessonsErr(msg, fieldId){
+    var el = document.getElementById('lessonsErr');
+    if(el) setAr(el, msg || '');
+    var ids = ['lessonAdd', 'lessonBulk'];
+    for(var i = 0; i < ids.length; i++){
+      var f = document.getElementById(ids[i]);
+      if(!f) continue;
+      if(ids[i] === fieldId) f.setAttribute('aria-invalid', 'true');
+      else f.removeAttribute('aria-invalid');
+    }
+    if(fieldId){ var t = document.getElementById(fieldId); if(t) t.focus(); }
+  }
+  function lessonsAnnounce(msg){
+    var el = document.getElementById('lessonsLive');
+    if(el) setAr(el, msg);
+  }
+  function nextLessonOrd(st, sid){
+    var list = lessonsOf(st, sid);
+    return list.length ? list[list.length - 1].ord + 1024 : 1024;
+  }
+  function makeLesson(st, sid, title){
+    var now = Date.now();
+    return { id: uid(), sid: sid, title: title, status: 'todo',
+      ord: nextLessonOrd(st, sid), createdAt: now, upd: STORAGE.updNow(), doneAt: null };
+  }
+  function openLessons(sid){
+    state = load();
+    var sub = subjectById(state, sid);
+    if(!sub || sid === OLD_SID){ showToast('المادة دي ملهاش دروس'); return; }
+    if(sub.archived){ showToast('المادة مؤرشفة — رجّعها الأول عشان تشوف دروسها'); return; }
+    lessonsSid = sid;
+    lessonEditId = null;
+    lessonsErr('');
+    document.getElementById('lessonAdd').value = '';
+    document.getElementById('lessonBulk').value = '';
+    renderLessons();
+    openSheet(sheetLessons);
+  }
+  function renderLessons(focusSel){
+    state = load();
+    var sub = subjectById(state, lessonsSid);
+    if(!sub) return;
+    document.getElementById('lessonsTitle').textContent = 'دروس ' + sub.name;
+    var prog = lessonProgress(state, lessonsSid);
+    var progEl = document.getElementById('lessonsProg');
+    if(!prog.total) setAr(progEl, 'لسه مفيش دروس للمادة دي');
+    else setAr(progEl, 'خلصت ' + prog.done + ' من ' + prog.total +
+      (prog.review ? ' · ' + (prog.review === 1 ? '1 محتاج مراجعة' : prog.review + ' محتاجين مراجعة') : ''));
+    var list = lessonsOf(state, lessonsSid);
+    var box = document.getElementById('lessonsList');
+    if(!list.length){
+      box.innerHTML = L('<div class="empty">لسه مفيش دروس للمادة دي. ضيف أول درس من تحت.</div>');
+    }else{
+      box.innerHTML = list.map(function(l, idx){
+        var head;
+        if(lessonEditId === l.id){
+          head = '<div class="lTop"><input class="lessonEditIn" id="lessonEditIn" type="text" maxlength="60" value="' +
+            esc(l.title) + '" aria-label="اسم الدرس" aria-describedby="lessonsErr">' +
+            '<button type="button" data-les-save="' + esc(l.id) + '">حفظ</button>' +
+            '<button type="button" data-les-cancel="1">إلغاء</button></div>';
+        }else{
+          head = '<div class="lTop"><span class="dot" style="background:' + subjectColor(state, l.sid) +
+            '"></span><span class="lTitle">' + raw(esc(l.title)) + '</span></div>';
+        }
+        var status = '<div class="lStatus" role="group" aria-label="حالة الدرس: ' + esc(l.title) + '">' +
+          LESSON_STATUS.map(function(pair){
+            return '<button type="button" data-les-status="' + pair[0] + '" data-les-id="' + esc(l.id) +
+              '" aria-pressed="' + (l.status === pair[0] ? 'true' : 'false') + '"' +
+              (l.status === pair[0] ? ' class="on"' : '') + '>' + pair[1] + '</button>';
+          }).join('') + '</div>';
+        var acts = '<div class="lActs">' +
+          '<button type="button" data-les-start="' + esc(l.id) + '" aria-label="ابدأ درس ' + esc(l.title) + '">ابدأ</button>' +
+          '<button type="button" data-les-edit="' + esc(l.id) + '" aria-label="تعديل درس ' + esc(l.title) + '">تعديل</button>' +
+          '<button type="button" data-les-up="' + esc(l.id) + '" aria-label="نقل لفوق: ' + esc(l.title) + '"' +
+            (idx === 0 ? ' disabled' : '') + '>نقل لفوق</button>' +
+          '<button type="button" data-les-down="' + esc(l.id) + '" aria-label="نقل لتحت: ' + esc(l.title) + '"' +
+            (idx === list.length - 1 ? ' disabled' : '') + '>نقل لتحت</button>' +
+          '<button type="button" class="danger" data-les-del="' + esc(l.id) + '" aria-label="مسح درس ' + esc(l.title) + '">مسح</button>' +
+          '</div>';
+        return '<div class="lessonRow">' + head + status + acts + '</div>';
+      }).join('');
+    }
+    bindLessons(box);
+    if(focusSel){
+      var f = box.querySelector(focusSel) || document.querySelector(focusSel);
+      if(f && f.focus) f.focus();
+    }
+  }
+  function bindLessons(box){
+    function on(sel, fn){
+      var btns = box.querySelectorAll(sel);
+      for(var i = 0; i < btns.length; i++) btns[i].addEventListener('click', fn);
+    }
+    on('[data-les-status]', function(e){
+      if(refuseNewer()) return;
+      var id = e.currentTarget.getAttribute('data-les-id');
+      var st = e.currentTarget.getAttribute('data-les-status');
+      state = load();
+      var l = lessonById(state, id);
+      if(!l || l.status === st) return;
+      l.status = st;
+      // F2: doneAt is set on entering done and cleared on leaving it.
+      l.doneAt = st === 'done' ? Date.now() : null;
+      l.upd = STORAGE.updNow();
+      bumpDirty();
+      save(state);
+      lessonsAnnounce('درس «' + l.title + '» بقى ' + lessonStatusLabel(st));
+      renderLessons('[data-les-id="' + id + '"][data-les-status="' + st + '"]');
+    });
+    on('[data-les-start]', function(e){
+      var id = e.currentTarget.getAttribute('data-les-start');
+      closeSheet();
+      startSubject(lessonsSid, id);
+    });
+    on('[data-les-edit]', function(e){
+      lessonEditId = e.currentTarget.getAttribute('data-les-edit');
+      lessonsErr('');
+      renderLessons('#lessonEditIn');
+      var inp = document.getElementById('lessonEditIn');
+      if(inp) inp.select();
+    });
+    on('[data-les-cancel]', function(){
+      var id = lessonEditId;
+      lessonEditId = null;
+      lessonsErr('');
+      renderLessons('[data-les-edit="' + id + '"]');
+    });
+    on('[data-les-save]', function(e){
+      if(refuseNewer()) return;
+      var id = e.currentTarget.getAttribute('data-les-save');
+      var inp = document.getElementById('lessonEditIn');
+      var title = String((inp && inp.value) || '').trim().slice(0, 60);
+      if(!title){
+        lessonsErr('اكتب اسم الدرس.', null);
+        if(inp){ inp.setAttribute('aria-invalid', 'true'); inp.focus(); }
+        return;
+      }
+      state = load();
+      var l = lessonById(state, id);
+      if(!l) return;
+      l.title = title;
+      l.upd = STORAGE.updNow();
+      lessonEditId = null;
+      lessonsErr('');
+      save(state);
+      renderLessons('[data-les-edit="' + id + '"]');
+    });
+    function move(id, dir){
+      if(refuseNewer()) return;
+      state = load();
+      var list = lessonsOf(state, lessonsSid), idx = -1, i;
+      for(i = 0; i < list.length; i++) if(list[i].id === id) idx = i;
+      var j = idx + dir;
+      if(idx < 0 || j < 0 || j >= list.length) return;
+      var a = list[idx], b = list[j];
+      if(Math.abs(a.ord - b.ord) < 0.001){
+        // F2: spacing collapsed — renormalise once, then swap.
+        for(i = 0; i < list.length; i++){ list[i].ord = (i + 1) * 1024; list[i].upd = STORAGE.updNow(); }
+      }
+      var tmp = a.ord; a.ord = b.ord; b.ord = tmp;
+      a.upd = STORAGE.updNow(); b.upd = STORAGE.updNow();
+      bumpDirty();
+      save(state);
+      lessonsAnnounce('اتنقل درس «' + a.title + '» ' + (dir < 0 ? 'لفوق' : 'لتحت'));
+      renderLessons('[data-les-' + (dir < 0 ? 'up' : 'down') + '="' + id + '"]');
+    }
+    on('[data-les-up]', function(e){ move(e.currentTarget.getAttribute('data-les-up'), -1); });
+    on('[data-les-down]', function(e){ move(e.currentTarget.getAttribute('data-les-down'), 1); });
+    on('[data-les-del]', function(e){
+      if(refuseNewer()) return;
+      var id = e.currentTarget.getAttribute('data-les-del');
+      state = load();
+      var l = lessonById(state, id);
+      if(!l) return;
+      // F2: sessions keep their minutes and their lid; the tombstone is what
+      // stops the lesson resurrecting from another tab, and undo unmarks it
+      // so history re-links to the exact record.
+      var rec = JSON.parse(JSON.stringify(l));
+      markGone(id);
+      state.lessons = (state.lessons || []).filter(function(x){ return x.id !== id; });
+      if(lessonEditId === id) lessonEditId = null;
+      bumpDirty();
+      save(state);
+      lastAction = { kind: 'restore-lesson', rec: rec, sid: lessonsSid };
+      closeSheet();
+      refreshScreen();
+      showToast('اتمسح الدرس', true);
+    });
+  }
+  function addLessonFromField(){
+    if(refuseNewer()) return;
+    var inp = document.getElementById('lessonAdd');
+    var title = String(inp.value || '').trim().slice(0, 60);
+    if(!title){ lessonsErr('اكتب اسم الدرس الأول.', 'lessonAdd'); return; }
+    state = load();
+    if(!state.lessons) state.lessons = [];
+    if(state.lessons.length >= 2000 || lessonsOf(state, lessonsSid).length >= 500){
+      lessonsErr('وصلت للحد الأقصى للدروس.', 'lessonAdd');
+      return;
+    }
+    state.lessons.push(makeLesson(state, lessonsSid, title));
+    lessonsErr('');
+    bumpDirty();
+    save(state);
+    inp.value = '';
+    renderLessons();
+    inp.focus();   // F2: Enter/add keeps focus for the next lesson
+    lessonsAnnounce('اتضاف درس «' + title + '»');
+  }
+  function addLessonsBulk(){
+    if(refuseNewer()) return;
+    var ta = document.getElementById('lessonBulk');
+    var lines = String(ta.value || '').split('\n');
+    state = load();
+    if(!state.lessons) state.lessons = [];
+    var added = 0, skipped = 0;
+    for(var i = 0; i < lines.length; i++){
+      var title = lines[i].trim().slice(0, 60);
+      if(!title){ if(lines[i].trim()) skipped++; continue; }
+      if(state.lessons.length >= 2000 || lessonsOf(state, lessonsSid).length >= 500){ skipped++; continue; }
+      state.lessons.push(makeLesson(state, lessonsSid, title));
+      added++;
+    }
+    if(!added){
+      lessonsErr('اكتب درس في كل سطر الأول.', 'lessonBulk');
+      return;
+    }
+    lessonsErr('');
+    bumpDirty();
+    save(state);
+    ta.value = '';
+    renderLessons();
+    var msg = 'اتضاف ' + lessonCount(added) + (skipped ? ' واتخطى ' + skipped : '');
+    lessonsAnnounce(msg);
+    showToast(msg);
+  }
+  (function(){
+    var addBtn = document.getElementById('lessonAddBtn');
+    if(addBtn) addBtn.addEventListener('click', addLessonFromField);
+    var addInp = document.getElementById('lessonAdd');
+    if(addInp) addInp.addEventListener('keydown', function(e){
+      if(e.key === 'Enter'){ e.preventDefault(); addLessonFromField(); }
+    });
+    var bulkBtn = document.getElementById('lessonBulkBtn');
+    if(bulkBtn) bulkBtn.addEventListener('click', addLessonsBulk);
+    var subjBtn = document.getElementById('subjLessons');
+    if(subjBtn) subjBtn.addEventListener('click', function(){
+      if(!subjEditId) return;
+      // F2: never silently drop unsaved subject edits to open lessons.
+      if(sheetDirty){ showToast('احفظ تعديلات المادة الأول'); return; }
+      openLessons(subjEditId);
+    });
+  })();
+
   /* ---------- subjects ---------- */
   var sheetSubj = document.getElementById('shSubj');
   var subjEditId = null, subjColor = COLORS[0];
@@ -6388,6 +6869,18 @@
     document.getElementById('subjWeeklyGoal').value = sub && sub.weeklyGoal ? String(sub.weeklyGoal) : '';
     subjColor = sub ? sub.color : COLORS[state.subjects.length % COLORS.length];
     buildSwatches();
+    // F2: lessons entry lives in the sheet too; a new/archived/old subject
+    // has none to open.
+    var lesBtn = document.getElementById('subjLessons');
+    if(lesBtn){
+      var lesSub = id ? subjectById(state, id) : null;
+      var showLes = !!(lesSub && !lesSub.archived && id !== OLD_SID);
+      lesBtn.classList.toggle('hidden', !showLes);
+      if(showLes){
+        var lp = lessonProgress(state, id);
+        setAr(lesBtn, lp.total ? 'الدروس · خلصت ' + lp.done + ' من ' + lp.total : 'ضيف دروس المادة');
+      }
+    }
     var del = document.getElementById('subjDel');
     if(sub){
       var used = state.sessions.filter(function(x){ return x.sid === sub.id; }).length;
@@ -6477,13 +6970,15 @@
       // breaks and no sessions was deleted outright and the normaliser then
       // re-pointed its break minutes to «مادة قديمة» — the minutes changed
       // owner, and the sentence the user approved was about sessions.
+      var subLessons = lessonsOf(st, sub.id);   // F2: warned about, tombstoned
       var usedS = st.sessions.filter(function(x){ return x.sid === sub.id; }).length;
       var usedB = st.breaks.filter(function(x){ return x.sid === sub.id; }).length;
       var used = usedS + usedB;
       if(used > 0){
         askConfirm({
           title: 'أرشفة المادة',
-          body: 'فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب السجلات في الإحصائيات.',
+          body: 'فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب السجلات في الإحصائيات.' +
+            (subLessons.length ? ' ودروسها (' + lessonCount(subLessons.length) + ') هتفضل معاها وترجع لما ترجّع المادة.' : ''),
           vals: { c: L(sesCount(usedS) + (usedB ? ' و' + brkCount(usedB) : '')), n: sub.name },
           yes: 'أرشفة',
           onYes: function(){
@@ -6502,14 +6997,18 @@
       }
       askConfirm({
         title: 'مسح المادة',
-        body: 'تمسح «{{n}}»؟ مفيش جلسات ولا استراحات متسجلة عليها.',
+        body: 'تمسح «{{n}}»؟ مفيش جلسات ولا استراحات متسجلة عليها.' +
+          (subLessons.length ? ' وهيتمسح معاها ' + lessonCount(subLessons.length) + '.' : ''),
         vals: { n: sub.name },
         yes: 'امسح',
         onYes: function(){
           // U-07: same ordering as the interval delete. A08: same gate.
           safetyGate('delete-subject', function(){
             markGone(subId);
+            // F2: lessons go with their subject, tombstoned like any record.
+            lessonsOf(load(), subId).forEach(function(l){ markGone(l.id); });
             var cur = load();
+            cur.lessons = (cur.lessons || []).filter(function(l){ return l.sid !== subId; });
             cur.subjects = cur.subjects.filter(function(x){ return x.id !== subId; });
             bumpDirty();
             save(cur);
@@ -6712,6 +7211,7 @@
     function totalsFor(sid){
       return { ms: allIdx.bySubj[sid] || 0, n: (allIdx.startedSubjCount && allIdx.startedSubjCount[sid]) || 0 };
     }
+    var lesAggSub = lessonAgg(state);   // F2: one pass, tick never recomputes
     var html = '<div class="wrap"><header class="nav">' +
       '<button class="navBack" type="button" id="subjBack">' + SVG.back + '<span>الرئيسية</span></button>' +
       '<h1 class="navTitle">المواد</h1>' + hdrTools() + '</header>' +
@@ -6728,7 +7228,9 @@
           '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
             (t.n || liveBase > 0 || (state.active && state.active.type === 'study' && state.active.sid === s.id) ? sesCount(t.n) + ' · <span id="subjAll_' + esc(s.id) + '" data-base="' + liveBase + '">' + fmtDur(t.ms) + '</span>' : 'لسه مفيش جلسات') +
             (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') + '</div></div>' +
-          '<div class="dur" style="font-size:12.5px;color:var(--accent)">تعديل ‹</div>' +
+          '<button class="lesBtn" type="button" data-lessons="' + esc(s.id) + '" aria-label="دروس ' + esc(s.name) + '">' +
+            (lesAggSub[s.id] && lesAggSub[s.id].total ? 'الدروس ' + lesAggSub[s.id].done + '/' + lesAggSub[s.id].total : 'الدروس') +
+          '</button><div class="dur" style="font-size:12.5px;color:var(--accent)">تعديل ‹</div>' +
         '</div>';
       }
     }
@@ -6767,13 +7269,24 @@
           }
           openSubjectSheet(id);
         }
-        row.addEventListener('click', go);
+        row.addEventListener('click', function(e){
+          if(e.target && e.target.closest && e.target.closest('[data-lessons]')) return;
+          go();
+        });
         row.addEventListener('keydown', function(e){
+          if(e.target !== row) return;
           if(e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
           e.preventDefault();
           go();
         });
       })(rows[r]);
+    }
+    var lesBtns = app.querySelectorAll('[data-lessons]');
+    for(var lb = 0; lb < lesBtns.length; lb++){
+      lesBtns[lb].addEventListener('click', function(e){
+        e.stopPropagation();
+        openLessons(e.currentTarget.getAttribute('data-lessons'));
+      });
     }
     startTick();
   }
@@ -6939,6 +7452,47 @@
       settings: canonSettingsFull(settings)
     });
   }
+  // F2: canon 5 = canon 4 + lessons + lid (session and active) + extended
+  // counts. Exams join in Stage C under the same declared-version rule; this
+  // stage writes exams: [] explicitly, so the shape here is exactly what
+  // this build writes and applies — nothing applied sits outside the checksum.
+  function canonRec5(r){
+    var o = { id: r.id, sid: r.sid, s: r.s, e: r.e };
+    if(r.note) o.note = r.note;
+    if(r.lid) o.lid = r.lid;
+    if(r.upd) o.upd = r.upd;
+    return o;
+  }
+  function canonLesson(x){
+    return { id: x.id, sid: x.sid, title: x.title, status: x.status, ord: x.ord,
+      createdAt: x.createdAt || 0, upd: x.upd || 0, doneAt: x.doneAt || null };
+  }
+  function canonActive5(a){
+    var base = canonActive(a);
+    if(!base) return null;
+    base.push((a && typeof a.lid === 'string' && a.lid) ? a.lid : '');
+    return base;
+  }
+  function canonicalStateV5(st, dg, wg, active, settings, clearedAt, counts, schema){
+    var c = (counts && typeof counts === 'object') ? counts : {};
+    function cnt(v){ var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0; return x < 0 ? 0 : x; }
+    return JSON.stringify({
+      canon: 5,
+      schema: (typeof schema === 'number' && isFinite(schema)) ? schema : SCHEMA,
+      clearedAt: STORAGE.numStamp(clearedAt, 0),
+      counts: { subjects: cnt(c.subjects), sessions: cnt(c.sessions), breaks: cnt(c.breaks),
+        lessons: cnt(c.lessons), exams: cnt(c.exams) },
+      subjects: st.subjects.map(canonSubj4),
+      sessions: st.sessions.map(canonRec5),
+      breaks: st.breaks.map(canonRec4),
+      lessons: (st.lessons || []).map(canonLesson),
+      exams: [],
+      dayGoal: dg || null,
+      weekGoal: wg || null,
+      active: canonActive5(active),
+      settings: canonSettingsFull(settings)
+    });
+  }
   function canonicalStateV111(st, dg){
     return JSON.stringify({
       subjects: st.subjects.map(function(x){ return canonSubj(x, false); }),
@@ -6976,6 +7530,28 @@
             ',"weekGoal":' + JSON.stringify(wg || null) +
             ',"active":' + JSON.stringify(canonActive(active)) +
             ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}';
+        });
+      });
+    });
+  }
+  // F2: chunked canon 5, byte-identical to canonicalStateV5.
+  function canonicalStateV5Chunked(st, dg, wg, active, settings, clearedAt, counts, schema){
+    var c = (counts && typeof counts === 'object') ? counts : {};
+    function cnt(v){ var x = typeof v === 'number' && isFinite(v) ? Math.round(v) : 0; return x < 0 ? 0 : x; }
+    var head = '{"canon":5,"schema":' + JSON.stringify((typeof schema === 'number' && isFinite(schema)) ? schema : SCHEMA) +
+      ',"clearedAt":' + JSON.stringify(STORAGE.numStamp(clearedAt, 0)) +
+      ',"counts":{"subjects":' + cnt(c.subjects) + ',"sessions":' + cnt(c.sessions) + ',"breaks":' + cnt(c.breaks) +
+      ',"lessons":' + cnt(c.lessons) + ',"exams":' + cnt(c.exams) + '},"subjects":';
+    return stringifyArrayChunked(st.subjects, canonSubj4).then(function(subj){
+      return stringifyArrayChunked(st.sessions, canonRec5).then(function(sess){
+        return stringifyArrayChunked(st.breaks, canonRec4).then(function(brk){
+          return stringifyArrayChunked(st.lessons || [], canonLesson).then(function(les){
+            return head + subj + ',"sessions":' + sess + ',"breaks":' + brk + ',"lessons":' + les + ',"exams":[]' +
+              ',"dayGoal":' + JSON.stringify(dg || null) +
+              ',"weekGoal":' + JSON.stringify(wg || null) +
+              ',"active":' + JSON.stringify(canonActive5(active)) +
+              ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}';
+          });
         });
       });
     });
@@ -7028,7 +7604,7 @@
     // make a tampered file verify under a weaker shape. Files with no
     // declared version are the pre-canon legacy shapes only.
     var declared = data.canon;
-    if(declared !== undefined && declared !== 2 && declared !== 3 && declared !== 4)
+    if(declared !== undefined && declared !== 2 && declared !== 3 && declared !== 4 && declared !== 5)
       return Promise.resolve({ ok: false, why: 'tampered' });
     // S1.5: applied values must already be in range and integral. Clamping
     // them into the canonical form let tampering that normalises to the
@@ -7041,11 +7617,60 @@
       if(!data.settings || typeof data.settings !== 'object') return Promise.resolve({ ok: false, why: 'tampered' });
       var applied = settingsFromBackup(data.settings), sk;
       for(sk in data.settings){
-        if(sk === 'v'){ if(declared === 4 && data.settings.v !== 1) return Promise.resolve({ ok: false, why: 'tampered' }); continue; }
-        if(!(sk in settingsDefaults())){ if(declared === 4) return Promise.resolve({ ok: false, why: 'tampered' }); continue; }
+        if(sk === 'v'){ if((declared === 4 || declared === 5) && data.settings.v !== 1) return Promise.resolve({ ok: false, why: 'tampered' }); continue; }
+        if(!(sk in settingsDefaults())){ if(declared === 4 || declared === 5) return Promise.resolve({ ok: false, why: 'tampered' }); continue; }
         if(applied[sk] === undefined || applied[sk] !== data.settings[sk])
           return Promise.resolve({ ok: false, why: 'tampered' });
       }
+    }
+    if(declared === 5){
+      if(data.app !== 'mzakerati' || data.v !== 1) return Promise.resolve({ ok: false, why: 'tampered' });
+      if(!intOk(data.schema, 1, SCHEMA)) return Promise.resolve({ ok: false, why: 'tampered' });
+      var c5 = data.counts;
+      if(!c5 || !intOk(c5.subjects, 0, 1e9) || !intOk(c5.sessions, 0, 1e9) || !intOk(c5.breaks, 0, 1e9) ||
+         !intOk(c5.lessons, 0, 1e9) || !intOk(c5.exams, 0, 1e9))
+        return Promise.resolve({ ok: false, why: 'tampered' });
+      // F2: counts match the normalised state AND the raw arrays; a record
+      // normalisation would drop must not verify under the original hash.
+      if(c5.subjects !== norm.subjects.length || c5.sessions !== norm.sessions.length ||
+         c5.breaks !== norm.breaks.length || c5.lessons !== (norm.lessons || []).length || c5.exams !== 0)
+        return Promise.resolve({ ok: false, why: 'tampered' });
+      if(!Array.isArray(data.subjects) || !Array.isArray(data.sessions) || !Array.isArray(data.breaks) ||
+         !Array.isArray(data.lessons) || !Array.isArray(data.exams) ||
+         c5.subjects !== data.subjects.length || c5.sessions !== data.sessions.length ||
+         c5.breaks !== data.breaks.length || c5.lessons !== data.lessons.length || c5.exams !== data.exams.length)
+        return Promise.resolve({ ok: false, why: 'tampered' });
+      // F2: applied values already in range and integral — no clamp-then-verify.
+      var lists5 = [data.subjects, data.sessions, data.breaks, data.lessons], li5, ri5;
+      for(li5 = 0; li5 < lists5.length; li5++){
+        for(ri5 = 0; ri5 < lists5[li5].length; ri5++){
+          var rec5 = lists5[li5][ri5];
+          if(rec5 && rec5.upd !== undefined && !intOk(rec5.upd, 0, 1e15))
+            return Promise.resolve({ ok: false, why: 'tampered' });
+        }
+      }
+      for(var lj = 0; lj < data.lessons.length; lj++){
+        var lr = data.lessons[lj];
+        if(!lr || typeof lr !== 'object' || typeof lr.id !== 'string' || !lr.id || lr.id.length > 24 ||
+           typeof lr.sid !== 'string' || !lr.sid ||
+           typeof lr.title !== 'string' || !lr.title.trim() || lr.title !== lr.title.trim() || lr.title.length > 60 ||
+           (lr.status !== 'todo' && lr.status !== 'doing' && lr.status !== 'done' && lr.status !== 'review') ||
+           typeof lr.ord !== 'number' || !isFinite(lr.ord) ||
+           !intOk(lr.createdAt, 0, 1e15) ||
+           !(lr.doneAt === null || intOk(lr.doneAt, 0, 1e15)) ||
+           (lr.status === 'done' && !intOk(lr.doneAt, 0, 1e15)) ||
+           (lr.status !== 'done' && lr.doneAt !== null))
+          return Promise.resolve({ ok: false, why: 'tampered' });
+      }
+      for(var sj5 = 0; sj5 < data.sessions.length; sj5++){
+        var sr5 = data.sessions[sj5];
+        if(sr5 && sr5.lid !== undefined &&
+           (typeof sr5.lid !== 'string' || !sr5.lid || sr5.lid.length > 24))
+          return Promise.resolve({ ok: false, why: 'tampered' });
+      }
+      if(data.active && data.active.lid !== undefined &&
+         (typeof data.active.lid !== 'string' || !data.active.lid || data.active.lid.length > 24))
+        return Promise.resolve({ ok: false, why: 'tampered' });
     }
     if(declared === 4){
       if(data.app !== 'mzakerati' || data.v !== 1) return Promise.resolve({ ok: false, why: 'tampered' });
@@ -7083,6 +7708,7 @@
         return want === hex ? { ok: true, legacy: !!legacy } : { ok: false, why: 'tampered' };
       });
     }
+    if(declared === 5) return check(canonicalStateV5(norm, dg, wg, data.active, data.settings, clearedAt, data.counts, data.schema));
     if(declared === 4) return check(canonicalStateV4(norm, dg, wg, data.active, data.settings, clearedAt, data.counts, data.schema));
     if(declared === 3) return check(canonicalStateV3(norm, dg, wg, data.active, data.settings, clearedAt));
     if(declared === 2){
@@ -7150,6 +7776,7 @@
   function copyRecOut(r){
     var o = { id: r.id, sid: r.sid, s: r.s, e: r.e };
     if(r.note) o.note = r.note;
+    if(r.lid) o.lid = r.lid;
     // R1.5: the record stamp travels with the file. It was dropped here, so no
     // checksum could cover it and an edited `upd` decided the merge after import.
     if(r.upd) o.upd = r.upd;
@@ -7174,15 +7801,16 @@
         // wrote no such field, which is how their files are still recognised.
         // A08: 3 adds the clear stamp to the covered fields. R1.5: 4 adds the
         // record stamps, the applied settings and the counts.
-        canon: 4,
+        canon: 5,   // F2: 5 adds lessons, lid and the extended counts
         // v15: the file says which build made it and how much it holds, so an
         // import from a future version can be refused politely instead of
         // landing half-understood.
         schema: SCHEMA, appVersion: APP_VERSION,
         exportedAt: new Date().toISOString(),
-        counts: { subjects: st.subjects.length, sessions: st.sessions.length, breaks: st.breaks.length },
+        counts: { subjects: st.subjects.length, sessions: st.sessions.length, breaks: st.breaks.length, lessons: (st.lessons || []).length, exams: 0 },
         subjects: st.subjects.map(copySubjOut), sessions: st.sessions.map(copyRecOut), breaks: st.breaks.map(copyRecOut),
-        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note } : null,
+        lessons: (st.lessons || []).map(canonLesson), exams: [],
+        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid } : null,
         // A08: the clear stamp travels with the file, so restoring a backup
         // cannot bring back a timer this build had already closed.
         clearedAt: STORAGE.numStamp(st.clearedAt, 0),
@@ -7254,7 +7882,7 @@
       showToast('المتصفح ده مش بيدعم بصمة الملف — النسخة هتتحفظ من غير تحقق');
       return writeOut(null);
     }
-    return canonicalStateV4Chunked(canonState, body.dayGoal, body.weekGoal, body.active, body.settings, body.clearedAt, body.counts, SCHEMA)
+    return canonicalStateV5Chunked(canonState, body.dayGoal, body.weekGoal, body.active, body.settings, body.clearedAt, body.counts, SCHEMA)
     .then(function(canon){ return sha256Hex(canon); }).then(function(hex){
       if(!hex) showToast('مش قادر أحسب بصمة الملف — النسخة هتتحفظ من غير تحقق');
       return writeOut(hex);
@@ -7372,7 +8000,7 @@
           var clean = settingsFromBackup(data.settings);
           // S1.5: an older canonical shape only covered some settings;
           // only covered fields are applied from such a file.
-          var covered = data.canon === 4 ? null
+          var covered = (data.canon === 4 || data.canon === 5) ? null
             : { dayGoal: 1, weekGoal: 1, mute: 1, snooze: 1, bannerDismiss: 1 };
           for(sk in clean) if(!covered || covered[sk]) pendingPatch[sk] = clean[sk];
         }else if(data && typeof data.dayGoal === 'number' && data.dayGoal > 0 && data.dayGoal <= 1440){
@@ -7424,6 +8052,7 @@
         if(d.capped){ rows.unshift({ k: 'زيادة عن الحد الأقصى', v: d.capped }); }
         if(d.orphanSubject) rows.push({ k: 'جلسات من غير مادة (اتحفظت في «مادة قديمة»)', v: d.orphanSubject });
         if(d.duplicate) rows.push({ k: 'سجلات بنفس الرقم (اتصلّح رقمها)', v: d.duplicate });
+        if(d.lessons) rows.push({ k: 'دروس مش صالحة اتشالت', v: d.lessons });
       }
       if(data && data.counts && typeof data.counts === 'object'){
         var real = { sessions: s.sessions.length, breaks: s.breaks.length, subjects: s.subjects.length };
@@ -7990,6 +8619,19 @@
         return;
       }
       hideToast();
+      return;
+    }
+    if(lastAction.kind === 'restore-lesson'){
+      // F2: exact record back, tombstone lifted — session lids re-link.
+      var rl = lastAction.rec;
+      unmarkGone(rl.id);
+      state = load();
+      if(!state.lessons) state.lessons = [];
+      if(!lessonById(state, rl.id)) state.lessons.push(rl);
+      save(state);
+      refreshScreen();
+      hideToast();
+      showToast('رجع الدرس');
       return;
     }
     if(lastAction.kind === 'restore'){
@@ -9010,9 +9652,9 @@
       add('s4-activity-scan-equivalence', viaScan.total === viaItems.total && viaScan.rows.length === viaItems.rows.length,
         'scan total ' + viaScan.total + ' vs items total ' + viaItems.total);
       var body = { subjects: fx.subjects, sessions: fx.sessions, breaks: [] };
-      return canonicalStateV4Chunked(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0 }, SCHEMA)
+      return canonicalStateV5Chunked(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0, lessons: 0, exams: 0 }, SCHEMA)
         .then(function(chunked){
-          var sync = canonicalStateV4(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0 }, SCHEMA);
+          var sync = canonicalStateV5(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0, lessons: 0, exams: 0 }, SCHEMA);
           add('s4-export-chunk-equality', chunked === sync, 'chunked canonical ' + chunked.length + ' bytes, sync ' + sync.length);
           return listSnapshots();
         }).then(function(snaps){
@@ -9736,7 +10378,7 @@
         var counts = { subjects: 1, sessions: 1, breaks: 0 };
         state = st; store = st; mem = st;
         var b = exportBody();
-        var carries = !!(b && b.canon === 4 && b.sessions[0] && b.sessions[0].upd === 1700000600000 && b.subjects[0].upd === 1700000000000);
+        var carries = !!(b && b.canon === 5 && b.sessions[0] && b.sessions[0].upd === 1700000600000 && b.subjects[0].upd === 1700000000000);
         var body = { app: 'mzakerati', v: 1, canon: 4, schema: SCHEMA, counts: counts,
           subjects: st.subjects, sessions: st.sessions, breaks: [], active: null,
           clearedAt: 0, dayGoal: 60, weekGoal: 600, settings: settings };
@@ -9912,6 +10554,132 @@
         add('s1-csv-hydration-guard', src.indexOf('!hydrated') > -1,
           'doExportCsv checks hydration before reading the mirror');
       });
+    });
+
+    // F2: lesson normalisation — caps, enum, bad sid, title, ord, doneAt, ids.
+    step(function(){
+      var many = [], i;
+      for(i = 0; i < 501; i++) many.push({ id: 'c' + i, sid: 's1', title: 'درس ' + i, status: 'todo', ord: (i + 1) * 1024, createdAt: 1, upd: 1, doneAt: null });
+      var raw = { v: 4, subjects: oneSubj(), sessions: [], breaks: [], active: null, lessons: many.concat([
+        { id: 'bad1', sid: 'nope', title: 'يتيم', status: 'todo', ord: 1, createdAt: 1, upd: 1, doneAt: null },
+        { id: 'bad2', sid: OLD_SID, title: 'قديم', status: 'todo', ord: 1, createdAt: 1, upd: 1, doneAt: null },
+        { id: 'bad3', sid: 's1', title: '   ', status: 'todo', ord: 1, createdAt: 1, upd: 1, doneAt: null }
+      ]) };
+      var norm = STORAGE.normalize(raw);
+      var st2 = STORAGE.normalizeState({ v: 4, subjects: oneSubj(), breaks: [], active: null,
+        sessions: [{ id: 'x1', sid: 's1', s: 1700000000000, e: 1700003600000, upd: 1, lid: 's1' }],
+        lessons: [
+          { id: 's1', sid: 's1', title: '  عنوان طويل ' + new Array(70).join('ا') + '  ', status: 'weird', ord: 'x', createdAt: 5, upd: 5, doneAt: 9 },
+          { id: 'd1', sid: 's1', title: 'خلص', status: 'done', ord: 2048, createdAt: 5, upd: 6, doneAt: null }
+        ] });
+      var first = st2.lessons[0], done = st2.lessons[1];
+      var ok = norm.state.lessons.length === 500 && norm.report.dropped.lessons >= 4 &&
+        first.id !== 's1' && st2.sessions[0].lid === first.id &&
+        first.status === 'todo' && first.doneAt === null && first.title.length === 60 &&
+        first.ord > 0 && done.doneAt === 6;
+      add('f2-lesson-normalize', ok,
+        'per-subject cap kept ' + norm.state.lessons.length + '/501, dropped ' + norm.report.dropped.lessons +
+        '; id collision repaired to ' + first.id + ' and lid followed; enum/title/ord/doneAt normalised');
+    });
+
+    // F2: a tombstoned lesson stays deleted through merge, undo restores it.
+    step(function(){
+      return scratch(function(){
+        var les = { id: 'L1', sid: 's1', title: 'درس', status: 'doing', ord: 1024, createdAt: 1, upd: 2, doneAt: null };
+        var a = STORAGE.emptyState(); a.subjects = oneSubj(); a.lessons = [JSON.parse(JSON.stringify(les))];
+        var b = STORAGE.emptyState(); b.subjects = oneSubj(); b.lessons = [];
+        markGone('L1');
+        var m1 = mergeStates(a, b, 0), m2 = mergeStates(b, a, 0);
+        var goneOk = !m1.lessons.length && !m2.lessons.length &&
+          !applyTombstones(JSON.parse(JSON.stringify(a))).lessons.length;
+        unmarkGone('L1');
+        var m3 = mergeStates(b, a, 0);
+        var backOk = m3.lessons.length === 1 && m3.lessons[0].id === 'L1' &&
+          m3.lessons[0].ord === 1024 && m3.lessons[0].status === 'doing';
+        add('f2-lesson-merge-tombstone', goneOk && backOk,
+          'tombstoned lesson absent after merge both ways: ' + goneOk +
+          '; exact record back after unmark: ' + backOk);
+      });
+    });
+
+    // F2: old states gain an empty lessons array; dangling/cross-subject lid
+    // is kept in storage and reads as no lesson.
+    step(function(){
+      var old = STORAGE.normalizeState({ v: 3, subjects: oneSubj(), breaks: [], active: null,
+        sessions: [{ id: 'x1', sid: 's1', s: 1700000000000, e: 1700003600000, upd: 1 }] });
+      var st = STORAGE.normalizeState({ v: 4,
+        subjects: oneSubj().concat([{ id: 's2', name: 'فيزياء', color: '#7fb3e8', goal: null, weeklyGoal: null, archived: false, upd: 1 }]),
+        breaks: [], lessons: [{ id: 'L1', sid: 's2', title: 'درس', status: 'todo', ord: 1024, createdAt: 1, upd: 1, doneAt: null }],
+        sessions: [
+          { id: 'x1', sid: 's1', s: 1700000000000, e: 1700003600000, upd: 1, lid: 'L1' },
+          { id: 'x2', sid: 's1', s: 1700007200000, e: 1700010800000, upd: 1, lid: 'ghost' },
+          { id: 'x3', sid: 's2', s: 1700014400000, e: 1700018000000, upd: 1, lid: 'L1' }
+        ],
+        active: { type: 'study', sid: 's2', s: Date.now() - 60000, lid: 'L1', upd: 1 } });
+      var ok = old.v === SCHEMA && Array.isArray(old.lessons) && !old.lessons.length &&
+        st.sessions[0].lid === 'L1' && !lessonFor(st, 's1', 'L1') &&
+        st.sessions[1].lid === 'ghost' && !lessonFor(st, 's1', 'ghost') &&
+        !!lessonFor(st, 's2', 'L1') && st.active.lid === 'L1';
+      add('f2-lid-compat', ok,
+        'v3 state -> v' + old.v + ' with lessons []; cross-subject and dangling lid kept in storage, read as null; valid lid reads');
+    });
+
+    // F2: canon 5 round-trips, canon 4 still verifies, tamper/downgrade refuse.
+    step(function(){
+      var st = STORAGE.emptyState();
+      st.subjects = oneSubj();
+      st.lessons = [{ id: 'L1', sid: 's1', title: 'درس', status: 'done', ord: 1024, createdAt: 1, upd: 2, doneAt: 2 }];
+      st.sessions = [{ id: 'x1', sid: 's1', s: 1700000000000, e: 1700003600000, upd: 1, lid: 'L1' }];
+      var counts5 = { subjects: 1, sessions: 1, breaks: 0, lessons: 1, exams: 0 };
+      var body5 = { app: 'mzakerati', v: 1, canon: 5, schema: SCHEMA, counts: counts5,
+        subjects: st.subjects, sessions: st.sessions, breaks: [], lessons: st.lessons, exams: [],
+        active: null, clearedAt: 0, dayGoal: null, weekGoal: null, settings: { v: 1 } };
+      var norm5 = STORAGE.normalizeState(body5);
+      return canonicalStateV5Chunked(norm5, null, null, null, { v: 1 }, 0, counts5, SCHEMA).then(function(chunked){
+        var sync = canonicalStateV5(norm5, null, null, null, { v: 1 }, 0, counts5, SCHEMA);
+        return sha256Hex(sync).then(function(hex){
+          body5.integrity = 'sha256-' + hex;
+          return verifyImport(body5).then(function(good){
+            var tampered = JSON.parse(JSON.stringify(body5));
+            tampered.lessons[0].title = 'معدّل';
+            return verifyImport(tampered).then(function(bad){
+              var down = JSON.parse(JSON.stringify(body5));
+              down.canon = 4;
+              return verifyImport(down).then(function(downRes){
+                var counts4 = { subjects: 1, sessions: 1, breaks: 0 };
+                var body4 = { app: 'mzakerati', v: 1, canon: 4, schema: 3, counts: counts4,
+                  subjects: st.subjects, sessions: [{ id: 'x1', sid: 's1', s: 1700000000000, e: 1700003600000, upd: 1 }],
+                  breaks: [], active: null, clearedAt: 0, dayGoal: null, weekGoal: null, settings: { v: 1 } };
+                var norm4 = STORAGE.normalizeState(body4);
+                return sha256Hex(canonicalStateV4(norm4, null, null, null, { v: 1 }, 0, counts4, 3)).then(function(hex4){
+                  body4.integrity = 'sha256-' + hex4;
+                  return verifyImport(body4).then(function(oldOk){
+                    add('f2-backup-canon5',
+                      chunked === sync && good.ok === true && bad.ok === false &&
+                      downRes.ok === false && oldOk.ok === true,
+                      'chunked==sync: ' + (chunked === sync) + ', canon5 verifies: ' + good.ok +
+                      ', tampered lesson refused: ' + !bad.ok + ', downgrade to 4 refused: ' + !downRes.ok +
+                      ', canon4 file still verifies: ' + oldOk.ok);
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // F2: a schema-3 reader meets a v4 record. Simulated at the
+    // normalisation/meta level — no second build runs here; the mechanism
+    // (srcVer > SCHEMA -> newer, state null, read-only) is the same code path
+    // the old build would take, exercised with a v5 record against this build.
+    step(function(){
+      var future = STORAGE.normalize({ v: SCHEMA + 1, subjects: oneSubj(), sessions: [], breaks: [],
+        lessons: [{ id: 'L1', sid: 's1', title: 'درس', status: 'todo', ord: 1024, createdAt: 1, upd: 1, doneAt: null }],
+        active: null });
+      var oldReaderSeesNewer = 4 > 3;   // the v24.8.16 SCHEMA against this record
+      add('f2-schema-readonly', !!(future && future.newer === true && future.state === null && oldReaderSeesNewer),
+        'simulated at normalisation/meta level (no second build): newer record -> newer:true, state null, nothing rewritten');
     });
 
     return chain;
@@ -11314,7 +12082,7 @@
       // must declare intent, period and subject (null included) and the exact
       // chips; a missing field, an unknown fixture, or any xfail is a failure.
       var now = new Date(2026, 11, 19, 23, 30).getTime(), pass = 0, fails = [];
-      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1 };
+      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1, F12: 1 };
       function has(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
       function checkTurn(t, r, label){
         var bad = [];
@@ -11635,7 +12403,7 @@
         dayGoal: dayGoal, dayKey: dayKey, dirtyCount: dirtyCount, doExport: doExport, esc: esc, findOverlaps: findOverlaps, fmtClock: fmtClock, fmtDayLong: fmtDayLong, fmtDayShort: fmtDayShort, fmtDur: fmtDur, fmtTime: fmtTime, haptic: haptic,
         getRev: function(){ return rev; },
         hourLabel: hourLabel, lastExport: lastExport, load: load, midnight: midnight, minCount: minCount, openGoalSheet: openGoalSheet, openSessions: openSessions, openSheet: openSheet, openStats: openStats, openSubjects: openSubjects, parseDay: parseDay, pctTxt: pctTxt,
-        periodStats: periodStats, rangeOf: rangeOf, restPerHourMs: restPerHourMs, sesCount: sesCount, setTarget: setTarget, startOfWeek: startOfWeek, startSubject: startSubject, stopAll: stopAll, streaks: streaks, subjCount: subjCount, subjectName: subjectName, toggleBreak: toggleBreak, weekGoal: weekGoal
+        periodStats: periodStats, rangeOf: rangeOf, restPerHourMs: restPerHourMs, sesCount: sesCount, setTarget: setTarget, startOfWeek: startOfWeek, startSubject: startSubject, openLessons: openLessons, stopAll: stopAll, streaks: streaks, subjCount: subjCount, subjectName: subjectName, toggleBreak: toggleBreak, weekGoal: weekGoal
       });
     }
   }catch(e){
