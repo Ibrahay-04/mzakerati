@@ -77,7 +77,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.22';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.23';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -619,7 +619,9 @@
     return { done: done, total: list.length, review: review };
   }
   // F2: one aggregate pass per render, never a scan per card or per row.
+  var lessonAggCache = { rev: -1, map: null };
   function lessonAgg(st){
+    if(st && st === store && lessonAggCache.rev === rev && lessonAggCache.map) return lessonAggCache.map;
     var map = Object.create(null), list = (st && st.lessons) || [];
     for(var i = 0; i < list.length; i++){
       var a = map[list[i].sid] || (map[list[i].sid] = { done: 0, total: 0, review: 0 });
@@ -627,6 +629,7 @@
       if(list[i].status === 'done') a.done++;
       else if(list[i].status === 'review') a.review++;
     }
+    if(st && st === store) lessonAggCache = { rev: rev, map: map };
     return map;
   }
   /* ---------- F1: exams & countdown planner ----------
@@ -928,7 +931,8 @@
     if(step >= 5 && due === null) return 'خلصت مراجعاته';
     if(due === null) return null;
     var today = midnight(now);
-    if(l.status === 'done' && due <= today) return 'المراجعة مستحقة النهاردة';
+    if(l.status !== 'done') return 'المراجعة متوقفة';   // L04: no past date as "next"
+    if(due <= today) return 'المراجعة مستحقة النهاردة';
     if(due === addDays(today, 1)) return 'المراجعة الجاية بكرة';
     return 'المراجعة الجاية ' + fmtDayShort(due);
   }
@@ -4964,7 +4968,7 @@
     if((el = document.getElementById('btnAllReviews'))) el.addEventListener('click', openReviews);
     if((el = document.getElementById('btnAllExams'))) el.addEventListener('click', function(){ openExams(null); });
     if((el = document.getElementById('btnExams'))) el.addEventListener('click', function(){ openExams(null); });
-    if((el = document.getElementById('btnSessions'))) el.addEventListener('click', openSessions);
+    if((el = document.getElementById('btnSessions'))) el.addEventListener('click', function(){ openSessions(false); });   // U01: event is not keepFilter
     if((el = document.getElementById('btnSubjects'))) el.addEventListener('click', openSubjects);
     if((el = document.getElementById('btnManage'))) el.addEventListener('click', openSubjects);
     if((el = document.getElementById('btnFirstSubj'))) el.addEventListener('click', function(){ openSubjectSheet(null); });
@@ -5888,7 +5892,7 @@
       renderStats();
     });
     document.getElementById('stBack').addEventListener('click', backToHome);
-    document.getElementById('stBack2').addEventListener('click', render);
+    document.getElementById('stBack2').addEventListener('click', backToHome);   // U03: consume history entry
     document.getElementById('stCopy').addEventListener('click', function(){ copySummary(state, cmp, stk, statsKind); });
     var shotBtn = document.getElementById('stShot');
     if(shotBtn) shotBtn.addEventListener('click', function(){
@@ -6381,7 +6385,7 @@
 
   /* ---------- interval sheet (add / edit a past session or break) ---------- */
   var sheetSes = document.getElementById('shSes');
-  var sesMode = 'study', sesEditId = null, sesPickSid = null, sesPickLid = null, sesForce = false, sesClashKey = null;
+  var sesMode = 'study', sesEditId = null, sesPickSid = null, sesPickLid = null, sesForce = false, sesForceAmbig = false, sesClashKey = null;
   var sesOrigLid = null, sesOrigSid = null, sesLidTouched = false;   // L02
   var sesOrig = null;             // C04: the record being edited, seconds included
   var sesErr = document.getElementById('sesErr');
@@ -6430,7 +6434,7 @@
     // cut the seconds off the record. The original is kept here and its seconds
     // are put back when the fields still say what they said.
     sesOrig = null;
-    sesForce = false;
+    sesForce = false; sesForceAmbig = false;
     sesErr.textContent = '';
     var rec = null;
     if(id){
@@ -6560,6 +6564,12 @@
        +tm[1] === new Date(sesOrig.e).getHours() && +tm[2] === new Date(sesOrig.e).getMinutes()){
       st = sesOrig.s; en = sesOrig.e;
     }else if(en <= st){ liE = localInstant(y, mo, da + 1, +tm[1], +tm[2], sesOrig && sesOrig.e); en = liE.ms; crossed = true; }
+    if(sesEditId && sesOrig){
+      var os2 = new Date(sesOrig.s), oe2 = new Date(sesOrig.e);
+      if(midnight(sesOrig.s) === new Date(y, mo, da).getTime() && +fm[1] === os2.getHours() && +fm[2] === os2.getMinutes()) st = sesOrig.s;
+      var endDay2 = new Date(y, mo, da + (crossed ? 1 : 0)).getTime();
+      if(midnight(sesOrig.e) === endDay2 && +tm[1] === oe2.getHours() && +tm[2] === oe2.getMinutes()) en = sesOrig.e;
+    }
     if(liS.gap || liE.gap){ setAr(el, 'الوقت ده مش موجود في اليوم ده بسبب تغيير الساعة — اختار وقت تاني.'); return; }
     if(en <= st){ setAr(el, 'المدة المحسوبة: النهاية قبل البداية'); return; }
     setAr(el, 'المدة المحسوبة: ' + fmtDur(en - st) + (crossed ? ' (تعدّي منتصف الليل)' : '') +
@@ -6658,9 +6668,9 @@
     // clash is named first and only a second press on the SAME interval goes
     // through. Changing the times starts the check over.
     var clashKey = sesMode + '|' + got.s + '|' + got.e + '|' + (sid || '') + '|' + (got.ambig ? 'amb' : '');
-    if(got.ambig && (!sesForce || clashKey !== sesClashKey)){
+    if(got.ambig && (!sesForceAmbig || clashKey !== sesClashKey)){
       sesErr.textContent = got.ambig;
-      sesForce = true;
+      sesForceAmbig = true;   // U17: ambig confirm does not skip clash check
       sesClashKey = clashKey;
       return;
     }
@@ -6887,6 +6897,7 @@
     document.getElementById('goalClear').classList.toggle('hidden', !g && !w);
     openSheet(sheetGoal);
   }
+  function strictInt(raw){ return /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN; }   // U16
   function saveGoal(){
     if(refuseNewer()) return;
     if(refuseNewer()) return;
@@ -6896,11 +6907,11 @@
     // can never leave the daily goal cleared behind it.
     var dv = 0, wv = 0;
     if(raw){
-      dv = parseInt(raw, 10);
+      dv = strictInt(raw);
       if(!isFinite(dv) || dv <= 0 || dv > 1440){ showToast('الهدف من 1 لـ 1440 دقيقة'); return; }
     }
     if(wraw){
-      wv = parseInt(wraw, 10);
+      wv = strictInt(wraw);
       if(!isFinite(wv) || wv <= 0 || wv > 10080){ showToast('هدف الأسبوع من 1 لـ 10080 دقيقة'); return; }
     }
     if((dv || 0) !== dayGoal() || wv !== weekGoal()) bumpDirty();
@@ -7047,7 +7058,9 @@
   function popOwnHistory(){
     var top = histStack.pop();
     histDepth = histStack.length;
-    if(top) selfPopGens.push(top.gen);
+    // U04: popstate lands on the PREVIOUS entry, so record the gen we
+    // expect to land on (or -1 for the base entry), not the popped gen.
+    if(top) selfPopGens.push(histStack.length ? histStack[histStack.length - 1].gen : -1);
     try{ history.back(); return true; }
     catch(e){
       if(top){ histStack.push(top); histDepth = histStack.length; selfPopGens.pop(); }
@@ -7082,7 +7095,7 @@
   function requestClose(){
     var open = document.querySelector('.sheet.on');
     if(!open){ closeSheet(); return; }
-    if(!sheetDirty || !sheetHasInput(open)){ closeSheet(); return; }
+    if(!sheetDirty){ closeSheet(); return; }   // U05: clearing/date/button edits count too
     // v18 (I9): the flag was cleared before the question was asked, so one
     // "رجوع" left the sheet marked clean and the next stray tap threw the
     // typing away without asking again. Worse, the question itself opens
@@ -7118,8 +7131,8 @@
     if(appEl){ appEl.inert = true; appEl.setAttribute('aria-hidden', 'true'); }
     var fabEl = document.getElementById('botFab');
     if(fabEl){ fabEl.inert = true; fabEl.setAttribute('aria-hidden', 'true'); }
-    var toastEl2 = document.getElementById('toast'), updEl = document.getElementById('upd');
-    if(toastEl2){ toastEl2.inert = true; toastEl2.setAttribute('aria-hidden', 'true'); }
+    var updEl = document.getElementById('upd');
+    // L05: toast (undo) stays reachable above the sheet (z 60 > 50).
     if(updEl){ updEl.inert = true; updEl.setAttribute('aria-hidden', 'true'); }
     // D01: capture the invoking element BEFORE focus moves to the sheet
     // container; keep the original outside trigger when switching sheets.
@@ -7140,11 +7153,11 @@
     if(appEl0){ appEl0.inert = false; appEl0.removeAttribute('aria-hidden'); }
     var fabEl0 = document.getElementById('botFab');
     if(fabEl0){ fabEl0.inert = false; fabEl0.removeAttribute('aria-hidden'); }
-    var toastEl0 = document.getElementById('toast'), updEl0 = document.getElementById('upd');
-    if(toastEl0){ toastEl0.inert = false; toastEl0.removeAttribute('aria-hidden'); }
+    var updEl0 = document.getElementById('upd');
     if(updEl0){ updEl0.inert = false; updEl0.removeAttribute('aria-hidden'); }
+    var wasId = null;
     for(var i = 0; i < all.length; i++){
-      if(all[i].classList.contains('on')) wasOpen = true;
+      if(all[i].classList.contains('on')){ wasOpen = true; wasId = all[i].id; }
       all[i].classList.remove('on');
       all[i].setAttribute('aria-hidden', 'true');
       all[i].inert = true;
@@ -7167,15 +7180,17 @@
     // The data moved while this sheet was open; catch the screen up now that
     // the user is done with the form.
     if(pendingRemoteRefresh){ pendingRemoteRefresh = false; refreshScreen(); }
+    else if(wasId === 'shLessons' || wasId === 'shExams' || wasId === 'shReviews') refreshScreen();   // L06
   }
   // The Android back button: a sheet first, then a sub-screen, then the app.
   // Without this, back on a sheet exited the whole app, which is the most
   // common complaint about a web app installed on a home screen.
   window.addEventListener('popstate', function(e){
     var gen = e && e.state && typeof e.state.gen === 'number' ? e.state.gen : null;
-    // Our own history.back(): consume exactly the generation it was for.
-    if(gen !== null && selfPopGens.indexOf(gen) >= 0){
-      selfPopGens.splice(selfPopGens.indexOf(gen), 1);
+    // Our own history.back(): the landed gen matches the expectation.
+    var expect = gen === null ? -1 : gen;
+    if(selfPopGens.indexOf(expect) >= 0){
+      selfPopGens.splice(selfPopGens.indexOf(expect), 1);
       return;
     }
     if(popSelf){ popSelf = false; return; }
@@ -7189,7 +7204,23 @@
     }else if(histStack.length) histStack.pop();
     histDepth = histStack.length;
     var open = document.querySelector('.sheet.on');
-    if(open){ closeSheet(true); return; }
+    if(open){
+      // U06: Back must not bypass the discard question. Re-push the
+      // sheet entry and ask; «سيبه» closes through the normal path.
+      if(sheetDirty && open.id !== 'shConfirm'){
+        pushSheetHistory(open.id || 'sheet');
+        requestClose();
+        return;
+      }
+      if(open.id === 'shConfirm' && cfOnNo){
+        var noFn2 = cfOnNo;
+        cfOnYes = null; cfOnNo = null; cfOnAlt = null; cfGen++;
+        closeSheet(true);
+        try{ noFn2(); }catch(err){}
+        return;
+      }
+      closeSheet(true); return;
+    }
     if(screen !== 'home'){ render(); return; }
   });
 
@@ -7199,6 +7230,11 @@
     if(!e || !e.target) return;
     var sh = e.target.closest ? e.target.closest('.sheet.on') : null;
     if(sh) sheetDirty = true;
+  }, true);
+  document.addEventListener('click', function(e){
+    if(!e || !e.target || !e.target.closest) return;
+    var pick = e.target.closest('[data-pick],[data-lpick],[data-col],.seg button,.sw');
+    if(pick && pick.closest('.sheet.on')) sheetDirty = true;   // U05
   }, true);
   // Tab and Shift+Tab stay inside the open sheet; focus that escaped the sheet
   // is pulled back to its first control.
@@ -7486,6 +7522,12 @@
     bindLessons(box);
     if(focusSel){
       var f = box.querySelector(focusSel) || document.querySelector(focusSel);
+      if(f && f.disabled){
+        // L11: at the end of the list the move button disables; focus
+        // the opposite move button of the same row instead of body.
+        var row = f.closest ? f.closest('.lessonRow') : null;
+        f = row ? row.querySelector('[data-les-up]:not([disabled]),[data-les-down]:not([disabled])') : null;
+      }
       if(f && f.focus) f.focus();
     }
   }
@@ -7628,16 +7670,20 @@
     var lines = String(ta.value || '').split('\n');
     state = load();
     if(!state.lessons) state.lessons = [];
-    var added = 0, skipped = 0;
+    var added = 0, skipped = 0, truncated = 0;
+    var subjCount = lessonsOf(state, lessonsSid).length;   // L09: once, not per line
     for(var i = 0; i < lines.length; i++){
-      var title = lines[i].trim().slice(0, 60);
-      if(!title){ if(lines[i].trim()) skipped++; continue; }
-      if(state.lessons.length >= 2000 || lessonsOf(state, lessonsSid).length >= 500){ skipped++; continue; }
+      var rawTitle = lines[i].trim();
+      var title = rawTitle.slice(0, 60);
+      if(rawTitle.length > 60) truncated++;
+      if(!title){ continue; }
+      if(state.lessons.length >= 2000 || subjCount >= 500){ skipped++; continue; }
       state.lessons.push(makeLesson(state, lessonsSid, title));
+      subjCount++;
       added++;
     }
     if(!added){
-      lessonsErr('اكتب درس في كل سطر الأول.', 'lessonBulk');
+      lessonsErr(skipped ? 'وصلت للحد الأقصى للدروس.' : 'اكتب درس في كل سطر الأول.', 'lessonBulk');   // L10
       return;
     }
     lessonsErr('');
@@ -7645,7 +7691,7 @@
     save(state);
     ta.value = '';
     renderLessons();
-    var msg = 'اتضاف ' + lessonCount(added) + (skipped ? ' واتخطى ' + skipped : '');
+    var msg = 'اتضاف ' + lessonCount(added) + (skipped ? ' واتخطى ' + skipped : '') + (truncated ? ' واتقص ' + truncated + ' عنوان طويل' : '');
     lessonsAnnounce(msg);
     showToast(msg);
   }
@@ -7831,8 +7877,7 @@
     // F1: a duplicate is warned about, never silently doubled and never
     // hard-blocked — the user may really have two exams that day.
     var dup = state.exams.some(function(x){
-      return x.id !== examEditId && x.sid === sub.id && x.date === date &&
-        (x.title || '') === title;
+      return x.id !== examEditId && x.sid === sub.id && x.date === date;   // L07
     });
     if(dup && !confirmedDup){
       askConfirm({
@@ -7950,7 +7995,8 @@
   function buildSwatches(){
     var box = document.getElementById('swatches');
     box.innerHTML = COLORS.map(function(c){
-      return '<button class="sw' + (c === subjColor ? ' on' : '') + '" type="button" data-col="' + c + '" style="background:' + c + '" aria-label="لون ' + colorName(c) + '" aria-pressed="' + (c === subjColor ? 'true' : 'false') + '"></button>';
+      var sel = c.toUpperCase() === String(subjColor || '').toUpperCase();
+      return '<button class="sw' + (sel ? ' on' : '') + '" type="button" data-col="' + c + '" style="background:' + c + '" aria-label="لون ' + colorName(c) + '" aria-pressed="' + (sel ? 'true' : 'false') + '"></button>';
     }).join('');
     var btns = box.querySelectorAll('[data-col]');
     for(var i = 0; i < btns.length; i++){
@@ -8030,14 +8076,14 @@
     var goalRaw = String(document.getElementById('subjGoal').value || '').trim();
     var goal = null;
     if(goalRaw){
-      var g = parseInt(goalRaw, 10);
+      var g = strictInt(goalRaw);
       if(!isFinite(g) || g <= 0 || g > 1440){ setSubjErr('الهدف اليومي من 1 لـ 1440 دقيقة.', 'subjGoal'); return; }
       goal = g;
     }
     var wGoalRaw = String(document.getElementById('subjWeeklyGoal').value || '').trim();
     var wGoal = null;
     if(wGoalRaw){
-      var wgv = parseInt(wGoalRaw, 10);
+      var wgv = strictInt(wGoalRaw);
       if(!isFinite(wgv) || wgv <= 0 || wgv > 10080){ setSubjErr('الهدف الأسبوعي من 1 لـ 10080 دقيقة.', 'subjWeeklyGoal'); return; }
       wGoal = wgv;
     }
@@ -8157,7 +8203,20 @@
       try{ e.preventDefault(); }catch(err){}
       installEvt = e;
       var row = document.getElementById('dInstall');
-      if(row){ row.classList.remove('hidden'); var h = document.getElementById('dInstallHint'); if(h) setAr(h, 'دوس «ثبّت» واختار «تثبيت».'); }
+      if(row){
+        row.classList.remove('hidden');
+        var h = document.getElementById('dInstallHint'); if(h) setAr(h, 'دوس «ثبّت» واختار «تثبيت».');
+        if(!document.getElementById('dInstallBtn')){
+          var wrap = document.createElement('div'); wrap.className = 'dA';
+          var btn = document.createElement('button');
+          btn.type = 'button'; btn.className = 'pri'; btn.id = 'dInstallBtn'; btn.textContent = 'ثبّت';
+          btn.addEventListener('click', function(){
+            if(!installEvt) return;
+            try{ installEvt.prompt(); installEvt.userChoice.then(function(){ installEvt = null; row.classList.add('hidden'); }); }catch(err){}
+          });
+          wrap.appendChild(btn); row.appendChild(wrap);
+        }
+      }
     });
     window.addEventListener('appinstalled', function(){
       installEvt = null;
@@ -8351,7 +8410,7 @@
       for(var i = 0; i < live.length; i++){
         var s = live[i], t = totalsFor(s.id);
         var liveBase = t.ms - (state.active && state.active.type === 'study' && state.active.sid === s.id ? Math.max(0, Date.now() - state.active.s) : 0);
-        html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(s.id) + '">' +
+        html += '<div class="sesRow" data-sub="' + esc(s.id) + '">' +
           '<span class="dot" style="background:' + subjectColor(state, s.id) + '"></span>' +
           '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
             (t.n || liveBase > 0 || (state.active && state.active.type === 'study' && state.active.sid === s.id) ? sesCount(t.n) + ' · <span id="subjAll_' + esc(s.id) + '" data-base="' + liveBase + '">' + fmtDur(t.ms) + '</span>' : 'لسه مفيش جلسات') +
@@ -8362,7 +8421,7 @@
                 : 'امتحان بعد ' + examNextSub[s.id].daysLeft + ' يوم') : '') + '</div></div>' +
           '<button class="lesBtn" type="button" data-lessons="' + esc(s.id) + '" aria-label="دروس ' + esc(s.name) + '">' +
             (lesAggSub[s.id] && lesAggSub[s.id].total ? 'الدروس ' + lesAggSub[s.id].done + '/' + lesAggSub[s.id].total : 'الدروس') +
-          '</button><div class="dur" style="font-size:12.5px;color:var(--accent)">تعديل ‹</div>' +
+          '</button><button type="button" class="dur" data-sub-edit="' + esc(s.id) + '" style="font-size:12.5px;color:var(--accent);background:none;border:0">تعديل ‹</button>' +
         '</div>';
       }
     }
@@ -8370,10 +8429,10 @@
       html += '<div class="dayHead">مواد مؤرشفة</div>';
       for(var a = 0; a < arch.length; a++){
         var ar = arch[a], at = totalsFor(ar.id);
-        html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(ar.id) + '" style="opacity:.88">' +
+        html += '<div class="sesRow" data-sub="' + esc(ar.id) + '" style="opacity:.88">' +
           '<span class="dot" style="background:' + subjectColor(state, ar.id) + '"></span>' +
           '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
-          '<div class="dur" style="font-size:12.5px;color:var(--accent)">رجّع ‹</div>' +
+          '<button type="button" class="dur" data-sub-edit="' + esc(ar.id) + '" style="font-size:12.5px;color:var(--accent);background:none;border:0">رجّع ‹</button>' +
         '</div>';
       }
     }
@@ -9714,8 +9773,8 @@
       try{
         var ta = document.createElement('textarea');
         ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
-        done();
+        document.body.appendChild(ta); ta.select(); var okc = document.execCommand('copy'); ta.remove();
+        if(okc) done(); else showToast('مش قادر أنسخ هنا، جرّب من المتصفح');
       }catch(e){ showToast('مش قادر أنسخ هنا، جرّب من المتصفح'); }
     };
     if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fallback);
@@ -9731,13 +9790,13 @@
     for(var i = 0; i < f.length; i++){
       var el = document.getElementById(f[i]);
       if(!el) continue;
-      el.addEventListener('input', function(){ sesForce = false; sesErr.textContent = ''; });
-      el.addEventListener('change', function(){ sesForce = false; sesErr.textContent = ''; });
+      el.addEventListener('input', function(){ sesForce = false; sesForceAmbig = false; sesErr.textContent = ''; });
+      el.addEventListener('change', function(){ sesForce = false; sesForceAmbig = false; sesErr.textContent = ''; });
     }
   })();
   document.getElementById('sesDel').addEventListener('click', deleteInterval);
   document.getElementById('endSave').addEventListener('click', saveEnd);
-  document.getElementById('endCancel').addEventListener('click', closeSheet);
+  document.getElementById('endCancel').addEventListener('click', function(){ closeSheet(false); });   // U02
   document.getElementById('subjSave').addEventListener('click', saveSubject);
   document.getElementById('subjDel').addEventListener('click', deleteSubject);
   document.getElementById('subjName').addEventListener('keydown', function(e){

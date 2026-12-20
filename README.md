@@ -147,7 +147,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.22** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.23** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 184-case corpus.
 - **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,613 lines, 99,692 bytes), `app.js` (13,989 lines, 752,375 bytes), `assistant.js` (3,796 lines, 273,954 bytes), `storage.js` (727 lines, 38,737 bytes), `ui.js` (306 lines, 16,236 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
@@ -173,7 +173,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.22. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.23. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -322,7 +322,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.22**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.23**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.23: UI, navigation and lessons batch (Arena U/L)
+
+- Cache `mzakerati-v24.8.23`: sessions button no longer passes the click event as keepFilter (U01); end-cancel no longer passes it as fromPop (U02); stats bottom back consumes its history entry (U03); self-popstate recognition fixed — the landed generation is recorded, not the popped one (U04); dirty-form detection covers clearing, date/time and pick buttons (U05); Android Back asks before discarding and confirm onNo fires (U06); --glow-3 circular variable and undefined --r-md fixed (U08/U13); safe-area padding no longer overwritten by shorthand (U09); heat hit area no longer overlaps neighbours (U10); subject row is not a role=button wrapping a button (U11); selected colour swatch compares case-insensitively (U12); copy summary reports failure honestly (U14); install button appears when beforeinstallprompt arrives after render (U15); goal numbers are strict integers (U16); interval preview preserves endpoint seconds like save, and the repeated-hour confirm no longer skips the clash check (U17). Lessons: paused review line says so instead of a past date (L04), undo toast reachable above a sheet (L05), parent screen refreshes after lessons/exams/reviews sheets (L06), duplicate exam warning is same subject+day (L07), bulk add counts once and reports truncation/cap honestly (L09/L10), move focus survives disabling at list ends (L11), lesson aggregate cached per revision (L12). L03 remains the documented design choice.
 
 ### v24.8.22: statistics and timer batch (Arena S/T)
 

@@ -47,7 +47,7 @@
     --r-sm:12px;--r-card:26px;--r-pill:999px;
     --glow-1:var(--glow-2);
     --glow-2:0 14px 30px -16px rgba(210,174,98,.95);
-    --glow-3:var(--glow-3);
+    --glow-3:0 10px 24px -14px rgba(210,174,98,.8);
     --spec:inset 0 1px 0 rgba(255,236,179,.12);
     --depth:0 22px 40px -32px rgba(0,0,0,.92);
     --r:30px;
@@ -164,7 +164,7 @@
     /* v24.4: the assistant floats at the bottom right again, so the end of the
        column reserves its 58px plus the 18px gap. The page can always scroll
        its last row clear of the button; nothing sits under it at rest. */
-    padding:0 var(--gutter) calc(84px + env(safe-area-inset-bottom));
+    padding-top:0;padding-bottom:calc(84px + env(safe-area-inset-bottom));
   }
   .body{flex:1;display:flex;flex-direction:column;padding-top:12px}
 
@@ -807,9 +807,9 @@
   #btnQuickBreak::after,#btnQuickResumeStudy::after{content:'';position:absolute;inset:-5px 0}
   /* the hour map already carried a -10px inset (42x42 on a 22px cell); -11px
      is the same idea taken to the 44 the app promises. */
-  .heat .h::after{inset:-13px}
+  .heat .h::after{inset:-5px -4px}
   /* v21: the card preview keeps the exported aspect and never stretches */
-  .shotPrev{margin:6px 0 4px;border-radius:var(--r-md);overflow:hidden;background:rgba(255,255,255,.04);
+  .shotPrev{margin:6px 0 4px;border-radius:var(--r2);overflow:hidden;background:rgba(255,255,255,.04);
     display:flex;align-items:center;justify-content:center;min-height:180px}
   .shotPrev img{display:block;width:100%;height:auto}
   .shotPrev span{font-size:13px;color:var(--muted)}
