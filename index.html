@@ -67,6 +67,7 @@
   <div class="field"><label for="subjWeeklyGoal">هدف أسبوعي بالدقايق (اختياري)</label><input id="subjWeeklyGoal" aria-describedby="subjErr" type="number" inputmode="numeric" min="0" max="10080" step="15" autocomplete="off" placeholder="مثلاً 300 = 5 ساعات في الأسبوع"></div>
   <div class="err" id="subjErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn hidden" type="button" id="subjLessons">الدروس</button>
+  <button class="bigBtn hidden" type="button" id="subjExams">الامتحانات</button>
   <button class="bigBtn pri" type="button" id="subjSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="subjDel">مسح المادة</button>
 </div>
@@ -99,6 +100,27 @@
     <button class="bigBtn" type="button" id="lessonBulkBtn">ضيف الكل</button></div>
   <div class="err" id="lessonsErr" role="alert" aria-live="assertive"></div>
   <div class="srLive" id="lessonsLive" aria-live="polite"></div>
+</div>
+
+<!-- F1: exams — upcoming soonest-first, past exams collapsed below. -->
+<div class="sheet" id="shExams" role="dialog" aria-modal="true" aria-labelledby="examsTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="examsTitle">الامتحانات</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <div id="examsList"></div>
+  <button class="bigBtn pri" type="button" id="examAddBtn">ضيف امتحان</button>
+  <div class="srLive" id="examsLive" aria-live="polite"></div>
+</div>
+
+<!-- F1: add/edit one exam. Existing subjects only; date is a native input. -->
+<div class="sheet" id="shExamEdit" role="dialog" aria-modal="true" aria-labelledby="examEditTitle" aria-hidden="true" inert>
+  <div class="top"><h2 id="examEditTitle">امتحان جديد</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
+  <div class="field"><label id="examSubjLbl">المادة</label><div class="picks" id="examSubj" role="group" aria-labelledby="examSubjLbl"></div></div>
+  <div class="field"><label for="examDate">يوم الامتحان</label><input id="examDate" type="date" aria-describedby="examErr"></div>
+  <div class="field"><label for="examTitle">عنوان (اختياري)</label><input id="examTitle" type="text" maxlength="60" autocomplete="off" placeholder="مثلاً: امتحان نص السنة" aria-describedby="examErr"></div>
+  <div class="field"><label for="examTarget">هدف مذاكرة بالدقايق (اختياري)</label><input id="examTarget" type="number" inputmode="numeric" min="1" max="100000" step="30" autocomplete="off" placeholder="مثلاً 600 = 10 ساعات قبل الامتحان" aria-describedby="examErr"></div>
+  <button class="pick wide hidden" type="button" id="examRestart" aria-pressed="false">ابدأ الخطة من النهاردة</button>
+  <div class="err" id="examErr" role="alert" aria-live="assertive"></div>
+  <button class="bigBtn pri" type="button" id="examSave">حفظ</button>
+  <button class="bigBtn danger hidden" type="button" id="examDel">مسح الامتحان</button>
 </div>
 
 <!-- F3: the full «مراجعات النهاردة» queue; the home card caps at five rows. -->

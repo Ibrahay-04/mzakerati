@@ -190,8 +190,8 @@
     function normalize(raw){
       S.normalizeCalls++;
       var report = {
-        kept: { subjects: 0, sessions: 0, breaks: 0, lessons: 0 },
-        dropped: { badShape: 0, before2000: 0, future: 0, endBeforeStart: 0, tooLong: 0, orphanSubject: 0, capped: 0, duplicate: 0, lessons: 0 }
+        kept: { subjects: 0, sessions: 0, breaks: 0, lessons: 0, exams: 0 },
+        dropped: { badShape: 0, before2000: 0, future: 0, endBeforeStart: 0, tooLong: 0, orphanSubject: 0, capped: 0, duplicate: 0, lessons: 0, exams: 0 }
       };
       if(!raw || typeof raw !== 'object') return null;
       var now = Date.now();
@@ -471,6 +471,50 @@
       for(var sj = 0; sj < sessions.length; sj++){
         if(sessions[sj].lid && renamedLid[sessions[sj].lid]) sessions[sj].lid = renamedLid[sessions[sj].lid];
       }
+      // F1: exams. Same discipline as lessons: an unresolvable subject
+      // (including «مادة قديمة», which cannot gain exams) drops the exam,
+      // and a date outside [2000, now + 5 years] or not a local midnight
+      // drops it too — a date is never clamped into a different exam day.
+      // Title/target/planStart are repaired to their defaults instead:
+      // losing the exam over an optional field would be the bigger loss.
+      var exams = [];
+      var srcExams = Array.isArray(raw.exams) ? raw.exams : [];
+      for(var ei = 0; ei < srcExams.length; ei++){
+        var E0 = srcExams[ei];
+        if(!E0 || typeof E0 !== 'object'){ report.dropped.exams++; continue; }
+        var esid = knownSid(E0.sid);
+        if(!esid || esid === OLD_SID){ report.dropped.exams++; continue; }
+        var edate = E0.date;
+        if(typeof edate !== 'number' || !isFinite(edate) || Math.floor(edate) !== edate ||
+           edate < 946684800000 || edate > now + 5 * 366 * 86400000){
+          report.dropped.exams++; continue;
+        }
+        var edd = new Date(edate);
+        if(new Date(edd.getFullYear(), edd.getMonth(), edd.getDate()).getTime() !== edate){
+          report.dropped.exams++; continue;
+        }
+        if(exams.length >= 200){ report.dropped.exams++; report.dropped.capped++; continue; }
+        var rawEid = String(E0.id === null || E0.id === undefined ? '' : E0.id);
+        var eid = rawEid.slice(0, 24);
+        if(!eid || isReservedId(eid) || seenRec[eid] || rawEid.length > 24){
+          eid = freshId('e' + hash36(rawEid + '|' + esid + '|' + edate + '|' + ei), seenRec);
+          report.dropped.duplicate++;
+        }
+        seenRec[eid] = 1;
+        var etitle = typeof E0.title === 'string' ? E0.title.trim().slice(0, 60) : '';
+        var etarget = (typeof E0.targetMins === 'number' && isFinite(E0.targetMins) &&
+          Math.floor(E0.targetMins) === E0.targetMins &&
+          E0.targetMins >= 1 && E0.targetMins <= 100000) ? E0.targetMins : null;
+        var eupd = numStamp(E0.upd, 0); if(eupd > now) eupd = now;
+        var ecreated = numStamp(E0.createdAt, eupd); if(ecreated > now) ecreated = now;
+        if(!eupd) eupd = ecreated;
+        var eplan = (typeof E0.planStart === 'number' && isFinite(E0.planStart) &&
+          Math.floor(E0.planStart) === E0.planStart &&
+          E0.planStart > 0 && E0.planStart <= now) ? E0.planStart : ecreated;
+        exams.push({ id: eid, sid: esid, date: edate, title: etitle,
+          targetMins: etarget, planStart: eplan, createdAt: ecreated, upd: eupd });
+      }
+      report.kept.exams = exams.length;
       report.kept.lessons = lessons.length;
       report.kept.subjects = subjects.length;
       report.kept.sessions = sessions.length;
@@ -514,7 +558,7 @@
       // win a merge again.
       var clr = numStamp(raw.clearedAt, 0);
       if(clr > now) clr = now;
-      var st = { v: deps.SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, lessons: lessons, active: active,
+      var st = { v: deps.SCHEMA, subjects: subjects, sessions: sessions, breaks: breaks, lessons: lessons, exams: exams, active: active,
         clearedAt: clr };
       if(srcVer < deps.SCHEMA) st = migrateState(st, srcVer);
       return { state: st, report: report };
@@ -559,6 +603,16 @@
             out.v = 4;
             v = 4;
             break;
+          case 4:
+            // F1: schema 5 adds the exams array. Stamp only, like 3 -> 4:
+            // normalisation defaults the array, and the stamp is what sends
+            // a Stage-A/B build read-only instead of letting it write the
+            // exams away. No DB_VERSION bump: exams persist as one meta
+            // record, so an old tab still opens the database.
+            if(!Array.isArray(out.exams)) out.exams = [];
+            out.v = 5;
+            v = 5;
+            break;
           default:
             v = deps.SCHEMA;
             break;
@@ -567,7 +621,7 @@
       out.v = deps.SCHEMA;
       return out;
     }
-    function emptyState(){ return { v: deps.SCHEMA, subjects: [], sessions: [], breaks: [], lessons: [], active: null, clearedAt: 0 }; }
+    function emptyState(){ return { v: deps.SCHEMA, subjects: [], sessions: [], breaks: [], lessons: [], exams: [], active: null, clearedAt: 0 }; }
     function updNow(){
       var t = Date.now();
       if(t <= S.updSeq) t = S.updSeq + 1;
@@ -580,7 +634,7 @@
     }
     function recStamp(r){ return r ? numStamp(r.upd, r.e || 0) : 0; }
     function isBlank(st){
-      return !st || (!st.subjects.length && !st.sessions.length && !st.breaks.length && !(st.lessons && st.lessons.length) && !st.active);
+      return !st || (!st.subjects.length && !st.sessions.length && !st.breaks.length && !(st.lessons && st.lessons.length) && !(st.exams && st.exams.length) && !st.active);
     }
     // v24.6.3: the diagnostics write fixtures through the same record stores the
     // app uses. They now run against a scratch database instead: swapDb opens

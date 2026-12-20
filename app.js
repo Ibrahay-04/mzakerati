@@ -77,13 +77,16 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.18';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.19';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
   // itself. Losing review scheduling on a downgrade is acceptable; losing
   // lessons would not be, and that is what the Stage-A bump protects.
-  var SCHEMA = 4;
+  // F1: 5 adds exams, a new top-level array, so it bumps like Stage A did:
+  // a Stage-A/B build reading a v5 record goes read-only instead of
+  // normalising the exams away on its next write.
+  var SCHEMA = 5;
   var DAY = 86400000;
   var HOUR = 3600000;
   var STREAK_MIN = 5 * 60000;   // a day needs five real minutes to count as a streak day
@@ -295,6 +298,11 @@
     n = Math.round(n) || 0;
     if(n === 2) return 'درسين';
     return n + ' ' + arUnit(n, 'درس', 'درسين', 'دروس', 'درس');
+  }
+  function examCount(n){
+    n = Math.round(n) || 0;
+    if(n === 2) return 'امتحانين';
+    return n + ' ' + arUnit(n, 'امتحان', 'امتحانين', 'امتحانات', 'امتحان');
   }
   // "1:24:05" while a session is open, so it visibly moves.
   function fmtClock(ms){
@@ -532,6 +540,8 @@
     st.breaks = st.breaks.filter(function(x){ return !tombstones[x.id]; });
     // F2: a deleted lesson stays deleted through every merge, like any record.
     if(st.lessons) st.lessons = st.lessons.filter(function(x){ return !tombstones[x.id]; });
+    // F1: a deleted exam stays deleted through every merge, like any record.
+    if(st.exams) st.exams = st.exams.filter(function(x){ return !tombstones[x.id]; });
     return st;
   }
   // F2: lesson readers. A lid that names no lesson, or a lesson of another
@@ -573,6 +583,185 @@
       else if(list[i].status === 'review') a.review++;
     }
     return map;
+  }
+  /* ---------- F1: exams & countdown planner ----------
+     An exam is { id, sid, date (local-midnight ms), title ('' when none),
+     targetMins (integer or null), planStart, createdAt, upd }. Multiple
+     exams per subject are normal (midterm, final, quiz); past exams are
+     history and are never deleted automatically. The plan math below is
+     defined once here and mirrored in assistant.js (bExamPlan), the same
+     way reviewQueue is mirrored, so the card and the assistant can never
+     print different numbers for the same exam. */
+  function examsOf(st, sid){
+    var out = [], list = (st && st.exams) || [];
+    for(var i = 0; i < list.length; i++) if(list[i] && list[i].sid === sid) out.push(list[i]);
+    out.sort(examOrder);
+    return out;
+  }
+  function examOrder(a, b){
+    return (a.date - b.date) || ((a.createdAt || 0) - (b.createdAt || 0)) ||
+      (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+  }
+  function examById(st, id){
+    if(!id || !st || !st.exams) return null;
+    for(var i = 0; i < st.exams.length; i++) if(st.exams[i].id === id) return st.exams[i];
+    return null;
+  }
+  // F1: whole calendar days from today to the exam day, signed. Computed
+  // from the date components in UTC, so a 23- or 25-hour Cairo day counts
+  // as exactly one day and the answer never depends on the hour.
+  function examDaysLeft(date, now){
+    var a = new Date(midnight(now)), b = new Date(date);
+    return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
+      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+  }
+  // F1: the countdown words. Never negative: a past exam is history, and
+  // only the history list says how long ago it was.
+  function examCountdownLabel(daysLeft){
+    if(daysLeft <= 0) return 'النهاردة';
+    if(daysLeft === 1) return 'بكرة';
+    return 'فاضل ' + dayCount(daysLeft);
+  }
+  // F1: upcoming exams soonest-first. Archived subjects are out unless the
+  // caller asks for one subject by name (sid given); «مادة قديمة» never
+  // has exams. An exam today stays upcoming until midnight.
+  function upcomingExams(st, now, sid){
+    var today = midnight(now), out = [], list = (st && st.exams) || [], i, e, sub;
+    for(i = 0; i < list.length; i++){
+      e = list[i];
+      if(!e || e.sid === OLD_SID || e.date < today) continue;
+      if(sid && e.sid !== sid) continue;
+      sub = subjectById(st, e.sid);
+      if(!sub) continue;
+      if(sub.archived && !sid) continue;
+      out.push({ exam: e, sub: sub, daysLeft: examDaysLeft(e.date, now) });
+    }
+    out.sort(function(a, b){ return examOrder(a.exam, b.exam); });
+    return out;
+  }
+  function pastExams(st, now, sid){
+    var today = midnight(now), out = [], list = (st && st.exams) || [], i, e, sub;
+    for(i = 0; i < list.length; i++){
+      e = list[i];
+      if(!e || e.sid === OLD_SID || e.date >= today) continue;
+      if(sid && e.sid !== sid) continue;
+      sub = subjectById(st, e.sid);
+      if(!sub) continue;
+      if(sub.archived && !sid) continue;
+      out.push({ exam: e, sub: sub, daysLeft: examDaysLeft(e.date, now) });
+    }
+    out.sort(function(a, b){ return examOrder(b.exam, a.exam); });   // most recent first
+    return out;
+  }
+  function nextExamFor(st, sid, now){
+    var up = upcomingExams(st, now, sid);
+    return up.length ? up[0] : null;
+  }
+  // F1: studied minutes for the subject inside [from, to), clipped the
+  // settled way (accStudy splits at midnight and folds the running timer
+  // in), floored to whole minutes.
+  function studiedMinsBetween(st, sid, from, to, now){
+    if(to <= from) return 0;
+    var acc = accStudy(st, from, to, now, false);
+    return Math.floor(((acc.bySubj && acc.bySubj[sid]) || 0) / 60000);
+  }
+  // F1: the plan. With a target: remaining = max(0, target - studied since
+  // planStart); per-day = ceil(remaining / max(1, daysLeft)), and on exam
+  // day only the remaining is shown, no division. Ahead/behind compares
+  // studied with the share of the target the elapsed window expects,
+  // ±10% is «ماشي على الخطة». Without a target the plan derives from the
+  // subject's weekly goal (labelled derived), else from lessons left, in
+  // lessons, else there is no numeric plan and only the countdown speaks.
+  // No verdict is invented without a target, and nothing here notifies.
+  function examPlan(st, exam, now){
+    var sub = subjectById(st, exam.sid);
+    var daysLeft = examDaysLeft(exam.date, now);
+    var plan = { daysLeft: daysLeft, kind: null, studiedMins: 0, remaining: null,
+      perDay: null, status: null, remainingLessons: null, perDayLessons: null };
+    if(exam.targetMins){
+      var to = Math.min(now, addDays(exam.date, 1));
+      plan.kind = 'target';
+      plan.studiedMins = studiedMinsBetween(st, exam.sid, exam.planStart || exam.createdAt || 0, to, now);
+      plan.remaining = Math.max(0, exam.targetMins - plan.studiedMins);
+      if(daysLeft > 0) plan.perDay = Math.ceil(plan.remaining / Math.max(1, daysLeft));
+      if(daysLeft >= 0){
+        var start = exam.planStart || exam.createdAt || now;
+        var totalWin = exam.date - start;
+        var expected = totalWin > 0
+          ? exam.targetMins * Math.max(0, Math.min(1, (now - start) / totalWin)) : exam.targetMins;
+        if(expected <= 0) plan.status = plan.studiedMins > 0 ? 'ahead' : 'on';
+        else if(plan.studiedMins > expected * 1.1) plan.status = 'ahead';
+        else if(plan.studiedMins < expected * 0.9) plan.status = 'behind';
+        else plan.status = 'on';
+      }
+      return plan;
+    }
+    if(daysLeft < 0) return plan;
+    if(sub && sub.weeklyGoal){
+      plan.kind = 'weekly';
+      plan.remaining = Math.ceil(sub.weeklyGoal * daysLeft / 7);
+      if(daysLeft > 0) plan.perDay = Math.ceil(plan.remaining / Math.max(1, daysLeft));
+      return plan;
+    }
+    var prog = lessonProgress(st, exam.sid);
+    if(prog.total){
+      plan.kind = 'lessons';
+      plan.remainingLessons = prog.total - prog.done;
+      if(daysLeft > 0) plan.perDayLessons = Math.ceil(plan.remainingLessons / Math.max(1, daysLeft));
+      return plan;
+    }
+    return plan;
+  }
+  function examStatusLabel(status){
+    if(status === 'ahead') return 'متقدم';
+    if(status === 'behind') return 'متأخر شوية';
+    if(status === 'on') return 'ماشي على الخطة';
+    return '';
+  }
+  // F1: the one plan line every surface prints, so UI and assistant agree.
+  function examPlanLine(plan){
+    if(!plan || !plan.kind) return '';
+    if(plan.kind === 'target'){
+      if(plan.daysLeft <= 0)
+        return plan.remaining > 0 ? 'فاضل ' + fmtDur(plan.remaining * 60000) + ' من الهدف'
+                                  : 'وصلت لهدف الخطة';
+      if(plan.remaining <= 0) return 'وصلت لهدف الخطة' +
+        (plan.status ? ' · ' + examStatusLabel(plan.status) : '');
+      return 'محتاج حوالي ' + fmtDur(plan.perDay * 60000) + ' في اليوم' +
+        (plan.status ? ' · ' + examStatusLabel(plan.status) : '');
+    }
+    if(plan.kind === 'weekly'){
+      if(plan.daysLeft <= 0) return '';
+      return 'محتاج حوالي ' + fmtDur(plan.perDay * 60000) + ' في اليوم (من هدفك الأسبوعي)';
+    }
+    if(plan.kind === 'lessons'){
+      if(plan.remainingLessons <= 0) return 'خلصت دروس المادة';
+      if(plan.daysLeft <= 0) return 'فاضل ' + lessonCount(plan.remainingLessons);
+      return 'فاضل ' + lessonCount(plan.remainingLessons) + ' · حوالي ' +
+        lessonCount(plan.perDayLessons) + ' في اليوم';
+    }
+    return '';
+  }
+  function mergeExamLists(x, y){
+    var map = Object.create(null), order = [], i, r, prev;
+    x = x || []; y = y || [];
+    for(i = 0; i < y.length; i++){
+      r = y[i];
+      if(!r || !r.id || tombstones[r.id]) continue;
+      if(!map[r.id]) order.push(r.id);
+      map[r.id] = r;
+    }
+    for(i = 0; i < x.length; i++){
+      r = x[i];
+      if(!r || !r.id || tombstones[r.id]) continue;
+      prev = map[r.id];
+      if(!prev){ map[r.id] = r; order.push(r.id); }
+      else if((r.upd || 0) >= (prev.upd || 0)) map[r.id] = r;   // live copy wins a tie
+    }
+    var out = [];
+    for(i = 0; i < order.length; i++) out.push(map[order[i]]);
+    out.sort(examOrder);
+    return out;
   }
   /* ---------- F3: spaced-review queue ----------
      Reviews are fields on the lesson, not a new entity: revStep (0..5
@@ -817,7 +1006,7 @@
   // let a rename be reverted while an archive stuck.
   function mergeStates(a, b, clearedAt){
     a = a || STORAGE.emptyState(); b = b || STORAGE.emptyState();
-    var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], lessons: [], active: null, clearedAt: 0 };
+    var out = { v: SCHEMA, subjects: [], sessions: [], breaks: [], lessons: [], exams: [], active: null, clearedAt: 0 };
     var byId = Object.create(null), i, r, prev;
     for(i = 0; i < b.subjects.length; i++){
       r = b.subjects[i];
@@ -836,6 +1025,7 @@
     out.sessions = mergeRecords(a.sessions, b.sessions);
     out.breaks = mergeRecords(a.breaks, b.breaks);
     out.lessons = mergeLessonLists(a.lessons, b.lessons);
+    out.exams = mergeExamLists(a.exams, b.exams);   // F1: same upd rule, tombstones honoured
     var aa = a.active, bb = b.active;
     // C01: the active timer carries its own last-write stamp (upd), so a note
     // or target edited in another tab wins by when it was edited, not by when
@@ -924,8 +1114,20 @@
     }
     return list.length + '|' + h;
   }
+  // F1: exams persist as one meta record too, signature-diffed like lessons.
+  function examsSig(st){
+    var list = (st && st.exams) || [], h = 0, i;
+    function mix(str){ str = String(str); for(var q = 0; q < str.length; q++) h = (h * 31 + str.charCodeAt(q)) % 2147483647; }
+    for(i = 0; i < list.length; i++){
+      var e = list[i];
+      mix(e.id + ':' + e.sid + ':' + e.date + ':' + (e.title || '') + ':' +
+        (e.targetMins || 0) + ':' + (e.planStart || 0) + ':' +
+        (e.createdAt || 0) + ':' + (e.upd || 0) + ';');
+    }
+    return list.length + '|' + h;
+  }
   function stampMapOf(st){
-    var map = { subjects: Object.create(null), sessions: Object.create(null), breaks: Object.create(null), lessons: '0|0', active: '', clearedAt: 0, counts: { subjects: 0, sessions: 0, breaks: 0, lessons: 0 } };
+    var map = { subjects: Object.create(null), sessions: Object.create(null), breaks: Object.create(null), lessons: '0|0', exams: '0|0', active: '', clearedAt: 0, counts: { subjects: 0, sessions: 0, breaks: 0, lessons: 0, exams: 0 } };
     if(!st) return map;
     var i;
     for(i = 0; i < st.subjects.length; i++) map.subjects[st.subjects[i].id] = st.subjects[i].upd || 0;
@@ -936,6 +1138,8 @@
     map.counts.breaks = st.breaks.length;
     map.counts.lessons = (st.lessons || []).length;
     map.lessons = lessonsSig(st);
+    map.counts.exams = (st.exams || []).length;
+    map.exams = examsSig(st);
     // C01: reaching the target is part of the running record. Without it here
     // the write that stores it looked like "nothing changed", so the target rang
     // again after a reload.
@@ -1012,6 +1216,7 @@
           // F2: lessons live in one meta record (no DB_VERSION bump, so an
           // old tab still opens the database and goes read-only by schema).
           var lq = tx.objectStore('meta').get('lessons');
+          var eq2 = tx.objectStore('meta').get('exams');   // F1: same meta-record pattern
           mq.onsuccess = function(){
             var m = mq.result;
             if(m && typeof m === 'object'){
@@ -1044,6 +1249,10 @@
           lq.onsuccess = function(){
             var lr = lq.result;
             out.lessons = (lr && Array.isArray(lr.items)) ? lr.items : [];
+          };
+          eq2.onsuccess = function(){
+            var er = eq2.result;
+            out.exams = (er && Array.isArray(er.items)) ? er.items : [];
           };
           tx.oncomplete = function(){
             // A03: the deletes another tab made arrive before the records do.
@@ -1092,8 +1301,10 @@
             // through the normaliser itself, against the cleaned subjects;
             // a lesson whose subject is gone or is «مادة قديمة» is dropped.
             var normLessons = STORAGE.normalizeState({ v: SCHEMA, subjects: out.subjects,
-              sessions: [], breaks: [], lessons: out.lessons || [], active: null, clearedAt: 0 });
+              sessions: [], breaks: [], lessons: out.lessons || [], exams: out.exams || [],
+              active: null, clearedAt: 0 });
             out.lessons = normLessons ? (normLessons.lessons || []) : [];
+            out.exams = normLessons ? (normLessons.exams || []) : [];   // F1: same gate
             if(out.active){
               var aa = out.active, activeOk = aa && typeof aa === 'object' &&
                 (aa.type === 'study' || aa.type === 'break') &&
@@ -1164,6 +1375,7 @@
           meta.put(m, STATE_KEY);
           // F2: the lessons record rides the same transaction as the records.
           meta.put({ v: 1, items: st.lessons || [] }, 'lessons');
+          meta.put({ v: 1, items: st.exams || [] }, 'exams');   // F1: same transaction
           // A03: a replace resets the tombstones (the state that arrives is the
           // whole truth) and moves the epoch, so a tab still holding the old
           // history replaces instead of merging it back.
@@ -1187,6 +1399,8 @@
             for(pi = 0; pi < st.breaks.length; pi++) present[st.breaks[pi].id] = 1;
             var stLessons = st.lessons || [];
             for(pi = 0; pi < stLessons.length; pi++) present[stLessons[pi].id] = 1;
+            var stExams = st.exams || [];
+            for(pi = 0; pi < stExams.length; pi++) present[stExams[pi].id] = 1;
             var tgReq = meta.get('tomb');
             tgReq.onsuccess = function(){
               var cur = (tgReq.result && tgReq.result.ids) || {}, mine = tombRecord().ids, kk;
@@ -1282,9 +1496,11 @@
     // signature, which reads as changed and writes the record once.
     var lessonsChanged = lessonsSig(next) !== prevMap.lessons;
     var mergedLessons = null;
+    var examsChanged = examsSig(next) !== prevMap.exams;   // F1: same rule
+    var mergedExams = null;
     // A03: a delete made since the last write is a write of its own.
     var tombChanged = tombDirty, tombSeqAt = tombSeq, tombRemovedAt = Object.keys(tombRemoved);
-    var count = writes.length + dels.length + (metaChanged ? 1 : 0) + (lessonsChanged ? 1 : 0);
+    var count = writes.length + dels.length + (metaChanged ? 1 : 0) + (lessonsChanged ? 1 : 0) + (examsChanged ? 1 : 0);
     if(!count && !tombChanged){ lastWriteRecords = 0; return Promise.resolve({ ok: true, records: 0 }); }
     // U-11: which days this write touches, and what they looked like before it.
     var touched = Object.create(null);
@@ -1348,6 +1564,21 @@
               lget.onerror = function(){
                 mergedLessons = (next.lessons || []).slice();
                 stores.meta.put({ v: 1, items: mergedLessons }, 'lessons');
+              };
+            }
+            if(examsChanged){
+              // F1: merge with the stored record inside this transaction, so
+              // an exam another tab just added is not overwritten by this
+              // tab's older copy of the single meta record.
+              var eget = stores.meta.get('exams');
+              eget.onsuccess = function(){
+                var storedExams = (eget.result && Array.isArray(eget.result.items)) ? eget.result.items : [];
+                mergedExams = mergeExamLists(next.exams || [], storedExams);
+                stores.meta.put({ v: 1, items: mergedExams }, 'exams');
+              };
+              eget.onerror = function(){
+                mergedExams = (next.exams || []).slice();
+                stores.meta.put({ v: 1, items: mergedExams }, 'exams');
               };
             }
             // R1.4: the dirty flag used to clear here, when the write was only
@@ -1475,6 +1706,17 @@
               prevMap.counts.lessons = (mergedLessons || next.lessons || []).length;
               if(mergedLessons && lessonsSig({ lessons: mergedLessons }) !== lessonsSig(next) && store === next){
                 next.lessons = mergedLessons;
+                rev++; accCacheClear();
+                if(sheetOpen()) pendingRemoteRefresh = true; else refreshScreen();
+              }
+            }
+            if(examsChanged){
+              // F1: lastWritten describes what is on disk — the merged
+              // record — and the live copy adopts it, like lessons.
+              prevMap.exams = examsSig({ exams: mergedExams || next.exams || [] });
+              prevMap.counts.exams = (mergedExams || next.exams || []).length;
+              if(mergedExams && examsSig({ exams: mergedExams }) !== examsSig(next) && store === next){
+                next.exams = mergedExams;
                 rev++; accCacheClear();
                 if(sheetOpen()) pendingRemoteRefresh = true; else refreshScreen();
               }
@@ -1952,7 +2194,7 @@
     if(!storageOK || !st) return;
     try{
       localStorage.setItem(MIRROR_KEY, JSON.stringify({
-        active: st.active || null, subjects: st.subjects || [], lessons: st.lessons || [], dayGoal: dayGoal(), weekGoal: weekGoal(), mute: isMuted(),
+        active: st.active || null, subjects: st.subjects || [], lessons: st.lessons || [], exams: st.exams || [], dayGoal: dayGoal(), weekGoal: weekGoal(), mute: isMuted(),
         // R1.6: the clear stamp and the moment the timer was closed travel with
         // the mirror, so a device killed between stopping a timer and writing
         // the record cannot bring that timer back from the mirror.
@@ -1968,7 +2210,7 @@
       if(!raw) return null;
       var m = JSON.parse(raw);
       if(!m || typeof m !== 'object') return null;
-      var partial = { v: 1, subjects: m.subjects || [], sessions: [], breaks: [], lessons: m.lessons || [], active: m.active || null,
+      var partial = { v: 1, subjects: m.subjects || [], sessions: [], breaks: [], lessons: m.lessons || [], exams: m.exams || [], active: m.active || null,
         clearedAt: STORAGE.numStamp(m.clearedAt, 0) };
       // S1.4: a timer stopped just before the app was killed left its record
       // only in the debounce. The mirror carries that one record; hydration
@@ -2368,7 +2610,7 @@
     // D02: counts/label/at live in the small snapshotMeta store, written in
     // the same transaction as the snapshot itself, so listing never clones
     // a full state. Counts also stay on the snapshot record for older builds.
-    var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length, lessons: (st.lessons || []).length };
+    var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length, lessons: (st.lessons || []).length, exams: (st.exams || []).length };
     var at = Date.now(), lbl = label || 'pre';
     return queuedSnap(function(){
       return STORAGE.idbOpen().then(function(d){
@@ -2431,7 +2673,7 @@
         var rows = metas.map(function(r){
           var c = r.counts || {};
           return { id: r.id, label: r.label || 'pre', at: r.at || 0,
-            counts: { subjects: c.subjects || 0, sessions: c.sessions || 0, breaks: c.breaks || 0, lessons: c.lessons || 0 } };
+            counts: { subjects: c.subjects || 0, sessions: c.sessions || 0, breaks: c.breaks || 0, lessons: c.lessons || 0, exams: c.exams || 0 } };
         });
         if(!missing.length) return finish(rows);
         return Promise.all(missing.map(function(k){ return STORAGE.dbGet('snapshots', k); })).then(function(recs){
@@ -2444,7 +2686,8 @@
               subjects: c ? c.subjects : (st.subjects || []).length,
               sessions: c ? c.sessions : (st.sessions || []).length,
               breaks: c ? c.breaks : (st.breaks || []).length,
-              lessons: c ? (c.lessons || 0) : (st.lessons || []).length } };
+              lessons: c ? (c.lessons || 0) : (st.lessons || []).length,
+              exams: c ? (c.exams || 0) : (st.exams || []).length } };
             rows.push(meta);
             writes.push(queuedSnap(function(){ return STORAGE.dbPut('snapshotMeta', meta); }));
           }
@@ -2608,9 +2851,11 @@
     for(i = 0; i < ss.length; i++) mix(ss[i].id + ':' + ss[i].sid + ':' + ss[i].s + ':' + ss[i].e + ':' + (ss[i].upd || 0) + ':' + (ss[i].note || '') + ':' + (ss[i].lid || '') + ';');
     var ls = st.lessons || [];
     for(i = 0; i < ls.length; i++) mix(ls[i].id + ':' + ls[i].sid + ':' + ls[i].title + ':' + ls[i].status + ':' + ls[i].ord + ':' + (ls[i].upd || 0) + ';');
+    var xs = st.exams || [];   // F1: an exam edit in another tab is a change too
+    for(i = 0; i < xs.length; i++) mix(xs[i].id + ':' + xs[i].sid + ':' + xs[i].date + ':' + (xs[i].title || '') + ':' + (xs[i].targetMins || 0) + ':' + (xs[i].planStart || 0) + ':' + (xs[i].upd || 0) + ';');
     for(i = 0; i < bs.length; i++) mix(bs[i].id + ':' + bs[i].sid + ':' + bs[i].s + ':' + bs[i].e + ':' + (bs[i].upd || 0) + ':' + (bs[i].note || '') + ';');
     for(i = 0; i < sj.length; i++) mix(sj[i].id + ':' + sj[i].name + ':' + sj[i].color + ':' + (sj[i].upd || 0) + ':' + (sj[i].archived ? 1 : 0) + ':' + (sj[i].goal || 0) + ':' + (sj[i].weeklyGoal || 0) + ';');
-    return ss.length + '|' + bs.length + '|' + sj.length + '|' + (st.lessons || []).length + '|' + h + '|' + activeSig(st) + '|' + STORAGE.numStamp(st.clearedAt, 0);
+    return ss.length + '|' + bs.length + '|' + sj.length + '|' + (st.lessons || []).length + '|' + (st.exams || []).length + '|' + h + '|' + activeSig(st) + '|' + STORAGE.numStamp(st.clearedAt, 0);
   }
   var pullInFlight = false, pullAgain = false, sigCache = { rev: -1, val: '' };
   function storePull(){
@@ -4329,6 +4574,10 @@
     }else{
       subjectsBlock += '<div class="secHead"><h2>المواد</h2><button type="button" id="btnManage">تعديل</button></div><div class="subjects">';
       var lesAggHome = lessonAgg(state);   // F2: one pass for every card
+      var examNextHome = Object.create(null);   // F1: next exam per subject, one pass
+      upcomingExams(state, now, null).forEach(function(x){
+        if(!examNextHome[x.exam.sid]) examNextHome[x.exam.sid] = x;
+      });
       for(var i = 0; i < live.length; i++){
         var s = live[i];
         var ms = todayStudy.bySubj[s.id] || 0;
@@ -4337,8 +4586,16 @@
         subjectsBlock += '<button class="subj' + (on ? ' on' : '') + wide + '" type="button" data-subj="' + esc(s.id) + '" style="--sc:' + subjectColor(state, s.id) + '">' +
           '<span class="top"><span class="dot" style="background:' + subjectColor(state, s.id) + '"></span><span class="nm">' + raw(esc(s.name)) + '</span>' +
             (on ? '<span class="onBadge" aria-hidden="true"><i></i>شغالة</span>' : ICO.play) + '</span>' +
-          '<span class="tm" id="subjTm_' + esc(s.id) + '" data-lesprog="' + (lesAggHome[s.id] && lesAggHome[s.id].total ? ' · دروس ' + lesAggHome[s.id].done + '/' + lesAggHome[s.id].total : '') + '">' + (on ? 'شغالة دلوقتي · ' + fmtDur(ms) : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) +
-            (lesAggHome[s.id] && lesAggHome[s.id].total ? ' · دروس ' + lesAggHome[s.id].done + '/' + lesAggHome[s.id].total : '') + '</span>' +
+          '<span class="tm" id="subjTm_' + esc(s.id) + '" data-lesprog="' + (lesAggHome[s.id] && lesAggHome[s.id].total ? ' · دروس ' + lesAggHome[s.id].done + '/' + lesAggHome[s.id].total : '') +
+            (examNextHome[s.id] && examNextHome[s.id].daysLeft <= 30
+              ? ' · ' + (examNextHome[s.id].daysLeft === 0 ? 'امتحان النهاردة'
+                : examNextHome[s.id].daysLeft === 1 ? 'امتحان بكرة'
+                : 'امتحان بعد ' + examNextHome[s.id].daysLeft + ' يوم') : '') + '">' + (on ? 'شغالة دلوقتي · ' + fmtDur(ms) : (ms > 0 ? 'النهاردة ' + fmtDur(ms) : 'لسه مبدأتش')) +
+            (lesAggHome[s.id] && lesAggHome[s.id].total ? ' · دروس ' + lesAggHome[s.id].done + '/' + lesAggHome[s.id].total : '') +
+            (examNextHome[s.id] && examNextHome[s.id].daysLeft <= 30
+              ? ' · ' + (examNextHome[s.id].daysLeft === 0 ? 'امتحان النهاردة'
+                : examNextHome[s.id].daysLeft === 1 ? 'امتحان بكرة'
+                : 'امتحان بعد ' + examNextHome[s.id].daysLeft + ' يوم') : '') + '</span>' +
         '</button>';
       }
       subjectsBlock += '</div>';
@@ -4352,6 +4609,7 @@
     // down behind a second ring that repeats the first one's geometry.
     html += act ? (subjectsBlock + twinBlock) : (heroBlock + twinBlock + subjectsBlock);
     html += reviewsCardHtml(state, now);   // F3: only when the queue is non-empty
+    html += examsCardHtml(state, now);   // F1: only within 14 days
 
     var goals = state.subjects.filter(function(s){ return !s.archived && s.goal; });
     var wgoals = state.subjects.filter(function(s){ return !s.archived && s.weeklyGoal; });
@@ -4431,6 +4689,7 @@
     '<footer class="tools">' +
       '<button type="button" id="btnSessions">الجلسات</button>' +
       '<button type="button" id="btnSubjects">المواد</button>' +
+      '<button type="button" id="btnExams">الامتحانات</button>' +
       '<button type="button" id="btnExport">تصدير نسخة</button>' +
       '<button type="button" id="btnImport">استيراد</button>' +
     '</footer>' +
@@ -4460,6 +4719,8 @@
     if((el = document.getElementById('btnStats'))) el.addEventListener('click', function(){ statsKind = 'week'; openStats(); });
     bindReviewRows(app);   // F3: queue row actions on the home card
     if((el = document.getElementById('btnAllReviews'))) el.addEventListener('click', openReviews);
+    if((el = document.getElementById('btnAllExams'))) el.addEventListener('click', function(){ openExams(null); });
+    if((el = document.getElementById('btnExams'))) el.addEventListener('click', function(){ openExams(null); });
     if((el = document.getElementById('btnSessions'))) el.addEventListener('click', openSessions);
     if((el = document.getElementById('btnSubjects'))) el.addEventListener('click', openSubjects);
     if((el = document.getElementById('btnManage'))) el.addEventListener('click', openSubjects);
@@ -5467,7 +5728,7 @@
     var f = el.getAttribute('data-flt'); if(f !== null) return '[data-flt="' + f + '"]';
     var k = el.getAttribute('data-pick'); if(k !== null) return '[data-pick="' + k + '"]';
     var t = el.getAttribute('data-t'); if(t !== null) return '[data-t="' + t + '"]';
-    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid','data-lessons','data-rev-key'];   // F3: queue rows keep focus across repaints
+    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid','data-lessons','data-rev-key','data-exam-edit','data-exam-del'];   // F3: queue rows keep focus across repaints
     for(var i = 0; i < attrs.length; i++){
       var v = el.getAttribute(attrs[i]);
       if(v !== null) return '[' + attrs[i] + '="' + v + '"]';
@@ -7131,6 +7392,267 @@
     });
   })();
 
+  /* ---------- F1: exams surface ---------- */
+  var sheetExams = document.getElementById('shExams');
+  var sheetExamEdit = document.getElementById('shExamEdit');
+  var examsSid = null;          // subject filter when opened from a subject
+  var examEditId = null, examPickSid = null, examRestartPlan = false;
+  function examsErr(msg, fieldId){
+    var el = document.getElementById('examErr');
+    if(el) setAr(el, msg || '');
+    var ids = ['examDate', 'examTitle', 'examTarget'];
+    for(var i = 0; i < ids.length; i++){
+      var f = document.getElementById(ids[i]);
+      if(!f) continue;
+      if(ids[i] === fieldId) f.setAttribute('aria-invalid', 'true');
+      else f.removeAttribute('aria-invalid');
+    }
+    if(fieldId){ var t = document.getElementById(fieldId); if(t) t.focus(); }
+  }
+  function examRowHtml(item, now, past){
+    var e = item.exam, sub = item.sub;
+    var plan = examPlan(state, e, now);
+    var line = past
+      ? ('عدّى من ' + dayCount(-item.daysLeft) +
+         (e.targetMins ? ' · ذاكرت ' + fmtDur(plan.studiedMins * 60000) + ' من ' + fmtDur(e.targetMins * 60000) : ''))
+      : examPlanLine(plan);
+    var name = raw(esc(sub.name)) + (e.title ? ' · ' + raw(esc(e.title)) : '');
+    return '<div class="examRow"><div class="eTop">' +
+      '<span class="dot" style="background:' + subjectColor(state, e.sid) + '"></span>' +
+      '<span class="eTitle">' + name + '</span>' +
+      '<span class="eWhen">' + (past ? fmtDayShort(e.date) : examCountdownLabel(item.daysLeft)) + '</span></div>' +
+      '<div class="eMeta">' + fmtDayLong(e.date) + (line ? ' · ' + line : '') + '</div>' +
+      '<div class="eActs">' +
+      '<button type="button" data-exam-edit="' + esc(e.id) + '" aria-label="تعديل امتحان ' + esc(sub.name) + '">تعديل</button>' +
+      '<button type="button" class="danger" data-exam-del="' + esc(e.id) + '" aria-label="مسح امتحان ' + esc(sub.name) + '">مسح</button>' +
+      '</div></div>';
+  }
+  function renderExams(){
+    state = load();
+    var now = Date.now();
+    var sub = examsSid ? subjectById(state, examsSid) : null;
+    document.getElementById('examsTitle').textContent =
+      sub ? 'امتحانات ' + sub.name : 'الامتحانات';
+    var up = upcomingExams(state, now, examsSid);
+    var past = pastExams(state, now, examsSid);
+    var html = '';
+    if(!up.length && !past.length)
+      html = '<div class="empty">لسه مسجلتش امتحانات. ضيف أول امتحان من تحت.</div>';
+    else if(!up.length)
+      html = '<div class="empty">مفيش امتحانات جاية متسجلة.</div>';
+    else html = up.map(function(item){ return examRowHtml(item, now, false); }).join('');
+    if(past.length){
+      html += '<details class="examPast"><summary>امتحانات عدّت · ' + past.length + '</summary>' +
+        past.map(function(item){ return examRowHtml(item, now, true); }).join('') + '</details>';
+    }
+    var box = document.getElementById('examsList');
+    box.innerHTML = L(html);
+    bindExams(box);
+  }
+  function bindExams(box){
+    function on(sel, fn){
+      var btns = box.querySelectorAll(sel);
+      for(var i = 0; i < btns.length; i++) btns[i].addEventListener('click', fn);
+    }
+    on('[data-exam-edit]', function(e){ openExamEdit(e.currentTarget.getAttribute('data-exam-edit')); });
+    on('[data-exam-del]', function(e){ deleteExam(e.currentTarget.getAttribute('data-exam-del')); });
+  }
+  // F1: reachable from home (all subjects) and from the subject sheet
+  // (that subject only, archived included when asked by name).
+  function openExams(sid){
+    state = load();
+    if(sid){
+      var sub = subjectById(state, sid);
+      if(!sub || sid === OLD_SID){ showToast('المادة دي ملهاش امتحانات'); return; }
+    }
+    examsSid = sid || null;
+    renderExams();
+    if(sheetExams) openSheet(sheetExams);
+  }
+  function paintExamPicks(){
+    var box = document.getElementById('examSubj');
+    if(!box) return;
+    var live = state.subjects.filter(function(x){ return !x.archived && x.id !== OLD_SID; });
+    // Editing an archived subject's exam keeps its subject pickable.
+    if(examPickSid && !live.some(function(x){ return x.id === examPickSid; })){
+      var cur = subjectById(state, examPickSid);
+      if(cur && cur.id !== OLD_SID) live = live.concat([cur]);
+    }
+    box.innerHTML = live.length ? live.map(function(x){
+      var on = x.id === examPickSid;
+      return '<button class="pick' + (on ? ' on' : '') + '" type="button" data-exam-sid="' + esc(x.id) +
+        '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="dot" style="background:' + subjectColor(state, x.id) + '"></span>' +
+        '<span class="nm">' + raw(esc(x.name)) + '</span></button>';
+    }).join('') : '<div class="empty">ضيف مادة الأول من شاشة المواد.</div>';
+    var btns = box.querySelectorAll('[data-exam-sid]');
+    for(var i = 0; i < btns.length; i++){
+      btns[i].addEventListener('click', function(e){
+        examPickSid = e.currentTarget.getAttribute('data-exam-sid');
+        paintExamPicks();
+      });
+    }
+  }
+  function openExamEdit(id){
+    state = load();
+    var e = id ? examById(state, id) : null;
+    if(id && !e){ showToast('الامتحان ده مش موجود'); return; }
+    examEditId = e ? e.id : null;
+    examPickSid = e ? e.sid : (examsSid || null);
+    examRestartPlan = false;
+    examsErr('');
+    setAr(document.getElementById('examEditTitle'), e ? 'تعديل الامتحان' : 'امتحان جديد');
+    document.getElementById('examDate').value = e ? dayKey(e.date) : dayKey(addDays(midnight(Date.now()), 7));
+    document.getElementById('examTitle').value = e ? (e.title || '') : '';
+    document.getElementById('examTarget').value = e && e.targetMins ? String(e.targetMins) : '';
+    var restart = document.getElementById('examRestart');
+    if(restart){
+      restart.classList.toggle('hidden', !e);
+      restart.setAttribute('aria-pressed', 'false');
+      restart.classList.remove('on');
+    }
+    var del = document.getElementById('examDel');
+    if(del) del.classList.toggle('hidden', !e);
+    paintExamPicks();
+    if(sheetExamEdit) openSheet(sheetExamEdit);
+  }
+  function saveExam(confirmedDup){
+    if(refuseNewer()) return;
+    state = load();
+    if(!state.exams) state.exams = [];
+    var editing = examEditId ? examById(state, examEditId) : null;
+    if(examEditId && !editing){ examsErr('الامتحان ده مش موجود.'); return; }
+    var sub = examPickSid ? subjectById(state, examPickSid) : null;
+    if(!sub || sub.id === OLD_SID){ examsErr('اختار المادة الأول.'); return; }
+    var dateRaw = String(document.getElementById('examDate').value || '').trim();
+    var key = validDayKey(dateRaw);
+    if(!key){ examsErr('اختار يوم الامتحان.', 'examDate'); return; }
+    var date = parseDay(key), today = midnight(Date.now());
+    // F1: a past date is refused, unless this exam was already past and
+    // only its title/target are being corrected.
+    if(date < today && !(editing && editing.date < today && date === editing.date)){
+      examsErr('يوم الامتحان عدى خلاص — اختار يوم جاي.', 'examDate');
+      return;
+    }
+    if(date > Date.now() + 5 * 366 * 86400000){
+      examsErr('اليوم ده بعيد قوي — اختار يوم أقرب.', 'examDate');
+      return;
+    }
+    var title = String(document.getElementById('examTitle').value || '').trim().slice(0, 60);
+    var targetRaw = String(document.getElementById('examTarget').value || '').trim();
+    var target = null;
+    if(targetRaw){
+      var tv = parseInt(targetRaw, 10);
+      if(!isFinite(tv) || String(tv) !== targetRaw.replace(/^0+(?=\d)/, '') || tv < 1 || tv > 100000){
+        examsErr('الهدف من 1 لـ 100000 دقيقة، أو سيبه فاضي.', 'examTarget');
+        return;
+      }
+      target = tv;
+    }
+    if(!editing && state.exams.length >= 200){
+      examsErr('وصلت للحد الأقصى للامتحانات.');
+      return;
+    }
+    // F1: a duplicate is warned about, never silently doubled and never
+    // hard-blocked — the user may really have two exams that day.
+    var dup = state.exams.some(function(x){
+      return x.id !== examEditId && x.sid === sub.id && x.date === date &&
+        (x.title || '') === title;
+    });
+    if(dup && !confirmedDup){
+      askConfirm({
+        title: 'امتحان مكرر؟',
+        body: 'في امتحان لنفس المادة في نفس اليوم. تضيفه كمان؟',
+        yes: 'ضيفه',
+        no: 'إلغاء',
+        danger: false,
+        onYes: function(){ saveExam(true); },
+        onNo: function(){
+          if(sheetExamEdit) openSheet(sheetExamEdit);
+          sheetDirty = true;
+        }
+      });
+      return;
+    }
+    var now = Date.now();
+    if(editing){
+      editing.sid = sub.id;
+      editing.date = date;
+      editing.title = title;
+      editing.targetMins = target;
+      // F1: editing keeps the plan window unless the user explicitly
+      // restarted it; moving the exam never rewrites studied minutes.
+      if(examRestartPlan) editing.planStart = now;
+      editing.upd = STORAGE.updNow();
+    }else{
+      state.exams.push({ id: uid(), sid: sub.id, date: date, title: title,
+        targetMins: target, planStart: now, createdAt: now, upd: STORAGE.updNow() });
+    }
+    examsErr('');
+    bumpDirty();
+    save(state);
+    examEditId = null;
+    renderExams();
+    if(sheetExams) openSheet(sheetExams);
+    showToast(editing ? 'اتحفظ الامتحان' : 'اتضاف الامتحان');
+  }
+  function deleteExam(id){
+    if(refuseNewer()) return;
+    state = load();
+    var e = examById(state, id);
+    if(!e) return;
+    var rec = JSON.parse(JSON.stringify(e));
+    markGone(id);
+    state.exams = (state.exams || []).filter(function(x){ return x.id !== id; });
+    if(examEditId === id) examEditId = null;
+    bumpDirty();
+    save(state);
+    lastAction = { kind: 'restore-exam', rec: rec };
+    closeSheet();
+    refreshScreen();
+    showToast('اتمسح الامتحان', true);
+  }
+  // F1: the home card appears only when an exam is within 14 days —
+  // soonest one plus «وN كمان» — quiet otherwise. Built on render; the
+  // per-second tick never recomputes it, midnight repaint rolls it over.
+  function examsCardHtml(st, now){
+    var up = upcomingExams(st, now, null).filter(function(x){ return x.daysLeft <= 14; });
+    if(!up.length) return '';
+    var first = up[0], e = first.exam;
+    var line = examPlanLine(examPlan(st, e, now));
+    var html = '<section class="card examCard" aria-label="الامتحانات">' +
+      '<div class="cardTitle">الامتحانات</div>' +
+      '<div class="examRow"><div class="eTop">' +
+      '<span class="dot" style="background:' + subjectColor(st, e.sid) + '"></span>' +
+      '<span class="eTitle">' + raw(esc(first.sub.name)) +
+        (e.title ? ' · ' + raw(esc(e.title)) : '') + '</span>' +
+      '<span class="eWhen">' + examCountdownLabel(first.daysLeft) + '</span></div>' +
+      '<div class="eMeta">' + fmtDayLong(e.date) + (line ? ' · ' + line : '') + '</div></div>';
+    html += '<button class="bigBtn" type="button" id="btnAllExams">' +
+      (up.length > 1 ? 'و' + (up.length - 1) + ' كمان' : 'كل الامتحانات') + '</button>';
+    return html + '</section>';
+  }
+  (function(){
+    var addBtn = document.getElementById('examAddBtn');
+    if(addBtn) addBtn.addEventListener('click', function(){ openExamEdit(null); });
+    var saveBtn = document.getElementById('examSave');
+    if(saveBtn) saveBtn.addEventListener('click', function(){ saveExam(false); });
+    var delBtn = document.getElementById('examDel');
+    if(delBtn) delBtn.addEventListener('click', function(){ if(examEditId) deleteExam(examEditId); });
+    var restart = document.getElementById('examRestart');
+    if(restart) restart.addEventListener('click', function(){
+      examRestartPlan = !examRestartPlan;
+      restart.setAttribute('aria-pressed', examRestartPlan ? 'true' : 'false');
+      restart.classList.toggle('on', examRestartPlan);
+    });
+    var subjBtn = document.getElementById('subjExams');
+    if(subjBtn) subjBtn.addEventListener('click', function(){
+      if(!subjEditId) return;
+      if(sheetDirty){ showToast('احفظ تعديلات المادة الأول'); return; }
+      openExams(subjEditId);
+    });
+  })();
+
   /* ---------- subjects ---------- */
   var sheetSubj = document.getElementById('shSubj');
   var subjEditId = null, subjColor = COLORS[0];
@@ -7173,6 +7695,17 @@
       if(showLes){
         var lp = lessonProgress(state, id);
         setAr(lesBtn, lp.total ? 'الدروس · خلصت ' + lp.done + ' من ' + lp.total : 'ضيف دروس المادة');
+      }
+    }
+    // F1: exams entry lives in the sheet too; a new/old subject has none.
+    var exBtn = document.getElementById('subjExams');
+    if(exBtn){
+      var exSub = id ? subjectById(state, id) : null;
+      var showEx = !!(exSub && id !== OLD_SID);
+      exBtn.classList.toggle('hidden', !showEx);
+      if(showEx){
+        var nx = nextExamFor(state, id, Date.now());
+        setAr(exBtn, nx ? 'الامتحانات · ' + examCountdownLabel(nx.daysLeft) : 'الامتحانات');
       }
     }
     var del = document.getElementById('subjDel');
@@ -7265,6 +7798,7 @@
       // re-pointed its break minutes to «مادة قديمة» — the minutes changed
       // owner, and the sentence the user approved was about sessions.
       var subLessons = lessonsOf(st, sub.id);   // F2: warned about, tombstoned
+      var subExams = examsOf(st, sub.id);   // F1: same
       var usedS = st.sessions.filter(function(x){ return x.sid === sub.id; }).length;
       var usedB = st.breaks.filter(function(x){ return x.sid === sub.id; }).length;
       var used = usedS + usedB;
@@ -7272,7 +7806,8 @@
         askConfirm({
           title: 'أرشفة المادة',
           body: 'فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب السجلات في الإحصائيات.' +
-            (subLessons.length ? ' ودروسها (' + lessonCount(subLessons.length) + ') هتفضل معاها وترجع لما ترجّع المادة.' : ''),
+            (subLessons.length ? ' ودروسها (' + lessonCount(subLessons.length) + ') هتفضل معاها وترجع لما ترجّع المادة.' : '') +
+            (subExams.length ? ' وامتحاناتها (' + examCount(subExams.length) + ') هتفضل معاها وترجع لما ترجّع المادة.' : ''),
           vals: { c: L(sesCount(usedS) + (usedB ? ' و' + brkCount(usedB) : '')), n: sub.name },
           yes: 'أرشفة',
           onYes: function(){
@@ -7292,7 +7827,9 @@
       askConfirm({
         title: 'مسح المادة',
         body: 'تمسح «{{n}}»؟ مفيش جلسات ولا استراحات متسجلة عليها.' +
-          (subLessons.length ? ' وهيتمسح معاها ' + lessonCount(subLessons.length) + '.' : ''),
+          (subLessons.length || subExams.length
+            ? ' وهيتمسح معاها ' + [subLessons.length ? lessonCount(subLessons.length) : '',
+                subExams.length ? examCount(subExams.length) : ''].filter(Boolean).join(' و') + '.' : ''),
         vals: { n: sub.name },
         yes: 'امسح',
         onYes: function(){
@@ -7301,8 +7838,10 @@
             markGone(subId);
             // F2: lessons go with their subject, tombstoned like any record.
             lessonsOf(load(), subId).forEach(function(l){ markGone(l.id); });
+            examsOf(load(), subId).forEach(function(x){ markGone(x.id); });   // F1
             var cur = load();
             cur.lessons = (cur.lessons || []).filter(function(l){ return l.sid !== subId; });
+            cur.exams = (cur.exams || []).filter(function(x){ return x.sid !== subId; });
             cur.subjects = cur.subjects.filter(function(x){ return x.id !== subId; });
             bumpDirty();
             save(cur);
@@ -7506,6 +8045,10 @@
       return { ms: allIdx.bySubj[sid] || 0, n: (allIdx.startedSubjCount && allIdx.startedSubjCount[sid]) || 0 };
     }
     var lesAggSub = lessonAgg(state);   // F2: one pass, tick never recomputes
+    var examNextSub = Object.create(null);   // F1: next exam per subject, one pass
+    upcomingExams(state, Date.now(), null).forEach(function(x){
+      if(!examNextSub[x.exam.sid]) examNextSub[x.exam.sid] = x;
+    });
     var html = '<div class="wrap"><header class="nav">' +
       '<button class="navBack" type="button" id="subjBack">' + SVG.back + '<span>الرئيسية</span></button>' +
       '<h1 class="navTitle">المواد</h1>' + hdrTools() + '</header>' +
@@ -7521,7 +8064,11 @@
           '<span class="dot" style="background:' + subjectColor(state, s.id) + '"></span>' +
           '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
             (t.n || liveBase > 0 || (state.active && state.active.type === 'study' && state.active.sid === s.id) ? sesCount(t.n) + ' · <span id="subjAll_' + esc(s.id) + '" data-base="' + liveBase + '">' + fmtDur(t.ms) + '</span>' : 'لسه مفيش جلسات') +
-            (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') + '</div></div>' +
+            (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') +
+            (examNextSub[s.id] && examNextSub[s.id].daysLeft <= 30
+              ? ' · ' + (examNextSub[s.id].daysLeft === 0 ? 'امتحان النهاردة'
+                : examNextSub[s.id].daysLeft === 1 ? 'امتحان بكرة'
+                : 'امتحان بعد ' + examNextSub[s.id].daysLeft + ' يوم') : '') + '</div></div>' +
           '<button class="lesBtn" type="button" data-lessons="' + esc(s.id) + '" aria-label="دروس ' + esc(s.name) + '">' +
             (lesAggSub[s.id] && lesAggSub[s.id].total ? 'الدروس ' + lesAggSub[s.id].done + '/' + lesAggSub[s.id].total : 'الدروس') +
           '</button><div class="dur" style="font-size:12.5px;color:var(--accent)">تعديل ‹</div>' +
@@ -7747,9 +8294,10 @@
     });
   }
   // F2: canon 5 = canon 4 + lessons + lid (session and active) + extended
-  // counts. Exams join in Stage C under the same declared-version rule; this
-  // stage writes exams: [] explicitly, so the shape here is exactly what
-  // this build writes and applies — nothing applied sits outside the checksum.
+  // counts. F1: exams populate the exams array Stage A/B already wrote as
+  // [] explicitly, under the same declared-version rule — so a Stage-B
+  // canon-5 file (exams: [], counts.exams 0, schema 4) still verifies
+  // against its own hash, and nothing applied sits outside the checksum.
   function canonRec5(r){
     var o = { id: r.id, sid: r.sid, s: r.s, e: r.e };
     if(r.note) o.note = r.note;
@@ -7770,6 +8318,14 @@
     if(revDueOf(x) !== null) o.revDue = revDueOf(x);
     if(x.revLast) o.revLast = x.revLast;
     return o;
+  }
+  // F1: the canonical exam, fixed field order, upd included. Title is ''
+  // when there is none and targetMins null when unset, exactly as
+  // normalisation produces them, so export -> import -> export agrees.
+  function canonExam(x){
+    return { id: x.id, sid: x.sid, date: x.date, title: x.title || '',
+      targetMins: (x.targetMins === undefined ? null : x.targetMins),
+      planStart: x.planStart || 0, createdAt: x.createdAt || 0, upd: x.upd || 0 };
   }
   function canonActive5(a){
     var base = canonActive(a);
@@ -7795,7 +8351,7 @@
       sessions: st.sessions.map(canonRec5),
       breaks: st.breaks.map(canonRec4),
       lessons: (st.lessons || []).map(canonLesson),
-      exams: [],
+      exams: (st.exams || []).map(canonExam),
       dayGoal: dg || null,
       weekGoal: wg || null,
       active: canonActive5(active),
@@ -7855,11 +8411,13 @@
       return stringifyArrayChunked(st.sessions, canonRec5).then(function(sess){
         return stringifyArrayChunked(st.breaks, canonRec4).then(function(brk){
           return stringifyArrayChunked(st.lessons || [], canonLesson).then(function(les){
-            return head + subj + ',"sessions":' + sess + ',"breaks":' + brk + ',"lessons":' + les + ',"exams":[]' +
+            return stringifyArrayChunked(st.exams || [], canonExam).then(function(exs){
+            return head + subj + ',"sessions":' + sess + ',"breaks":' + brk + ',"lessons":' + les + ',"exams":' + exs +
               ',"dayGoal":' + JSON.stringify(dg || null) +
               ',"weekGoal":' + JSON.stringify(wg || null) +
               ',"active":' + JSON.stringify(canonActive5(active)) +
               ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}';
+            });
           });
         });
       });
@@ -7942,7 +8500,7 @@
       // F2: counts match the normalised state AND the raw arrays; a record
       // normalisation would drop must not verify under the original hash.
       if(c5.subjects !== norm.subjects.length || c5.sessions !== norm.sessions.length ||
-         c5.breaks !== norm.breaks.length || c5.lessons !== (norm.lessons || []).length || c5.exams !== 0)
+         c5.breaks !== norm.breaks.length || c5.lessons !== (norm.lessons || []).length || c5.exams !== (norm.exams || []).length)
         return Promise.resolve({ ok: false, why: 'tampered' });
       if(!Array.isArray(data.subjects) || !Array.isArray(data.sessions) || !Array.isArray(data.breaks) ||
          !Array.isArray(data.lessons) || !Array.isArray(data.exams) ||
@@ -7950,7 +8508,7 @@
          c5.breaks !== data.breaks.length || c5.lessons !== data.lessons.length || c5.exams !== data.exams.length)
         return Promise.resolve({ ok: false, why: 'tampered' });
       // F2: applied values already in range and integral — no clamp-then-verify.
-      var lists5 = [data.subjects, data.sessions, data.breaks, data.lessons], li5, ri5;
+      var lists5 = [data.subjects, data.sessions, data.breaks, data.lessons, data.exams], li5, ri5;
       for(li5 = 0; li5 < lists5.length; li5++){
         for(ri5 = 0; ri5 < lists5[li5].length; ri5++){
           var rec5 = lists5[li5][ri5];
@@ -7976,6 +8534,20 @@
              !(intOk(lr.revDue, 946684800000, Date.now() + 5 * 366 * 86400000) &&
                midnight(lr.revDue) === lr.revDue)) ||
            (lr.revLast !== undefined && lr.revLast !== null && !intOk(lr.revLast, 1, Date.now())))
+          return Promise.resolve({ ok: false, why: 'tampered' });
+      }
+      // F1: applied exam values already in range and integral — a date
+      // normalisation would drop or move must not verify under the hash.
+      for(var ej = 0; ej < data.exams.length; ej++){
+        var er5 = data.exams[ej];
+        if(!er5 || typeof er5 !== 'object' || typeof er5.id !== 'string' || !er5.id || er5.id.length > 24 ||
+           typeof er5.sid !== 'string' || !er5.sid ||
+           !(intOk(er5.date, 946684800000, Date.now() + 5 * 366 * 86400000) &&
+             midnight(er5.date) === er5.date) ||
+           typeof er5.title !== 'string' || er5.title !== er5.title.trim() || er5.title.length > 60 ||
+           !(er5.targetMins === null || intOk(er5.targetMins, 1, 100000)) ||
+           !intOk(er5.planStart, 0, Date.now()) ||
+           !intOk(er5.createdAt, 0, 1e15))
           return Promise.resolve({ ok: false, why: 'tampered' });
       }
       for(var sj5 = 0; sj5 < data.sessions.length; sj5++){
@@ -8121,15 +8693,15 @@
         // wrote no such field, which is how their files are still recognised.
         // A08: 3 adds the clear stamp to the covered fields. R1.5: 4 adds the
         // record stamps, the applied settings and the counts.
-        canon: 5,   // F2: 5 adds lessons, lid and the extended counts
+        canon: 5,   // F2: 5 adds lessons, lid and the extended counts; F1 populates exams
         // v15: the file says which build made it and how much it holds, so an
         // import from a future version can be refused politely instead of
         // landing half-understood.
         schema: SCHEMA, appVersion: APP_VERSION,
         exportedAt: new Date().toISOString(),
-        counts: { subjects: st.subjects.length, sessions: st.sessions.length, breaks: st.breaks.length, lessons: (st.lessons || []).length, exams: 0 },
+        counts: { subjects: st.subjects.length, sessions: st.sessions.length, breaks: st.breaks.length, lessons: (st.lessons || []).length, exams: (st.exams || []).length },
         subjects: st.subjects.map(copySubjOut), sessions: st.sessions.map(copyRecOut), breaks: st.breaks.map(copyRecOut),
-        lessons: (st.lessons || []).map(canonLesson), exams: [],
+        lessons: (st.lessons || []).map(canonLesson), exams: (st.exams || []).map(canonExam),
         active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid, rev: st.active.rev } : null,   // F3: rev rides inside canon 5
         // A08: the clear stamp travels with the file, so restoring a backup
         // cannot bring back a timer this build had already closed.
@@ -8373,6 +8945,7 @@
         if(d.orphanSubject) rows.push({ k: 'جلسات من غير مادة (اتحفظت في «مادة قديمة»)', v: d.orphanSubject });
         if(d.duplicate) rows.push({ k: 'سجلات بنفس الرقم (اتصلّح رقمها)', v: d.duplicate });
         if(d.lessons) rows.push({ k: 'دروس مش صالحة اتشالت', v: d.lessons });
+        if(d.exams) rows.push({ k: 'امتحانات مش صالحة اتشالت', v: d.exams });
       }
       if(data && data.counts && typeof data.counts === 'object'){
         var real = { sessions: s.sessions.length, breaks: s.breaks.length, subjects: s.subjects.length };
@@ -8970,6 +9543,19 @@
       refreshScreen();
       hideToast();
       showToast('رجع الدرس');
+      return;
+    }
+    if(lastAction.kind === 'restore-exam'){
+      // F1: exact record back, tombstone lifted.
+      var re = lastAction.rec;
+      unmarkGone(re.id);
+      state = load();
+      if(!state.exams) state.exams = [];
+      if(!examById(state, re.id)) state.exams.push(re);
+      save(state);
+      refreshScreen();
+      hideToast();
+      showToast('رجع الامتحان');
       return;
     }
     if(lastAction.kind === 'restore'){
@@ -11185,6 +11771,192 @@
       });
     });
 
+    // F1: exam normalisation — cap, bad sid/OLD_SID, non-midnight and
+    // out-of-range dates dropped (never clamped), title/target/planStart
+    // validation, id collision repaired, report counts the drops, and a
+    // v4 state gains exams: [] on the stamp-only migration to SCHEMA 5.
+    step(function(){
+      var now = Date.now(), today = midnight(now);
+      function ex(id, sid, date, extra){
+        var e = { id: id, sid: sid, date: date, title: '', targetMins: null,
+          planStart: now - 1000, createdAt: now - 1000, upd: now - 1000 };
+        if(extra) for(var k in extra) e[k] = extra[k];
+        return e;
+      }
+      var many = [];
+      for(var i = 0; i < 205; i++) many.push(ex('e' + i, 's1', addDays(today, 30)));
+      var normed = STORAGE.normalize({ v: 4, subjects: oneSubj(), sessions: [], breaks: [],
+        active: null, lessons: [], exams: many });
+      var st = normed.state, rep = normed.report;
+      var capOk = st.v === SCHEMA && st.exams.length === 200 && rep.dropped.exams === 5;
+      var normed2 = STORAGE.normalize({ v: 5, subjects: oneSubj(), sessions: [], breaks: [],
+        active: null, lessons: [], exams: [
+          ex('ok1', 's1', addDays(today, 7), { title: '  نص السنة  ', targetMins: 600 }),
+          ex('bad1', 'ghost', addDays(today, 7)),
+          ex('bad2', OLD_SID, addDays(today, 7)),
+          ex('bad3', 's1', addDays(today, 7) + 3600000),
+          ex('bad4', 's1', new Date(1999, 11, 31).getTime()),
+          ex('bad5', 's1', addDays(today, 6 * 366)),
+          ex('ok1', 's1', addDays(today, 9), { title: 42, targetMins: 0, planStart: now + 99999 }),
+          ex('ok2', 's1', addDays(today, 10), { targetMins: 100001 })
+        ] });
+      var st2 = normed2.state, rep2 = normed2.report;
+      var ids = st2.exams.map(function(e){ return e.id; });
+      var ok = capOk && st2.exams.length === 3 && rep2.dropped.exams === 5 &&
+        st2.exams[0].title === 'نص السنة' && st2.exams[0].targetMins === 600 &&
+        ids[0] !== ids[1] && st2.exams[1].title === '' && st2.exams[1].targetMins === null &&
+        st2.exams[1].planStart === st2.exams[1].createdAt && st2.exams[2].targetMins === null;
+      var old = STORAGE.normalizeState({ v: 4, subjects: oneSubj(), sessions: [], breaks: [], active: null });
+      ok = ok && old.v === SCHEMA && Array.isArray(old.exams) && !old.exams.length;
+      add('f1-exam-normalize', ok,
+        'cap 200 + dropped counted: ' + capOk + '; bad sid/OLD_SID/non-midnight/out-of-range dropped: ' +
+        (st2.exams.length === 3 && rep2.dropped.exams === 5) +
+        '; title trimmed, bad target null, future planStart -> createdAt, id collision repaired; v4 gains exams []');
+    });
+
+    // F1: countdown is calendar arithmetic — today/tomorrow/N, past is
+    // history, and the Cairo spring-forward (2026-04-24, no 00:00) and a
+    // leap February do not shift the count.
+    step(function(){
+      var now = new Date(2026, 3, 23, 15, 0).getTime();   // Thu before spring-forward
+      var dstExam = addDays(midnight(now), 3);
+      var ok = examDaysLeft(midnight(now), now) === 0 &&
+        examCountdownLabel(0) === 'النهاردة' &&
+        examDaysLeft(addDays(midnight(now), 1), now) === 1 &&
+        examCountdownLabel(1) === 'بكرة' &&
+        examDaysLeft(dstExam, now) === 3 &&
+        examCountdownLabel(3) === 'فاضل 3 يوم' &&
+        examDaysLeft(addDays(midnight(now), -1), now) === -1;
+      var leapNow = new Date(2028, 1, 28, 12, 0).getTime();
+      ok = ok && examDaysLeft(new Date(2028, 2, 1).getTime(), leapNow) === 2;
+      var st = STORAGE.emptyState();
+      st.subjects = oneSubj();
+      st.exams = [
+        { id: 't1', sid: 's1', date: midnight(now), title: '', targetMins: null,
+          planStart: now, createdAt: now, upd: now },
+        { id: 't2', sid: 's1', date: addDays(midnight(now), -1), title: '', targetMins: null,
+          planStart: now, createdAt: now, upd: now }
+      ];
+      ok = ok && upcomingExams(st, now, null).length === 1 &&
+        upcomingExams(st, now, null)[0].exam.id === 't1' &&
+        pastExams(st, now, null).length === 1;
+      add('f1-countdown-math', ok,
+        'today/tomorrow/N labels, exam today still upcoming, yesterday is history, ' +
+        'spring-forward +3 calendar days, leap Feb 28 -> Mar 1 = 2');
+    });
+
+    // F1: plan math — target remaining/per-day/status at start/middle/end,
+    // exam day shows remaining only, weekly derivation labelled, lessons
+    // derivation in lessons, and no basis means countdown only.
+    step(function(){
+      var now = new Date(2026, 11, 19, 12, 0).getTime(), today = midnight(now);
+      function mkSt(sessions, weekly, lessons){
+        var st = STORAGE.emptyState();
+        st.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null,
+          weeklyGoal: weekly, archived: false, upd: 1 }];
+        st.sessions = sessions || [];
+        st.lessons = lessons || [];
+        return st;
+      }
+      function ses(id, back, mins){
+        var s0 = addDays(today, -back) + 10 * HOUR;
+        return { id: id, sid: 's1', s: s0, e: s0 + mins * 60000, upd: 1 };
+      }
+      function ex(date, target, planStart){
+        return { id: 'x', sid: 's1', date: date, title: '', targetMins: target,
+          planStart: planStart, createdAt: planStart, upd: planStart };
+      }
+      // start: nothing studied, 7 days left, target 700 -> 100/day, on plan
+      var p0 = examPlan(mkSt([]), ex(addDays(today, 7), 700, now), now);
+      // middle behind: half the window gone, 100 of 700 studied
+      var pB = examPlan(mkSt([ses('a', 1, 100)]),
+        ex(addDays(today, 7), 700, addDays(today, -7)), now);
+      // ahead: 600 of 700 studied by the middle
+      var pA = examPlan(mkSt([ses('a', 2, 300), ses('b', 1, 300)]),
+        ex(addDays(today, 7), 700, addDays(today, -7)), now);
+      // on: 350 studied at the middle
+      var pOn = examPlan(mkSt([ses('a', 1, 350)]),
+        ex(addDays(today, 7), 700, addDays(today, -7)), now);
+      // exam day: remaining only, no per-day
+      var pDay = examPlan(mkSt([ses('a', 1, 100)]), ex(today, 700, addDays(today, -7)), now);
+      // weekly derivation, lessons derivation, countdown only
+      var pW = examPlan(mkSt([], 600), ex(addDays(today, 7), null, now), now);
+      var les = [
+        { id: 'l1', sid: 's1', title: 'أ', status: 'done', ord: 1024, createdAt: 1, upd: 1, doneAt: 1 },
+        { id: 'l2', sid: 's1', title: 'ب', status: 'todo', ord: 2048, createdAt: 1, upd: 1, doneAt: null },
+        { id: 'l3', sid: 's1', title: 'ج', status: 'todo', ord: 3072, createdAt: 1, upd: 1, doneAt: null }];
+      var pL = examPlan(mkSt([], null, les), ex(addDays(today, 2), null, now), now);
+      var pN = examPlan(mkSt([]), ex(addDays(today, 2), null, now), now);
+      var ok = p0.remaining === 700 && p0.perDay === 100 && p0.status === 'on' &&
+        pB.remaining === 600 && pB.perDay === 86 && pB.status === 'behind' &&
+        pA.remaining === 100 && pA.status === 'ahead' &&
+        pOn.remaining === 350 && pOn.status === 'on' &&
+        pDay.daysLeft === 0 && pDay.remaining === 600 && pDay.perDay === null &&
+        examPlanLine(pDay).indexOf('في اليوم') < 0 &&
+        pW.kind === 'weekly' && pW.remaining === 600 && pW.perDay === 86 &&
+        examPlanLine(pW).indexOf('هدفك الأسبوعي') > -1 &&
+        pL.kind === 'lessons' && pL.remainingLessons === 2 && pL.perDayLessons === 1 &&
+        !pN.kind && examPlanLine(pN) === '';
+      add('f1-plan-math', ok,
+        'target start/middle/end + ahead/on/behind ±10%, exam day remaining only, ' +
+        'weekly labelled, lessons in lessons, no basis = countdown only');
+    });
+
+    // F1: canon 5 now carries exams — round-trip verifies, chunked equals
+    // unchunked, a tampered date/title/target/count is refused, and a
+    // Stage-B canon-5 file (exams: [], schema 4) still imports.
+    step(function(){
+      var now = Date.now(), today = midnight(now);
+      var st = STORAGE.emptyState();
+      st.subjects = oneSubj();
+      st.exams = [{ id: 'X1', sid: 's1', date: addDays(today, 7), title: 'نص السنة',
+        targetMins: 600, planStart: now - 1000, createdAt: now - 1000, upd: now - 1000 }];
+      var counts = { subjects: 1, sessions: 0, breaks: 0, lessons: 0, exams: 1 };
+      var body = { app: 'mzakerati', v: 1, canon: 5, schema: SCHEMA, counts: counts,
+        subjects: st.subjects, sessions: [], breaks: [], lessons: [], exams: st.exams,
+        active: null, clearedAt: 0, dayGoal: null, weekGoal: null, settings: { v: 1 } };
+      var norm = STORAGE.normalizeState(body);
+      return canonicalStateV5Chunked(norm, null, null, null, { v: 1 }, 0, counts, SCHEMA).then(function(chunked){
+        var sync = canonicalStateV5(norm, null, null, null, { v: 1 }, 0, counts, SCHEMA);
+        return sha256Hex(sync).then(function(hex){
+          body.integrity = 'sha256-' + hex;
+          return verifyImport(body).then(function(good){
+            function tamper(mutate){
+              var t = JSON.parse(JSON.stringify(body));
+              mutate(t);
+              return verifyImport(t).then(function(r){ return r.ok === false; });
+            }
+            return tamper(function(t){ t.exams[0].date = addDays(today, 8); }).then(function(tDate){
+              return tamper(function(t){ t.exams[0].title = 'معدّل'; }).then(function(tTitle){
+                return tamper(function(t){ t.exams[0].targetMins = 601; }).then(function(tTarget){
+                  return tamper(function(t){ t.counts.exams = 2; }).then(function(tCount){
+                    // Stage-B shape: schema 4, exams: [], counts.exams 0
+                    var countsB = { subjects: 1, sessions: 0, breaks: 0, lessons: 0, exams: 0 };
+                    var bodyB = { app: 'mzakerati', v: 1, canon: 5, schema: 4, counts: countsB,
+                      subjects: st.subjects, sessions: [], breaks: [], lessons: [], exams: [],
+                      active: null, clearedAt: 0, dayGoal: null, weekGoal: null, settings: { v: 1 } };
+                    var normB = STORAGE.normalizeState(bodyB);
+                    return sha256Hex(canonicalStateV5(normB, null, null, null, { v: 1 }, 0, countsB, 4)).then(function(hexB){
+                      bodyB.integrity = 'sha256-' + hexB;
+                      return verifyImport(bodyB).then(function(stageB){
+                        add('f1-backup-canon5-exams',
+                          chunked === sync && good.ok === true && tDate && tTitle && tTarget &&
+                            tCount && stageB.ok === true,
+                          'chunked==sync: ' + (chunked === sync) + ', canon5 with exams verifies: ' + good.ok +
+                          ', tampered date/title/target/count refused: ' +
+                          [tDate, tTitle, tTarget, tCount].join('/') +
+                          ', Stage-B exams:[] schema-4 file imports: ' + stageB.ok);
+                      });
+                    });
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+
     return chain;
   }
 
@@ -12593,7 +13365,7 @@
       // must declare intent, period and subject (null included) and the exact
       // chips; a missing field, an unknown fixture, or any xfail is a failure.
       var now = new Date(2026, 11, 19, 23, 30).getTime(), pass = 0, fails = [];
-      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1, F12: 1, F13: 1 };   // F3: F13 carries review ladders
+      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1, F12: 1, F13: 1, F14: 1 };   // F1: F14 carries exams
       function has(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
       function checkTurn(t, r, label){
         var bad = [];
@@ -12968,7 +13740,7 @@
         dayGoal: dayGoal, dayKey: dayKey, dirtyCount: dirtyCount, doExport: doExport, esc: esc, findOverlaps: findOverlaps, fmtClock: fmtClock, fmtDayLong: fmtDayLong, fmtDayShort: fmtDayShort, fmtDur: fmtDur, fmtTime: fmtTime, haptic: haptic,
         getRev: function(){ return rev; },
         hourLabel: hourLabel, lastExport: lastExport, load: load, midnight: midnight, minCount: minCount, openGoalSheet: openGoalSheet, openSessions: openSessions, openSheet: openSheet, openStats: openStats, openSubjects: openSubjects, parseDay: parseDay, pctTxt: pctTxt,
-        periodStats: periodStats, rangeOf: rangeOf, restPerHourMs: restPerHourMs, sesCount: sesCount, setTarget: setTarget, startOfWeek: startOfWeek, startSubject: startSubject, openLessons: openLessons, stopAll: stopAll, streaks: streaks, subjCount: subjCount, subjectName: subjectName, toggleBreak: toggleBreak, weekGoal: weekGoal
+        periodStats: periodStats, lessonCount: lessonCount, rangeOf: rangeOf, restPerHourMs: restPerHourMs, sesCount: sesCount, setTarget: setTarget, startOfWeek: startOfWeek, startSubject: startSubject, openLessons: openLessons, stopAll: stopAll, streaks: streaks, subjCount: subjCount, subjectName: subjectName, toggleBreak: toggleBreak, weekGoal: weekGoal
       });
     }
   }catch(e){
@@ -12999,7 +13771,7 @@
       setTarget: setTarget, stopAll: stopAll, toggleBreak: toggleBreak, closeSheet: closeSheet,
       openStats: openStats, openSessions: openSessions, openSubjects: openSubjects,
       openGoalSheet: openGoalSheet, openSheet: openSheet, doExport: doExport,
-      openLessons: openLessons, startReview: startReview   // F2/F3: the chips' doors
+      openLessons: openLessons, startReview: startReview, openExams: openExams   // F2/F3/F1: the chips' doors
     }) === true;
     }catch(e){
       pushError('boot', 'assistant ui failed: ' + (e && e.message), 'boot');

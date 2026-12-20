@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.18** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
-- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 175-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (188 lines, 15,595 bytes on disk), `styles.css` (1,599 lines, 98,589 bytes), `app.js` (13,186 lines, 709,570 bytes), `assistant.js` (3,599 lines, 260,685 bytes), `storage.js` (673 lines, 35,541 bytes), `ui.js` (298 lines, 15,829 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **This build is v24.8.19** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 184-case corpus.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,613 lines, 99,692 bytes), `app.js` (13,958 lines, 750,520 bytes), `assistant.js` (3,796 lines, 273,954 bytes), `storage.js` (727 lines, 38,737 bytes), `ui.js` (306 lines, 16,236 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -173,7 +173,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.18. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.19. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -187,18 +187,18 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 188 lines (15,595 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
-| `styles.css` | 1,599 lines (98,589 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 13,186 lines (709,570 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `index.html` | 210 lines (17,824 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
+| `styles.css` | 1,613 lines (99,692 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
+| `app.js` | 13,958 lines (750,520 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
-| `storage.js` | 673 lines (35,541 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
-| `ui.js` | 298 lines (15,829 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 3,599 lines (260,685 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `storage.js` | 727 lines (38,737 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `ui.js` | 306 lines (16,236 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
+| `assistant.js` | 3,796 lines (273,954 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 189 lines (8,462 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
-| `README.md` | 585 lines (79,217 bytes) | This page. |
+| `README.md` | 593 lines (83,070 bytes) | This page. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -237,7 +237,7 @@ The state, schema 4:
 
 ```js
 {
-  v: 4,
+  v: 5,
   subjects: [{ id, name, color: '#rrggbb', goal: 1..1440|null,
                weeklyGoal: 1..10080|null, archived: bool, upd }],
   sessions: [{ id, sid, s, e, upd, note?, lid? }],
@@ -245,19 +245,21 @@ The state, schema 4:
   lessons:  [{ id, sid, title, status: 'todo'|'doing'|'done'|'review',
                ord, createdAt, upd, doneAt: number|null,
                revStep: 0..5, revDue: number|null, revLast: number|null }],
+  exams:    [{ id, sid, date, title, targetMins: 1..100000|null,
+               planStart, createdAt, upd }],
   active:   { type: 'study'|'break', sid, s,
               target?: 1..600, targetHit?: bool, note?, lid?, rev?: 1 } | null,
   clearedAt: number
 }
 ```
 
-A lesson belongs to one subject; `lid` on a session or the running timer says which lesson it was for, and a `lid` that no longer resolves (deleted lesson, another subject's lesson) reads as no lesson while staying in storage, so undoing a lesson delete re-links its history. Lessons contribute no minutes anywhere. A done lesson carries a spaced-review ladder (`revStep`/`revDue`/`revLast`, +1/+3/+7/+14/+30 calendar days); `rev: 1` on the running timer marks a review session, so stopping it after a reload still advances the ladder. Schema stays 4 for this: the review fields are optional, so a v24.8.17 build reading this data drops the scheduling but keeps every lesson — losing review dates on a downgrade is acceptable, losing lessons would not be.
+A lesson belongs to one subject; `lid` on a session or the running timer says which lesson it was for, and a `lid` that no longer resolves (deleted lesson, another subject's lesson) reads as no lesson while staying in storage, so undoing a lesson delete re-links its history. Lessons contribute no minutes anywhere. A done lesson carries a spaced-review ladder (`revStep`/`revDue`/`revLast`, +1/+3/+7/+14/+30 calendar days); `rev: 1` on the running timer marks a review session, so stopping it after a reload still advances the ladder. Schema stayed 4 for that: the review fields are optional, so a v24.8.17 build reading that data drops the scheduling but keeps every lesson — losing review dates on a downgrade is acceptable, losing lessons would not be. An exam is a date (local-midnight epoch ms) on one subject, with an optional title (≤60 chars) and an optional study target in minutes; `planStart` is when its plan window opened and only moves when the user explicitly restarts the plan. Several exams per subject are normal, past exams stay as history, and exams contribute no minutes anywhere.
 
 `s` and `e` are epoch milliseconds, `note` is capped at 40 characters, and `upd` is the per-record last-write stamp, which settles a collision between two copies of the same record: the higher stamp wins.
 
 What the storage layer enforces:
 
-- **Schema 4, migrated at read time.** A v1 record becomes v2, then v3, which adds `upd` (a session or a break takes its own end time, a subject takes 0 so any later edit beats it), then v4, which only stamps: normalisation defaults the `lessons` array and the optional `lid`, and the stamp is what makes an older build go read-only instead of writing the lessons away. Lesson titles are 1–60 characters, capped at 500 per subject and 2,000 in total, and ids are unique across subjects, sessions, breaks and lessons.
+- **Schema 5, migrated at read time.** A v1 record becomes v2, then v3, which adds `upd` (a session or a break takes its own end time, a subject takes 0 so any later edit beats it), then v4 and v5, which only stamp: normalisation defaults the `lessons` and `exams` arrays and the optional `lid`, and the stamp is what makes an older build go read-only instead of writing lessons or exams away. There is no `DB_VERSION` bump: lessons and exams each live in one `meta` record (`meta/lessons`, `meta/exams`) written in the same transaction as the records around them, so an old tab still opens the database and simply reads newer data read-only. Lesson titles are 1–60 characters, capped at 500 per subject and 2,000 in total; exams are capped at 200, an exam whose subject does not resolve (or is مادة قديمة) or whose date is not a local midnight between 2000 and five years out is dropped, never clamped; and ids are unique across subjects, sessions, breaks, lessons and exams.
 - **A newer record is read-only.** If the stored `v` is higher than this build's `SCHEMA`, the page reads it, never writes it, and says so on screen.
 - **A record is kept only if it is a real interval**: end after start, no longer than 24 hours, starting after 2000, and ending no later than a day after the moment of import — a record that ends in the future is not a record of something that happened. A session whose subject is gone keeps its minutes on one archived subject, مادة قديمة (`id: 'old-subject'`). A duplicated id gets a fresh one. The caps (500 subjects, and 250,000 records in total across sessions and breaks, newest kept) bound what a hostile file can ask for.
 - **The rollup is derived data, written with the records it describes.** It is rebuilt at boot when it is missing, when its stored version is below `ROLLUP_V`, or when its `updatedAt` is older than the newest record, so a crash between a record write and a rollup write cannot leave the two disagreeing.
@@ -266,7 +268,7 @@ What the storage layer enforces:
 
 ### Backup, import and snapshots
 
-- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v: 1, canon: 5, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, lessons, exams, active, clearedAt, dayGoal, weekGoal, settings, integrity?}`. `integrity` is `sha256-<hex>` over the canonical form declared by `canon`, not over the file bytes; it is present whenever WebCrypto is available, and its absence is announced at export time rather than silent. It catches a truncated or edited file, not a deliberate forgery. Canon 5 covers lessons (including the review fields whenever they carry anything — a default is omitted, which is exactly the v24.8.17 canonical form, so its files still verify), `lid`, the review marker and the extended counts; older canon 2/3/4 files and files with no `integrity` field still import, and a declared canon edited down to a weaker shape is refused. The door is one-way: a backup written by this build will not import into an older build.
+- **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v: 1, canon: 5, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, lessons, exams, active, clearedAt, dayGoal, weekGoal, settings, integrity?}`. `integrity` is `sha256-<hex>` over the canonical form declared by `canon`, not over the file bytes; it is present whenever WebCrypto is available, and its absence is announced at export time rather than silent. It catches a truncated or edited file, not a deliberate forgery. Canon 5 covers lessons (including the review fields whenever they carry anything — a default is omitted, which is exactly the v24.8.17 canonical form, so its files still verify), `lid`, the review marker, exams in a fixed field order including `upd`, and the extended counts. The `exams` array was reserved empty in v24.8.17/v24.8.18 files, so a backup from those builds (canon 5, schema 4, `exams: []`) imports here unchanged, while a tampered exam date, title, target or count is refused like any other edited record; older canon 2/3/4 files and files with no `integrity` field still import, and a declared canon edited down to a weaker shape is refused. The door is one-way: a backup written by this build will not import into an older build.
 - **Import** refuses a newer `schema`, verifies the checksum before touching anything, takes an `import` snapshot of the state it is about to replace, and replaces rather than merges.
 - **CSV export** of sessions and breaks: date, kind, subject, from, to, minutes and the note. A cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
 - **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once sessions plus breaks pass 20,000 records; the data card prints the number that applies to the current store.
@@ -284,7 +286,7 @@ Two engines answer, and the ownership is declared rather than implied:
 - One intent is split by reading: `total` over all time belongs to `new` as `total:all`, and `total` over a named period stays on `legacy`.
 - Every reply carries `r.engine`, so any answer can be traced to the engine that produced it.
 
-`BOT_CORPUS` holds 175 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
+`BOT_CORPUS` holds 184 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
 
 ### Diagnostics and safe mode
 
@@ -320,7 +322,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.18**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.19**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.19: exams and countdown planner
+
+- Cache `mzakerati-v24.8.19`: «الامتحانات» is reachable from the home screen and from every subject sheet — add an exam with its subject, day, an optional title and an optional study target in minutes, and the list counts down in calendar days («النهاردة» / «بكرة» / «فاضل N يوم», correct across daylight-saving changes). Several exams per subject are fine, a duplicate on the same day warns before it doubles, deleting is undoable, and exams that have passed stay in a collapsed «امتحانات عدّت» history with studied-versus-target, never auto-deleted. The home screen stays quiet: a compact card appears only when an exam is within 14 days (soonest, plus «وN كمان»), and a subject card mentions its exam only within 30 days.
+- The plan is one definition shared by the sheet and the assistant: with a target, remaining minutes are the target minus what was studied since the plan started, shown as «محتاج حوالي X في اليوم» with «ماشي على الخطة» / «متقدم» / «متأخر شوية» at ±10% — factual, never a notification and never a scolding; on exam day only the remaining is shown. Without a target it derives from the subject's weekly goal and says so, else from lessons left in lessons, else it is a countdown only. Editing an exam keeps its plan window unless «ابدأ الخطة من النهاردة» is chosen. Archived subjects' exams stay hidden unless asked for by name, and deleting a subject warns with its lesson and exam counts.
+- Storage and backup: schema 5 is a stamp-only migration with no database-version bump (exams live in a `meta/exams` record, like lessons), so a v24.8.18 build meeting this data goes read-only instead of writing exams away, and every older backup still imports. Canon 5 now carries the exams it reserved empty in v24.8.17/v24.8.18 — those files import unchanged, a tampered exam is refused, and the door stays one-way for backups written by this build. The assistant answers «امتحاني امتى؟», «ايه اقرب امتحان؟» (ties named), «فاضل قد ايه على امتحان فيزياء؟» and a saved-exam «امتحان كيميا بعد اسبوع اعمل ايه؟» from the same plan numbers; with nothing saved it says «لسه مسجلتش امتحانات» and offers the add chip, and grades/pages/sleep questions are still refused. The corpus is 184 cases and diagnostics gain `f1-exam-normalize`, `f1-countdown-math`, `f1-plan-math` and `f1-backup-canon5-exams`. Statistics definitions are untouched.
 
 ### v24.8.18: spaced-review queue
 
