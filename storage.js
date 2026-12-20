@@ -139,6 +139,33 @@
         });
       });
     }
+    // D11: read-modify-write in ONE readwrite transaction, so two tabs
+    // updating different fields of the same record cannot lose each
+    // other's field (readwrite transactions on one store serialise).
+    // fn(remote) returns the value to store; resolves it, or null on failure.
+    function dbUpdate(storeName, key, fn){
+      S.dbPutCalls++;
+      return idbOpen().then(function(d){
+        if(!d) return null;
+        return new Promise(function(res){
+          var settled=false, out=null;
+          function done(v){ if(!settled){ settled=true; res(v); } }
+          try{
+            var tx=d.transaction(storeName,'readwrite');
+            var os=tx.objectStore(storeName);
+            var r=os.get(key);
+            r.onsuccess=function(){
+              try{ out=fn(r.result===undefined?null:r.result); os.put(out,key); }
+              catch(e){ try{ tx.abort(); }catch(e2){} done(null); }
+            };
+            r.onerror=function(){ done(null); };
+            tx.oncomplete=function(){ done(out); };
+            tx.onerror=function(){ done(null); };
+            tx.onabort=function(){ done(null); };
+          }catch(e){ done(null); }
+        });
+      });
+    }
     function dbDelete(storeName, key){
       return idbOpen().then(function(d){
         if(!d) return false;
@@ -186,6 +213,18 @@
       var n = Math.round(v);
       if(n < min || n > max) return null;
       return n;
+    }
+    // L08: an exam/review day is stored as the epoch of LOCAL midnight in
+    // the timezone where it was created. After a timezone change that
+    // instant is no longer local midnight; dropping it lost the exam.
+    // Snap to the NEAREST local midnight (calendar components, DST-safe):
+    // recovers the intended day whenever the zone moved <12h. Ties floor.
+    function snapDay(ms){
+      var d=new Date(ms);
+      var lo=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+      if(lo===ms) return ms;
+      var hi=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1).getTime();
+      return (ms-lo<=hi-ms)?lo:hi;
     }
     function normalize(raw){
       S.normalizeCalls++;
@@ -456,8 +495,7 @@
         var ldue = null;
         if(typeof L0.revDue === 'number' && isFinite(L0.revDue) && Math.floor(L0.revDue) === L0.revDue &&
            L0.revDue >= 946684800000 && L0.revDue <= now + 5 * 366 * 86400000){
-          var dd = new Date(L0.revDue);
-          if(new Date(dd.getFullYear(), dd.getMonth(), dd.getDate()).getTime() === L0.revDue) ldue = L0.revDue;
+          ldue = snapDay(L0.revDue);   // L08: timezone move snaps, never drops
         }
         var llast = null;
         if(typeof L0.revLast === 'number' && isFinite(L0.revLast) && Math.floor(L0.revLast) === L0.revLast &&
@@ -473,8 +511,10 @@
       }
       // F1: exams. Same discipline as lessons: an unresolvable subject
       // (including «مادة قديمة», which cannot gain exams) drops the exam,
-      // and a date outside [2000, now + 5 years] or not a local midnight
-      // drops it too — a date is never clamped into a different exam day.
+      // and a date outside [2000, now + 5 years] drops it too. L08: a date
+      // that is not local midnight here was local midnight in the timezone
+      // where it was created; snap to the nearest local midnight instead
+      // of deleting the exam after a timezone change.
       // Title/target/planStart are repaired to their defaults instead:
       // losing the exam over an optional field would be the bigger loss.
       var exams = [];
@@ -489,8 +529,8 @@
            edate < 946684800000 || edate > now + 5 * 366 * 86400000){
           report.dropped.exams++; continue;
         }
-        var edd = new Date(edate);
-        if(new Date(edd.getFullYear(), edd.getMonth(), edd.getDate()).getTime() !== edate){
+        edate = snapDay(edate);
+        if(edate < 946684800000 || edate > now + 5 * 366 * 86400000){
           report.dropped.exams++; continue;
         }
         if(exams.length >= 200){ report.dropped.exams++; report.dropped.capped++; continue; }
@@ -717,7 +757,7 @@
     return {
       state: S,
       swapDb: swapDb,
-      idbOpen: idbOpen, dbGet: dbGet, dbPut: dbPut, dbDelete: dbDelete, dbAll: dbAll,
+      idbOpen: idbOpen, dbGet: dbGet, dbPut: dbPut, dbDelete: dbDelete, dbAll: dbAll, dbUpdate: dbUpdate, snapDay: snapDay,
       normalize: normalize, normalizeState: normalizeState, migrateState: migrateState,
       emptyState: emptyState, cleanColor: cleanColor, numOrNull: numOrNull,
       OLD_SID: OLD_SID,
