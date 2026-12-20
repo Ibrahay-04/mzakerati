@@ -77,7 +77,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.19';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.20';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -11820,15 +11820,29 @@
     step(function(){
       var now = new Date(2026, 3, 23, 15, 0).getTime();   // Thu before spring-forward
       var dstExam = addDays(midnight(now), 3);
-      var ok = examDaysLeft(midnight(now), now) === 0 &&
-        examCountdownLabel(0) === 'النهاردة' &&
-        examDaysLeft(addDays(midnight(now), 1), now) === 1 &&
-        examCountdownLabel(1) === 'بكرة' &&
-        examDaysLeft(dstExam, now) === 3 &&
-        examCountdownLabel(3) === 'فاضل 3 يوم' &&
-        examDaysLeft(addDays(midnight(now), -1), now) === -1;
+      // Each sub-case is named in the detail with its actual value, so a
+      // failure on a real device says which leg broke instead of listing
+      // every leg. The N label follows dayCount's Arabic plural rules:
+      // 3-10 take «أيام» (the corpus pins «فاضل 3 أيام» / «فاضل 7 أيام»),
+      // so the expectation here is «فاضل 3 أيام», not «فاضل 3 يوم».
+      var legs = [
+        ['today=0', examDaysLeft(midnight(now), now)],
+        ['label0', examCountdownLabel(0)],
+        ['tomorrow=1', examDaysLeft(addDays(midnight(now), 1), now)],
+        ['label1', examCountdownLabel(1)],
+        ['dst+3', examDaysLeft(dstExam, now)],
+        ['label3', examCountdownLabel(3)],
+        ['yesterday=-1', examDaysLeft(addDays(midnight(now), -1), now)]
+      ];
       var leapNow = new Date(2028, 1, 28, 12, 0).getTime();
-      ok = ok && examDaysLeft(new Date(2028, 2, 1).getTime(), leapNow) === 2;
+      legs.push(['leap=2', examDaysLeft(new Date(2028, 2, 1).getTime(), leapNow)]);
+      var want = [0, 'النهاردة', 1, 'بكرة', 3, 'فاضل 3 أيام', -1, 2];
+      var ok = true, legTxt = [];
+      for(var li = 0; li < legs.length; li++){
+        var legOk = legs[li][1] === want[li];
+        if(!legOk) ok = false;
+        legTxt.push(legs[li][0] + ':' + legs[li][1] + (legOk ? '' : ' (want ' + want[li] + ')'));
+      }
       var st = STORAGE.emptyState();
       st.subjects = oneSubj();
       st.exams = [
@@ -11841,8 +11855,7 @@
         upcomingExams(st, now, null)[0].exam.id === 't1' &&
         pastExams(st, now, null).length === 1;
       add('f1-countdown-math', ok,
-        'today/tomorrow/N labels, exam today still upcoming, yesterday is history, ' +
-        'spring-forward +3 calendar days, leap Feb 28 -> Mar 1 = 2');
+        legTxt.join(', ') + '; exam today still upcoming, yesterday is history');
     });
 
     // F1: plan math — target remaining/per-day/status at start/middle/end,
@@ -12368,18 +12381,36 @@
     })();
 
     // --- error-ring: a thrown error lands in the buffer and says one line ---
+    // Isolated from session state, because all three pieces are stateful:
+    // errToastShown is already true if any real error toasted earlier in
+    // the session, pushError dedupes an identical probe for 60s (so a
+    // second diagnostics run inside a minute never grew the ring), and a
+    // full ring shifts instead of growing. The probe therefore starts
+    // from a known flag, uses a unique message, and restores the ring
+    // exactly — the intent (entry lands, exactly one toast) is unchanged.
     (function(){
-      var before = errRing.length;
+      var ringBefore = errRing.slice();
       var toastBefore = errToastShown;
-      pushError('error', 'diagnostics probe', 'error-ring');
+      var probeMsg = 'diagnostics probe ' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
+      errToastShown = false;
+      pushError('error', probeMsg, 'error-ring');
+      var afterPush = errRing.length;
+      var landed = afterPush > 0 && errRing[afterPush - 1].message === probeMsg &&
+        afterPush === Math.min(ringBefore.length + 1, 20);
       firstErrorToast();
+      var afterFirst = errToastShown;
       firstErrorToast();
-      var grew = errRing.length === before + 1;
-      var once = errToastShown === true && toastBefore === false;
-      errRing.pop();
+      var afterSecond = errToastShown;
+      var once = afterFirst === true && afterSecond === true;
+      errRing.length = 0;
+      for(var ri = 0; ri < ringBefore.length; ri++) errRing.push(ringBefore[ri]);
       errToastShown = toastBefore;
+      delete errSeen['error|' + probeMsg + '|error-ring'];
       hideToast();
-      add('error-ring', grew && once, 'buffer ' + before + ' -> ' + (before + 1) + ', toast shown once');
+      add('error-ring', landed && once,
+        'buffer ' + ringBefore.length + ' -> ' + afterPush + ' (probe landed: ' + landed +
+        '), toast flag false -> ' + afterFirst + ' -> ' + afterSecond +
+        ' (session flag before: ' + toastBefore + ', restored)');
     })();
 
     // --- state-sig: cheap, and it moves only when the data moves ---
