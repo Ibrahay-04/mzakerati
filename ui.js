@@ -40,7 +40,7 @@
     // A missing sheet now says so and leaves the rest of the app alone.
     if(!msgs || !chips || !inp || !sh){
       try{ if(deps.pushError) deps.pushError('ui', 'assistant sheet markup missing', 'wireBot'); }catch(e){}
-      return;
+      return false;
     }
     var ctx = { period: null, subject: null, intent: null, turns: 0 };
     // D-10: this language layer is an inactive stub. Since v20
@@ -121,7 +121,8 @@
           var b = document.createElement('button');
           b.type = 'button';
           b.innerHTML = botMarkNames(en() ? c.t.en : c.t.ar, names);
-          b.onclick = function(){ doChip(c); };
+          b.setAttribute('aria-pressed', 'false');
+          b.onclick = function(){ b.setAttribute('aria-pressed', 'true'); doChip(c); };
           chips.appendChild(b);
         })(list[i]);
       }
@@ -267,6 +268,7 @@
     inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); ask(inp.value); } });
     // exposed for the diagnostics corpus, and only there
     window.MZK_BOT = { ask: ask, answer: botAnswer, html: botHtml, plain: botPlain, knowledge: botKnowledge, coverage: coverage };
+    return true;
     }
     return { wireBot: wireBot };
   };
