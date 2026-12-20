@@ -77,7 +77,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.21';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.22';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -1301,7 +1301,7 @@
               // this release fixes wrote one per subject record ('NaN-NaN-NaN');
               // it is ignored here so an existing store heals on the next boot.
               if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(row.k)) continue;
-              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, startedSessions: row.startedSessions || 0, startedBreaks: row.startedBreaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0, longestBreak: row.longestBreak || 0, longestBreakFull: row.longestBreakFull || 0 };
+              var day = { studyMs: row.studyMs || 0, brkMs: row.brkMs || 0, byHour: row.byHour || zeros24(), bySubj: row.bySubj || {}, sessBySubj: row.sessBySubj || {}, brkBySubj: row.brkBySubj || {}, sessions: row.sessions || 0, breaks: row.breaks || 0, startedSessions: row.startedSessions || 0, startedBreaks: row.startedBreaks || 0, longest: row.longest || 0, longestFull: row.longestFull || 0, longestBreak: row.longestBreak || 0, longestBreakFull: row.longestBreakFull || 0 };
               locRollup.days[row.k] = day;
             }
             for(var fk in locRollup.days){ if(fk < locFirst) locFirst = fk; if(fk > locLast) locLast = fk; }
@@ -1528,7 +1528,7 @@
           roll.clear();
           for(var dk in ru.days){
             var day = ru.days[dk];
-            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull, longestBreak: day.longestBreak || 0, longestBreakFull: day.longestBreakFull || 0 };
+            var row = { k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, brkBySubj: day.brkBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull, longestBreak: day.longestBreak || 0, longestBreakFull: day.longestBreakFull || 0 };
             roll.put(row);
           }
           meta.put({ v: ROLLUP_V, updatedAt: ru.updatedAt }, 'rollup');
@@ -1609,7 +1609,7 @@
     function snapshotDay(k){
       if(k in touched) return;
       var d = rollupState && rollupState.days[k];
-      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), sessions: d.sessions, breaks: d.breaks, startedSessions: d.startedSessions || 0, startedBreaks: d.startedBreaks || 0, longest: d.longest, longestFull: d.longestFull, longestBreak: d.longestBreak || 0, longestBreakFull: d.longestBreakFull || 0 } : null;
+      touched[k] = d ? { studyMs: d.studyMs, brkMs: d.brkMs, byHour: d.byHour.slice(), bySubj: cloneMap(d.bySubj), sessBySubj: cloneMap(d.sessBySubj || {}), brkBySubj: cloneMap(d.brkBySubj || {}), sessions: d.sessions, breaks: d.breaks, startedSessions: d.startedSessions || 0, startedBreaks: d.startedBreaks || 0, longest: d.longest, longestFull: d.longestFull, longestBreak: d.longestBreak || 0, longestBreakFull: d.longestBreakFull || 0 } : null;
     }
     // R-01: `writes` is keyed by store name ('sessions', 'breaks', 'subjects'),
     // while the two aggregate functions below take a record kind and test for
@@ -1732,7 +1732,7 @@
               roll.clear();
               for(var rdk in rollupState.days){
                 var rday = rollupState.days[rdk];
-                roll.put({ k: rdk, studyMs: rday.studyMs, brkMs: rday.brkMs, byHour: rday.byHour, bySubj: rday.bySubj, sessBySubj: rday.sessBySubj || {}, sessions: rday.sessions, breaks: rday.breaks, startedSessions: rday.startedSessions || 0, startedBreaks: rday.startedBreaks || 0, longest: rday.longest, longestFull: rday.longestFull, longestBreak: rday.longestBreak || 0, longestBreakFull: rday.longestBreakFull || 0 });
+                roll.put({ k: rdk, studyMs: rday.studyMs, brkMs: rday.brkMs, byHour: rday.byHour, bySubj: rday.bySubj, sessBySubj: rday.sessBySubj || {}, brkBySubj: rday.brkBySubj || {}, sessions: rday.sessions, breaks: rday.breaks, startedSessions: rday.startedSessions || 0, startedBreaks: rday.startedBreaks || 0, longest: rday.longest, longestFull: rday.longestFull, longestBreak: rday.longestBreak || 0, longestBreakFull: rday.longestBreakFull || 0 });
               }
               stores.meta.put({ v: ROLLUP_V, updatedAt: Date.now() }, 'rollup');
               return;
@@ -1763,28 +1763,31 @@
                   brkMs: ((stored && stored.brkMs) || 0) + delta('brkMs'),
                   byHour: byHour,
                   bySubj: mergedMap('bySubj'),
-                  sessBySubj: mergedMap('sessBySubj'),
+                  sessBySubj: mergedMap('sessBySubj'), brkBySubj: mergedMap('brkBySubj'),
                   sessions: ((stored && stored.sessions) || 0) + delta('sessions'),
                   breaks: ((stored && stored.breaks) || 0) + delta('breaks'),
                   startedSessions: ((stored && stored.startedSessions) || 0) + delta('startedSessions'),
                   startedBreaks: ((stored && stored.startedBreaks) || 0) + delta('startedBreaks'),
-                  longest: Math.max((stored && stored.longest) || 0, (local && local.longest) || 0),
-                  longestFull: Math.max((stored && stored.longestFull) || 0, (local && local.longestFull) || 0),
-                  longestBreak: Math.max((stored && stored.longestBreak) || 0, (local && local.longestBreak) || 0),
-                  longestBreakFull: Math.max((stored && stored.longestBreakFull) || 0, (local && local.longestBreakFull) || 0)
+                  // S01: when this write shrank the local longest (edit/
+                  // delete), the recomputed local value wins; max() kept
+                  // the old 120m forever. Growth still merges by max.
+                  longest: ((local && local.longest) || 0) < ((pre && pre.longest) || 0) ? ((local && local.longest) || 0) : Math.max((stored && stored.longest) || 0, (local && local.longest) || 0),
+                  longestFull: ((local && local.longestFull) || 0) < ((pre && pre.longestFull) || 0) ? ((local && local.longestFull) || 0) : Math.max((stored && stored.longestFull) || 0, (local && local.longestFull) || 0),
+                  longestBreak: ((local && local.longestBreak) || 0) < ((pre && pre.longestBreak) || 0) ? ((local && local.longestBreak) || 0) : Math.max((stored && stored.longestBreak) || 0, (local && local.longestBreak) || 0),
+                  longestBreakFull: ((local && local.longestBreakFull) || 0) < ((pre && pre.longestBreakFull) || 0) ? ((local && local.longestBreakFull) || 0) : Math.max((stored && stored.longestBreakFull) || 0, (local && local.longestBreakFull) || 0)
                 };
                 if(row.studyMs <= 0 && row.brkMs <= 0 && row.sessions <= 0 && row.breaks <= 0){
                   roll.delete(dk2);
                   mergedDays[dk2] = null;
                 }else{
                   roll.put(row);
-                  mergedDays[dk2] = { studyMs: row.studyMs, brkMs: row.brkMs, byHour: row.byHour, bySubj: row.bySubj, sessBySubj: row.sessBySubj, sessions: row.sessions, breaks: row.breaks, startedSessions: row.startedSessions, startedBreaks: row.startedBreaks, longest: row.longest, longestFull: row.longestFull, longestBreak: row.longestBreak, longestBreakFull: row.longestBreakFull };
+                  mergedDays[dk2] = { studyMs: row.studyMs, brkMs: row.brkMs, byHour: row.byHour, bySubj: row.bySubj, sessBySubj: row.sessBySubj, brkBySubj: row.brkBySubj, sessions: row.sessions, breaks: row.breaks, startedSessions: row.startedSessions, startedBreaks: row.startedBreaks, longest: row.longest, longestFull: row.longestFull, longestBreak: row.longestBreak, longestBreakFull: row.longestBreakFull };
                 }
               };
               getReq.onerror = function(){
                 var day2 = rollupState.days[dk2];
                 if(!day2){ roll.delete(dk2); mergedDays[dk2] = null; return; }
-                roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessBySubj: day2.sessBySubj || {}, sessions: day2.sessions, breaks: day2.breaks, startedSessions: day2.startedSessions || 0, startedBreaks: day2.startedBreaks || 0, longest: day2.longest, longestFull: day2.longestFull, longestBreak: day2.longestBreak || 0, longestBreakFull: day2.longestBreakFull || 0 });
+                roll.put({ k: dk2, studyMs: day2.studyMs, brkMs: day2.brkMs, byHour: day2.byHour, bySubj: day2.bySubj, sessBySubj: day2.sessBySubj || {}, brkBySubj: day2.brkBySubj || {}, sessions: day2.sessions, breaks: day2.breaks, startedSessions: day2.startedSessions || 0, startedBreaks: day2.startedBreaks || 0, longest: day2.longest, longestFull: day2.longestFull, longestBreak: day2.longestBreak || 0, longestBreakFull: day2.longestBreakFull || 0 });
                 mergedDays[dk2] = day2;
               };
             });
@@ -1940,7 +1943,7 @@
   // 5: R3/C02. A stored v4 rollup can hold a midnight-crossing subject session
   // counted on both days. The reader rebuilds anything older than this, so the
   // correction lands on the next boot without a migration step.
-  var ROLLUP_V = 5;   // 4: the break's longest figures have their own fields (D-05); 3: each day carries the sessions that STARTED on it (D-03); 2 added per-subject counts
+  var ROLLUP_V = 6;   // 6: brkBySubj per-subject break minutes (S02)   // 4: the break's longest figures have their own fields (D-05); 3: each day carries the sessions that STARTED on it (D-03); 2 added per-subject counts
   function emptyRollup(){ return { v: ROLLUP_V, updatedAt: 0, days: {} }; }
   // D-03: `sessions`/`breaks` count the record's SLICES on that day, so a
   // session that crosses midnight is one slice on each day. `startedSessions`
@@ -1950,7 +1953,7 @@
   // fields. It used to carry them in the study ones, so a 120-minute break read
   // as the day's longest session and the all-time maximum changed by itself on
   // a reload (the scan and the rollup disagreed about the same day).
-  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: zeroMap(), sessBySubj: zeroMap(), sessions: 0, breaks: 0, startedSessions: 0, startedBreaks: 0, longest: 0, longestFull: 0, longestBreak: 0, longestBreakFull: 0 }; }
+  function emptyDay(){ return { studyMs: 0, brkMs: 0, byHour: zeros24(), bySubj: zeroMap(), sessBySubj: zeroMap(), brkBySubj: zeroMap(), sessions: 0, breaks: 0, startedSessions: 0, startedBreaks: 0, longest: 0, longestFull: 0, longestBreak: 0, longestBreakFull: 0 }; }
   // The local day keys a record touches. A midnight crossing and a 23 or 25
   // hour day both fall out of addDays(), which is calendar arithmetic.
   function dayKeysOf(rec){
@@ -1986,6 +1989,11 @@
       if(kind === 'break'){
         d.brkMs += sign * dur; d.breaks += sign;
         if(startsToday) d.startedBreaks = (d.startedBreaks || 0) + sign;
+        if(!d.brkBySubj) d.brkBySubj = {};
+        for(var bs in acc.bySubj){
+          var bn = (d.brkBySubj[bs] || 0) + sign * acc.bySubj[bs];
+          if(bn > 0) d.brkBySubj[bs] = bn; else delete d.brkBySubj[bs];
+        }
       }
       else {
         d.studyMs += sign * dur; d.sessions += sign;
@@ -2075,7 +2083,7 @@
   // month window read 0 while all-time (the running total) was right.
   function rollupWindow(ru, from, to){
     var r = { studyMs: 0, brkMs: 0, sessions: 0, startedSessions: 0, breaks: 0, startedBreaks: 0,
-      byDay: zeroMap(), brkByDay: zeroMap(), byHour: zeros24(), bySubj: zeroMap(), subjCount: zeroMap(), startedSubjCount: zeroMap(),
+      byDay: zeroMap(), brkByDay: zeroMap(), byHour: zeros24(), bySubj: zeroMap(), brkBySubj: zeroMap(), subjCount: zeroMap(), startedSubjCount: zeroMap(),
       longest: 0, longestFull: 0, longestBreak: 0, longestBreakFull: 0 };
     if(!ru) return r;
     var t = from, guard = 0;
@@ -2094,6 +2102,7 @@
         r.byDay[k] = (r.byDay[k] || 0) + d.studyMs;
         r.brkByDay[k] = (r.brkByDay[k] || 0) + d.brkMs;
         for(var h = 0; h < 24; h++) r.byHour[h] += d.byHour[h] || 0;
+        for(var bsid in (d.brkBySubj || {})) r.brkBySubj[bsid] = (r.brkBySubj[bsid] || 0) + d.brkBySubj[bsid];
         for(var sid in d.bySubj){
           r.bySubj[sid] = (r.bySubj[sid] || 0) + d.bySubj[sid];
           r.subjCount[sid] = (r.subjCount[sid] || 0) + ((d.sessBySubj && d.sessBySubj[sid]) || 0);
@@ -2128,7 +2137,7 @@
           roll.clear();
           for(var dk in rollupState.days){
             var day = rollupState.days[dk];
-            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull, longestBreak: day.longestBreak || 0, longestBreakFull: day.longestBreakFull || 0 });
+            roll.put({ k: dk, studyMs: day.studyMs, brkMs: day.brkMs, byHour: day.byHour, bySubj: day.bySubj, sessBySubj: day.sessBySubj || {}, brkBySubj: day.brkBySubj || {}, sessions: day.sessions, breaks: day.breaks, startedSessions: day.startedSessions || 0, startedBreaks: day.startedBreaks || 0, longest: day.longest, longestFull: day.longestFull, longestBreak: day.longestBreak || 0, longestBreakFull: day.longestBreakFull || 0 });
           }
           tx.objectStore('meta').put({ v: ROLLUP_V, updatedAt: rollupState.updatedAt }, 'rollup');
           tx.oncomplete = function(){ res(true); };
@@ -3313,7 +3322,7 @@
       bySubj: cloneMap(base.bySubj), subjCount: cloneMap(base.subjCount), startedSubjCount: cloneMap(base.startedSubjCount || {}),
       items: base.items ? base.items.slice() : null
     };
-    return addInterval(r, { id: '__live', sid: act.sid, s: act.s, e: now, running: true }, from, to);
+    return addInterval(r, { id: '__live', sid: act.sid, s: act.s, e: now, running: true, note: act.note, lid: act.lid }, from, to);
   }
   // The completed-record half of the memo, with no live interval folded in. The
   // one-second ticker reads this and adds a single number, so a running session
@@ -3344,12 +3353,18 @@
   // calls in the same render/question share the same `now`, so memoising on
   // the exact (rev, kind, window, items, now) keeps the answer exact while
   // collapsing the repeats. A new second is a new key.
-  var futureMemo = Object.create(null), futureMemoRev = -1;
+  var futureMemo = Object.create(null), futureMemoRev = -1, futureMemoOrder = [];
   function futureScan(kind, st, from, to, now, wantItems){
     if(!st || st !== store) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
-    if(futureMemoRev !== rev){ futureMemo = Object.create(null); futureMemoRev = rev; }
+    if(futureMemoRev !== rev){ futureMemo = Object.create(null); futureMemoOrder = []; futureMemoRev = rev; }
     var k = kind + '|' + from + '|' + to + '|' + (wantItems ? 1 : 0) + '|' + now;
-    if(!futureMemo[k]) futureMemo[k] = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
+    if(!futureMemo[k]){
+      futureMemo[k] = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
+      futureMemoOrder.push(k);
+      // S13: a new second is a new key; without eviction an hour of ticks
+      // retained thousands of full results.
+      while(futureMemoOrder.length > 200) delete futureMemo[futureMemoOrder.shift()];
+    }
     return futureMemo[k];
   }
   function accBase(kind, st, from, to, now, wantItems){
@@ -3402,7 +3417,7 @@
         bySubj: rw.bySubj, subjCount: rw.subjCount, startedSubjCount: rw.startedSubjCount, items: null };
       return { ms: rw.brkMs, count: rw.breaks + bCount, startedCount: rw.startedBreaks,
         longest: Math.max(rw.longestBreak, bLongest), longestFull: rw.longestBreakFull, byDay: rw.brkByDay, byHour: zeros24(),
-        bySubj: zeroMap(), subjCount: zeroMap(), startedSubjCount: zeroMap(), items: null };
+        bySubj: rw.brkBySubj, subjCount: zeroMap(), startedSubjCount: zeroMap(), items: null };
     }
     // A foreign state has no revision of its own to key on, so it is not
     // cached at all.
@@ -3502,9 +3517,15 @@
     // D-04 (v24.6.7): the running total has no clock either. A store holding a
     // record that ends in the future is summed from its records instead, the
     // same way the scan does it.
-    if(listHasFuture(kind, st, now)) return futureScan(kind, st, 0, now + 1, now, wantItems);
-    var idx = allIndex(st);
-    var base = kind === 'study' ? idx.study : idx.breaks;
+    // S03: wantItems must scan; the running total has items:null.
+    // S04: a future record must not drop the live interval either.
+    var base;
+    if(wantItems) base = accumulate(kind === 'study' ? st.sessions : st.breaks, 0, now + 1, now, true);
+    else if(listHasFuture(kind, st, now)) base = futureScan(kind, st, 0, now + 1, now, wantItems);
+    else {
+      var idx = allIndex(st);
+      base = kind === 'study' ? idx.study : idx.breaks;
+    }
     var act = st.active;
     if(!act || act.s >= now) return base;
     if(kind === 'study' && act.type !== 'study') return base;
@@ -3599,22 +3620,23 @@
       list.push({ id: '__live', sid: st.active.sid, s: st.active.s, e: Math.min(nowOv, st.active.s + MAX_KEEP) });
     }
     list.sort(function(a, b){ return a.s - b.s || a.e - b.e; });
-    var prev = null, unionEnd = 0;
+    var activeOv = [], unionEnd = 0;
     for(var i = 0; i < list.length; i++){
       var it = list[i];
-      if(prev){
+      activeOv = activeOv.filter(function(x){ return x.e > it.s; });
+      for(var oi = 0; oi < activeOv.length; oi++){
+        var prev = activeOv[oi];
         var lo = Math.max(prev.s, it.s), hi = Math.min(prev.e, it.e);
         if(hi > lo){
-          // union of doubly-covered minutes, so a triple overlap is not
-          // charged twice for the same minute
           var uLo = Math.max(lo, unionEnd);
           if(hi > uLo) out.ms += hi - uLo;
           if(hi > unionEnd) unionEnd = hi;
-          out.pairs.push({ a: prev.id, b: it.id, ms: hi - lo, s: lo, e: hi });
+          // S09: every overlapping pair, not only against the max-end one
+          if(out.pairs.length < 500) out.pairs.push({ a: prev.id, b: it.id, ms: hi - lo, s: lo, e: hi });
           out.ids[prev.id] = 1; out.ids[it.id] = 1;
         }
-        if(it.e > prev.e) prev = it;
-      }else prev = it;
+      }
+      activeOv.push(it);
     }
     out.recs = Object.keys(out.ids).length;
     if(!foreign) ovCache = { rev: ovKey, val: out };
@@ -3625,9 +3647,11 @@
   // (midnight(a) - midnight(b)) / DAY is a millisecond division across days that
   // are not all 86,400,000ms long.
   function calendarDays(from, to){
-    var n = 0, cur = midnight(from), end = midnight(to);
-    while(cur < end && n < 4000){ n++; cur = addDays(cur, 1); }
-    return n;
+    // S08: exact calendar difference, no silent 4000-day cap.
+    var a = new Date(midnight(from)), b = new Date(midnight(to));
+    var n = Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
+      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+    return n > 0 ? n : 0;
   }
 
   // v16 (B-03, B-05): one place decides a period's numbers, its comparison and
@@ -3937,8 +3961,9 @@
     // session disappeared without a word. Nothing is recorded, but the user is
     // told why instead of watching the timer vanish.
     if(dur <= 0){
-      // S1.6: never drop the session for a clock shift. It stays open so
-      // the user can set its real end.
+      // S1.6/T01: never drop the session for a clock shift. It stays open
+      // (restore it — it was nulled above) so the user can set its end.
+      state.active = a;
       showToast('ساعة الجهاز اتغيّرت — الجلسة لسه مفتوحة، راجع وقت نهايتها');
       render();
       return null;
@@ -4626,7 +4651,8 @@
     return screen + '|' + rev + '|' + dayKey(now) + '|' + periodOffset + '|' + goalTab +
       '|' + statsKind + '|' + chartSpan + '|' + heatScope + '|' + (sesFilter || '-') +
       '|' + (a ? (a.s + ':' + a.type + ':' + a.sid + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0)) : '-') +
-      '|' + dayGoal() + '|' + weekGoal() + '|' + dirtyCount() + '|' + (warnSnoozed() ? 's' : '-');
+      '|' + dayGoal() + '|' + weekGoal() + '|' + dirtyCount() + '|' + (warnSnoozed() ? 's' : '-') +
+      '|' + (a && now - a.s >= LONG_RUN && !warnSnoozed() ? 'long' : '-');   // T09
   }
 
   function render(){
@@ -4715,8 +4741,8 @@
         // v16 (A-02): while a session runs, the hero ring's three numbers live
         // here as one compact row instead of a second full-size dial.
         '<div class="liveSum">' +
-          '<div class="ls"><span class="k">مذاكرة النهاردة</span><span class="v">' + fmtDur(todayStudy.ms) + '</span></div>' +
-          '<div class="ls"><span class="k">هدف اليوم</span><span class="v">' + (goalPct !== null ? pctHtml(goalPct) : 'من غير هدف') + '</span></div>' +
+          '<div class="ls"><span class="k">مذاكرة النهاردة</span><span class="v" id="lsStudy">' + fmtDur(todayStudy.ms) + '</span></div>' +
+          '<div class="ls"><span class="k">هدف اليوم</span><span class="v" id="lsGoal">' + (goalPct !== null ? pctHtml(goalPct) : 'من غير هدف') + '</span></div>' +
           '<div class="ls"><span class="k">السلسلة</span><span class="v">' + dayCount(stk.current) + '</span></div>' +
         '</div>' +
         (isBrk ? '' :
@@ -4922,10 +4948,10 @@
     if((el = document.getElementById('btnStop'))) el.addEventListener('click', stopAll);
     if((el = document.getElementById('btnDiscard'))) el.addEventListener('click', askDiscard);
     if((el = document.getElementById('btnTarget'))) el.addEventListener('click', openTargetSheet);
-    if((el = document.getElementById('btnNoTarget'))) el.addEventListener('click', openTargetSheet);
     if((el = document.getElementById('btnBreak'))) el.addEventListener('click', toggleBreak);
     if((el = document.getElementById('btnBreakOnly'))) el.addEventListener('click', toggleBreak);
     if((el = document.getElementById('btnQuickBreak'))) el.addEventListener('click', quickBreak);
+    if((el = document.getElementById('btnQuickResumeStudy'))) el.addEventListener('click', toggleBreak);   // T02
     if((el = document.getElementById('btnQuickResume'))) el.addEventListener('click', function(e){
       var rs = e.currentTarget.getAttribute('data-rs');
       if(rs) startSubject(rs);
@@ -5075,7 +5101,7 @@
   function releaseWakeLock(){
     wakeGen++;
     if(!wakeSentinel) return;
-    try{ wakeSentinel.release(); }catch(e){}
+    try{ var rp = wakeSentinel.release(); if(rp && rp.catch) rp.catch(function(){}); }catch(e){}
     wakeSentinel = null;
   }
 
@@ -5166,12 +5192,12 @@
 
       // The idle dial and the header pill follow the running timer too.
       var arc = document.getElementById('heroArc');
+      var dg0 = dayGoal();
       if(arc){
-        var dg0 = dayGoal();
         var p0 = dg0 ? Math.min(1, lt.studyDay / (dg0 * 60000)) : 1;
         arc.setAttribute('stroke-dashoffset', ((2 * Math.PI * 98) * (1 - p0)).toFixed(2));
-        if(dg0) setHTML('hPct', pctHtml(Math.min(100, Math.round((lt.studyDay / (dg0 * 60000)) * 100))));
       }
+      if(dg0) setHTML('hPct', pctHtml(Math.min(100, Math.round((lt.studyDay / (dg0 * 60000)) * 100))));   // T03
 
       if(act.type === 'study'){
         var done = lt.subjDay;
@@ -5180,6 +5206,8 @@
           var gp = Math.min(100, Math.round((done / (sub.goal * 60000)) * 100));
           setTxt('gvl_' + act.sid, fmtDur(done) + ' / ' + fmtDur(sub.goal * 60000));
           setTxt('gpc_' + act.sid, pctTxt(gp));
+          var gb0 = document.getElementById('gbar_' + act.sid);
+          if(gb0) gb0.style.width = gp + '%';   // T04
           // v18 (V18-13): the ticker used to repaint this one bar by hand,
           // which is why it looked right while a session ran and snapped back
           // to a full bar the moment it stopped. The render is the only writer
@@ -5205,6 +5233,8 @@
       }
 
       setTxt('weekMs', fmtDur(lt.studyWeek));
+      setTxt('lsStudy', fmtDur(lt.studyDay));   // T05
+      if(dayGoal()) setHTML('lsGoal', pctHtml(Math.min(100, Math.round((lt.studyDay / (dayGoal() * 60000)) * 100))));
 
       // The weekly tab of the goals card ticks with the timer too, so the bar
       // the student is watching moves every second instead of only on reload.
@@ -5253,6 +5283,10 @@
         var add = Math.max(0, to - from);
         setTxt('statHeroPct', fmtDur(accBase('study', store || state, statsRange.from, statsRange.to).ms + add));
       }
+      // T06: stats tiles beyond the hero refresh on a slow cadence.
+      if(screen === 'stats' && !sheetOpen() && Math.floor(now / 30000) !== Math.floor((now - 1000) / 30000)){
+        try{ renderStats(); }catch(e){}
+      }
       var liveDur = document.getElementById('liveRowDur');
       if(liveDur) liveDur.textContent = fmtClock(now - act.s);
 
@@ -5260,7 +5294,8 @@
 
       if(now - act.s >= LONG_RUN && warnShownFor !== act.s && !warnSnoozed()){
         warnShownFor = act.s;
-        render();
+        if(screen === 'home' && !sheetOpen()) render();
+        else pendingRemoteRefresh = true;   // T09: never hijack another screen/sheet
       }
   }
 
@@ -5411,18 +5446,21 @@
     var live = !st || st === store;
     var key = rev + '|' + from + '|' + to + '|' + now;
     if(live && actCache.key === key && actCache.val) return actCache.val;
-    var rows = [], list = (st && st.sessions) || [];
+    // S14: aggregate by note directly; no intermediate object per record.
+    var byNote = Object.create(null), list = (st && st.sessions) || [];
     for(var i = lowerBoundByStart(list, from - MAX_KEEP); i < list.length; i++){
       var r = list[i];
       if(!r || r.s >= to) break;
       var seg = Math.min(r.e, to, now) - Math.max(r.s, from);
-      if(seg > 0) rows.push({ note: r.note, ms: seg });
+      if(seg > 0){ var nk = r.note || ''; byNote[nk] = (byNote[nk] || 0) + seg; }
     }
     var act = st && st.active;
     if(act && act.type === 'study' && act.s < now){
       var lseg = Math.min(now, to) - Math.max(act.s, from);
-      if(lseg > 0) rows.push({ note: act.note, ms: lseg });
+      if(lseg > 0){ var lk = act.note || ''; byNote[lk] = (byNote[lk] || 0) + lseg; }
     }
+    var rows = [];
+    for(var bk in byNote) rows.push({ note: bk || null, ms: byNote[bk] });
     if(live) actCache = { key: key, val: rows };
     return rows;
   }
@@ -6025,7 +6063,7 @@
     for(var fi = 0; fi < items.length; fi++){
       var it = items[fi], inFlt = passesFilter(it), isStudy = it.kind === 'study';
       var segFrom = sesDay ? Math.max(it.s, dayFrom) : it.s;
-      var segTo = sesDay ? Math.min(it.e, dayTo) : it.e;
+      var segTo = Math.min(sesDay ? Math.min(it.e, dayTo) : it.e, now);   // S11: future part not counted
       var cur = segFrom, guardS = 0, made = false;
       while(cur < segTo && guardS++ < 4){
         var mid = midnight(cur);
@@ -6053,7 +6091,7 @@
         }
         cur = segEnd;
       }
-      if(!made && segTo > segFrom){
+      if(!made && segTo > segFrom && segFrom < now){
         if(isStudy){
           var fk2 = it.sid || '__none';
           if(!bySub[fk2]) bySub[fk2] = { n: 0, ms: 0, seen: {} };
@@ -12274,6 +12312,23 @@
       add('arena-tz-snap', cases.every(Boolean) && ident && idem,
         'offsets ±2/±7/±11h snap to intended day: ' + cases.join('/') +
         ', midnight identity: ' + ident + ', idempotent: ' + idem);
+    });
+
+
+    // Arena S08/S09: calendarDays exact beyond 4000; triple overlap pairs.
+    step(function(){
+      var a = new Date(2010, 0, 1).getTime(), b = new Date(2026, 0, 1).getTime();
+      var days = calendarDays(a, b);
+      var st = STORAGE.emptyState(); st.subjects = oneSubj();
+      var t0 = midnight(Date.now()) - 86400000;
+      st.sessions = [
+        { id: 'o1', sid: 's1', s: t0, e: t0 + 3 * 3600000, upd: 1 },
+        { id: 'o2', sid: 's1', s: t0 + 3600000, e: t0 + 4 * 3600000, upd: 1 },
+        { id: 'o3', sid: 's1', s: t0 + 2 * 3600000, e: t0 + 5 * 3600000, upd: 1 }];
+      var ov = findOverlaps(st);
+      add('arena-stats-days-overlaps', days === 5844 && ov.pairs.length === 3 && ov.ms === 3 * 3600000,
+        'calendarDays 2010->2026 = ' + days + ' (expect 5844), triple pairs = ' + ov.pairs.length +
+        ', doubly-covered ms = ' + ov.ms);
     });
 
     // Arena D07/D08: two closes both stay listed; acking one leaves other.

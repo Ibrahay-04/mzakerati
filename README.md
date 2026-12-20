@@ -147,7 +147,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.21** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.22** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 184-case corpus.
 - **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,613 lines, 99,692 bytes), `app.js` (13,989 lines, 752,375 bytes), `assistant.js` (3,796 lines, 273,954 bytes), `storage.js` (727 lines, 38,737 bytes), `ui.js` (306 lines, 16,236 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
@@ -173,7 +173,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.21. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.22. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -322,7 +322,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.21**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.22**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.22: statistics and timer batch (Arena S/T)
+
+- Cache `mzakerati-v24.8.22`: longest shrinks after an edit/delete instead of merging by max forever (S01); per-subject break minutes in the rollup, ROLLUP_V 6 rebuilds once (S02); accAll honours wantItems and keeps the live interval beside a future record (S03/S04); calendarDays exact with no 4000-day cap (S08); every overlapping pair reported, union minutes unchanged (S09); sessions list clips the future part (S11); futureMemo bounded (S13); activity aggregates by note without per-record objects (S14). Timer: clock-shift close keeps the session open (T01), quick-resume button bound after reload (T02), header goal % ticks during a session (T03), subject goal bar ticks (T04), live summary ticks (T05), stats tiles refresh on a 30s cadence while running (T06), live interval carries note/lid (T07), long-session warning appears without hijacking another screen/sheet (T09), duplicate target handler removed (T11), wake-lock release rejection caught (T12). Statistics definitions unchanged.
 
 ### v24.8.21: data-integrity batch from the Arena audit verification
 
