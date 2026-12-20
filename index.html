@@ -1791,7 +1791,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.12';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.13';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -12353,65 +12353,60 @@
     /* ---- v16: the assistant corpus (C-11) and its fallbacks ---- */
     (function(){
       var t0 = performance.now();
-      // v18: this fixture models a whole day (sessions up to 20:20), and time
-      // that has not happened is no longer counted, so the corpus is read at
-      // 23:30 that day. A check whose answer depended on the hour the suite
-      // happened to run at was not a check.
-      var now = midnight(Date.now()) + 23 * HOUR + 30 * 60000, pass = 0, total = 0, xfailSeen = 0, fails = [];
-      var fixtures = { F1: botFx('F1', now), F2: botFx('F2', now), F3: botFx('F3', now), F4: botFx('F4', now) };
+      // S2.5: a fixed Saturday 23:30, so date/window cases do not depend on
+      // the day the suite happens to run. Every case and every sequence turn
+      // must declare intent, period and subject (null included) and the exact
+      // chips; a missing field, an unknown fixture, or any xfail is a failure.
+      var now = new Date(2026, 11, 19, 23, 30).getTime(), pass = 0, fails = [];
+      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1 };
+      function has(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
+      function checkTurn(t, r, label){
+        var bad = [];
+        if(!has(t, 'intent') || !has(t, 'period') || !has(t, 'subject') || !has(t, 'chips'))
+          return label + ' case is missing intent/period/subject/chips';
+        if(r.intent !== t.intent) bad.push('intent ' + r.intent + ' != ' + t.intent);
+        var per = r.slots ? r.slots.period + ((r.slots.offset || 0) ? ':' + r.slots.offset : '') : 'none';
+        if(per !== t.period) bad.push('period ' + per + ' != ' + t.period);
+        if(!r.slots || r.slots.subject !== t.subject) bad.push('subject ' + (r.slots && r.slots.subject) + ' != ' + t.subject);
+        var got = (r.chips || []).map(function(x){
+          return { op: x.op, sid: x.sid === undefined ? null : x.sid, mins: x.mins === undefined ? null : x.mins };
+        });
+        if(JSON.stringify(got) !== JSON.stringify(t.chips))
+          bad.push('chips ' + JSON.stringify(got) + ' != ' + JSON.stringify(t.chips));
+        var plain = botPlain(r, false), k;
+        for(k = 0; k < (t.contains || []).length; k++)
+          if(plain.indexOf(t.contains[k]) < 0) bad.push('missing "' + t.contains[k] + '" in: ' + plain.slice(0, 90));
+        for(k = 0; k < (t.notContains || []).length; k++)
+          if(plain.indexOf(t.notContains[k]) > -1) bad.push('contains "' + t.notContains[k] + '"');
+        return bad.length ? label + ' ' + bad.join('; ') : null;
+      }
       function runOne(c){
         fresh();
-        var st = fixtures[c.fx] || fixtures.F1;
-        if(c.seq){
-          var ctx = { period: null, subject: null, turns: 0 }, bad = null;
-          for(var i = 0; i < c.seq.length; i++){
-            var rr = botAnswer(c.seq[i], st, now, ctx);
-            if(rr.intent !== c.intents[i]) bad = 'turn ' + (i + 1) + ' intent ' + rr.intent + ' != ' + c.intents[i];
-            var pl = botPlain(rr, false);
-            for(var ci = 0; ci < (c.contains || []).length; ci++) if(pl.indexOf(c.contains[ci]) < 0) bad = 'turn ' + (i + 1) + ' missing "' + c.contains[ci] + '" in: ' + pl.slice(0, 80);
-            ctx.intent = rr.intent;
-            if(rr.slots && rr.slots.subject) ctx.subject = rr.slots.subject;
-            var pp = botPeriod(c.seq[i], st, now);
-            if(pp) ctx.period = pp;
-          }
-          var last = botAnswer(c.seq[c.seq.length - 1], st, now, ctx);
-          if(c.subjectKept && last.slots.subject !== c.subjectKept) bad = 'subject not carried: ' + last.slots.subject;
-          return bad;
+        if(!KNOWN_FX[c.fx]) return 'unknown fixture ' + c.fx;
+        if(c.xfail) return 'xfail is not accepted; fix the case or the code';
+        var st = botFx(c.fx, now);
+        var turns = c.turns || [c];
+        var ctx = { period: null, subject: null, intent: null, turns: 0 }, bads = [];
+        for(var i = 0; i < turns.length; i++){
+          var r = botAnswer(turns[i].q, st, now, ctx);
+          var bad = checkTurn(turns[i], r, 'turn ' + (i + 1));
+          if(bad) bads.push(bad);
+          // context exactly as ui.js builds it: from the reply's slots
+          ctx = { period: (BOT && BOT.windowFor) ? BOT.windowFor(r.slots, st, now) : null,
+                  subject: r.slots ? r.slots.subject : null, intent: r.intent, turns: ctx.turns + 1 };
         }
-        var r = botAnswer(c.q, st, now, {});
-        if(c.intent && r.intent !== c.intent) return 'intent ' + r.intent + ' != ' + c.intent;
-        var plain = botPlain(r, false);
-        for(var k = 0; k < (c.contains || []).length; k++){
-          if(plain.indexOf(c.contains[k]) < 0) return 'missing "' + c.contains[k] + '" in: ' + plain.slice(0, 90);
-        }
-        for(var n = 0; n < (c.notContains || []).length; n++){
-          if(plain.indexOf(c.notContains[n]) > -1) return 'contains "' + c.notContains[n] + '"';
-        }
-        if(c.chips && (r.chips || []).length < c.chips) return 'chips ' + (r.chips || []).length + ' < ' + c.chips;
-        // R2.7: a case that declares a period or a subject was only checked for
-        // the words in its answer, so a reply about the wrong window passed. The
-        // slots are asserted now.
-        if(c.period && !(r.slots && r.slots.period === c.period)) return 'period ' + (r.slots && r.slots.period) + ' != ' + c.period;
-        if(c.subject && !(r.slots && r.slots.subject === c.subject)) return 'subject ' + (r.slots && r.slots.subject) + ' != ' + c.subject;
-        return null;
+        return bads.length ? bads.join(' | ') : null;
       }
       for(var i = 0; i < BOT_CORPUS.length; i++){
-        total++;
         var bad = null;
         try{ bad = runOne(BOT_CORPUS[i]); }catch(e){ bad = 'threw ' + e.message; }
-        // a case marked xfail is a recorded known failure (see REPORT.md U-16): it
-        // is expected to fail, and a quiet pass is the surprise worth flagging
-        var qn = BOT_CORPUS[i].q || (BOT_CORPUS[i].seq || []).join(' / ');
-        if(bad){
-          if(BOT_CORPUS[i].xfail) xfailSeen++;
-          else fails.push(qn + ' -> ' + bad);
-        }else{
-          if(BOT_CORPUS[i].xfail) fails.push(qn + ' -> marked xfail but passes now');
-          else pass++;
-        }
+        var qn = BOT_CORPUS[i].q || (BOT_CORPUS[i].turns || []).map(function(x){ return x.q; }).join(' / ');
+        if(bad) fails.push(qn + ' -> ' + bad);
+        else pass++;
       }
       var ms = Math.round(performance.now() - t0);
-      add('assistant-corpus', fails.length === 0 && total >= 60, pass + ' pass + ' + xfailSeen + ' known xfail of ' + total + ' cases in ' + ms + 'ms' +
+      add('assistant-corpus', fails.length === 0 && pass === BOT_CORPUS.length,
+        pass + ' of ' + BOT_CORPUS.length + ' cases in ' + ms + 'ms' +
         (fails.length ? ' · first: ' + fails.slice(0, 3).join(' | ') : ''));
     })();
 
@@ -12501,8 +12496,9 @@
       var p2 = botPlain(r2, false);
       var en2 = botPlain(r2, true);
       var tagged = p2.indexOf('افتراضي') > -1 && p2.indexOf('متوسط جلساتك') < 0 && !(r2.head && r2.head.value) && en2.indexOf('default') > -1;
+      var prov2 = BOT.provenance ? BOT.provenance(r2, st2, now) : [];
       var nulls = [], i;
-      for(i = 0; i < (r2.prov || []).length; i++){ if(!r2.prov[i].src) nulls.push(r2.prov[i].value); }
+      for(i = 0; i < prov2.length; i++){ if(!prov2[i].src) nulls.push(prov2[i].value); }
       add('assistant-plan-provenance', unit && tagged && nulls.length === 0,
         'target ' + (head || 'none') + ' (v23.5 said 6د), defaults named: ' + tagged + ', untraced numbers: ' + (nulls.length ? nulls.join(',') : 'none'));
     })();

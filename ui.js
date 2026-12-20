@@ -87,80 +87,164 @@
     function sayHtml(html, reply){ sayHtmlRaw(html); botLog.push({ kind: 'reply', r: reply }); trimLog(); }
     function replayBot(){
       if(!msgs) return;
-      msgs.textContent = '';
+      // S2.5: build the replay off-screen first; a throwing bubble falls back
+      // to text and never leaves a half-cleared transcript or lost chips.
+      var frag = document.createDocumentFragment();
       for(var i = 0; i < botLog.length; i++){
-        var e = botLog[i];
-        if(e.kind === 'text') sayTextRaw(e.v, e.who);
-        else if(e.kind === 'lang') sayTextRaw(en() ? e.en : e.ar, e.who);
-        else if(e.kind === 'reply' && e.r) sayHtmlRaw(botHtml(e.r, en()));
+        var e = botLog[i], d = document.createElement('div');
+        try{
+          if(e.kind === 'text'){ d.className = 'bm ' + (e.who || 'bot'); d.textContent = e.v; }
+          else if(e.kind === 'lang'){ d.className = 'bm ' + (e.who || 'bot'); d.textContent = en() ? e.en : e.ar; }
+          else if(e.kind === 'reply' && e.r){ d.className = 'bm bot rich'; d.innerHTML = botHtml(e.r, en()); }
+          else continue;
+        }catch(err){
+          d.className = 'bm bot';
+          try{ d.textContent = (e.r && botPlain) ? botPlain(e.r, en()) : ''; }catch(e2){ d.textContent = ''; }
+          try{ if(deps.pushError) deps.pushError('bot', 'replay bubble threw: ' + (err && err.message), 'replayBot'); }catch(e3){}
+        }
+        frag.appendChild(d);
       }
-      setChips(botChipsLast);
+      msgs.textContent = '';
+      msgs.appendChild(frag);
+      msgs.scrollTop = msgs.scrollHeight;
+      setChips(botChipsLast || []);
     }
     function setChips(list){
-      botChipsLast = list || [];
+      list = list || [];
+      botChipsLast = list;
       chips.textContent = '';
+      var names = [];
+      try{ names = (deps.load().subjects || []).map(function(x){ return x.name; }); }catch(e){}
       for(var i = 0; i < list.length; i++){
         (function(c){
+          if(!c || !c.t) return;
           var b = document.createElement('button');
           b.type = 'button';
-          // the label may carry the user's own subject name: mark it raw so the
-          // translator and the coverage check both leave it alone (v16 D-01)
-          b.innerHTML = botMarkNames(en() ? c.t.en : c.t.ar, (deps.load().subjects || []).map(function(x){ return x.name; }));
+          b.innerHTML = botMarkNames(en() ? c.t.en : c.t.ar, names);
           b.onclick = function(){ doChip(c); };
           chips.appendChild(b);
         })(list[i]);
       }
     }
+    // S2.5: a chip announces only what re-reading the store proves happened.
     function doChip(c){
       deps.haptic(8);
-      var st = deps.load();
-      if(c.op === 'ask'){ ask(c.q); return; }
+      if(c.op === 'ask'){ ask(c.q, c.sid); return; }
       if(c.op === 'start'){
-        if(c.sid) deps.startSubject(c.sid);
-        sayLang('بدأت ' + (c.sid ? deps.subjectName(deps.load(), c.sid) : ''), 'Started ' + (c.sid ? deps.subjectName(deps.load(), c.sid) : ''));
-        setChips([{ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: c.sid },
-                  { t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+        if(!c.sid){
+          sayLang('اختار مادة الأول عشان أبدأها.', 'Pick a subject first so I can start it.');
+          setChips(subjectStartChips());
+          return;
+        }
+        deps.startSubject(c.sid);
+        var a1 = deps.load().active;
+        if(a1 && a1.type === 'study' && a1.sid === c.sid){
+          sayLang('بدأت ' + deps.subjectName(deps.load(), c.sid), 'Started ' + deps.subjectName(deps.load(), c.sid));
+          setChips([{ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: c.sid },
+                    { t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+        }else{
+          sayLang('مقدرتش أبدأ ' + deps.subjectName(deps.load(), c.sid) + ' دلوقتي. جرّب من شاشة المواد.',
+                  'I could not start it just now. Try from the subjects screen.');
+          setChips([{ t: S('افتح المواد', 'Open subjects'), op: 'subjects' }]);
+        }
         return;
       }
       if(c.op === 'target'){
-        if(c.sid && !deps.load().active) deps.startSubject(c.sid);
+        var before = deps.load().active;
+        if(!before && !c.sid){
+          // a plan chip with no subject starts nothing: say so and offer subjects
+          sayLang('الهدف ده محتاج مادة. اختار مادة وأنا أبدأها بالهدف.',
+                  'That target needs a subject. Pick one and I will start it with the target.');
+          setChips(subjectStartChips(c.mins));
+          return;
+        }
+        if(c.sid && (!before || before.type !== 'study' || before.sid !== c.sid)) deps.startSubject(c.sid);
+        var a2 = deps.load().active;
+        if(!a2){
+          sayLang('مفيش جلسة شغالة أحط عليها الهدف.', 'There is no running session to put the target on.');
+          return;
+        }
         deps.setTarget(c.mins);
-        sayLang('الهدف: ' + c.mins + ' د', 'Target: ' + c.mins + 'm');
+        var a3 = deps.load().active;
+        if(a3 && a3.target === c.mins) sayLang('الهدف: ' + c.mins + ' د', 'Target: ' + c.mins + 'm');
+        else sayLang('مقدرتش أحدد الهدف دلوقتي.', 'I could not set the target just now.');
         return;
       }
-      if(c.op === 'stop'){ deps.stopAll(); return; }
-      if(c.op === 'break'){ deps.toggleBreak(); return; }
+      if(c.op === 'stop'){
+        deps.stopAll();
+        if(!deps.load().active) sayLang('وقفت وحفظت.', 'Stopped and saved.');
+        return;
+      }
+      if(c.op === 'break'){
+        var ab = deps.load().active;
+        if(ab && ab.type === 'break'){
+          // never toggle a running break off while claiming to start one
+          sayLang('الاستراحة شغالة أصلاً.', 'A break is already running.');
+          setChips([{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+          return;
+        }
+        deps.toggleBreak();
+        var a4 = deps.load().active;
+        if(a4 && a4.type === 'break'){
+          if(c.mins) deps.setTarget(c.mins);
+          var a5 = deps.load().active;
+          sayLang('بدأت استراحة' + (c.mins && a5 && a5.target === c.mins ? ' ' + c.mins + ' د' : ''),
+                  'Break started' + (c.mins && a5 && a5.target === c.mins ? ' for ' + c.mins + 'm' : ''));
+          setChips([{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+        }else{
+          sayLang('مقدرتش أبدأ الاستراحة دلوقتي.', 'I could not start the break just now.');
+        }
+        return;
+      }
       if(c.op === 'stats'){ deps.closeSheet(); deps.openStats(); return; }
       if(c.op === 'sessions'){ deps.closeSheet(); deps.openSessions(); return; }
       if(c.op === 'subjects'){ deps.closeSheet(); deps.openSubjects(); return; }
       if(c.op === 'goal'){ deps.openGoalSheet(); return; }
       if(c.op === 'export'){ deps.doExport(); return; }
     }
-    function ask(raw){
+    function subjectStartChips(mins){
+      var out = [], subs = [];
+      try{ subs = (deps.load().subjects || []).filter(function(x){ return !x.archived; }); }catch(e){}
+      for(var i = 0; i < Math.min(4, subs.length); i++){
+        out.push(mins ? { t: S(subs[i].name + ' · ' + mins + ' د', subs[i].name + ' · ' + mins + 'm'), op: 'target', mins: mins, sid: subs[i].id }
+                      : { t: S(subs[i].name, subs[i].name), op: 'start', sid: subs[i].id });
+      }
+      return out;
+    }
+    function ask(raw, forceSid){
       var q = String(raw || '').trim();
       if(!q) return;
+      var fromInput = inp.value.trim() === q;
       sayText(q, 'me');
-      inp.value = '';
       var st = deps.load(), now = Date.now(), r = null;
-      try{ r = botAnswer(q, st, now, ctx); }catch(e){ r = null; }
-      if(!r){ sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.'); return; }
-      // R2.7: a throwing renderer used to end the handler with nothing on
-      // screen and the typed question gone. The reply is shown as text instead,
-      // and the error is visible.
+      var askCtx = { period: ctx.period, subject: ctx.subject, intent: ctx.intent, turns: ctx.turns, forceSid: forceSid || null };
+      try{ r = botAnswer(q, st, now, askCtx); }catch(e){ r = null; }
+      if(!r){
+        // the typed text stays in the box when nothing rendered
+        sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.');
+        return;
+      }
       var html = '';
       try{ html = botHtml(r, en()); }
-      catch(e){ html = ''; try{ pushError('bot', 'the assistant renderer threw: ' + (e && e.message), 'ask'); }catch(e2){} }
-      if(html) sayHtml(html, r);
-      else sayText(botPlain(r, en()), 'bot');
-      // C-05: context carries until the sheet closes (mzk-bot-open resets it).
-      // ctx.turns counts the turns in this conversation; nothing expires them.
+      catch(e){ html = ''; try{ deps.pushError('bot', 'the assistant renderer threw: ' + (e && e.message), 'ask'); }catch(e2){} }
+      try{
+        if(html) sayHtml(html, r);
+        else sayText(botPlain(r, en()), 'bot');
+      }catch(e){
+        try{ deps.pushError('bot', 'the assistant plain renderer threw: ' + (e && e.message), 'ask'); }catch(e2){}
+        sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.');
+        return;
+      }
+      if(fromInput) inp.value = '';
+      // S2.2: context comes from the reply's slots exactly — a null subject
+      // clears it, and the period is the answered window, not a re-derivation.
       ctx.intent = r.intent;
       ctx.turns = (ctx.turns || 0) + 1;
       if(r.slots){
-        if(r.slots.subject) ctx.subject = r.slots.subject;
-        var pp = null;
-        try{ pp = botPeriod(q, st, now); }catch(e){}
-        if(pp) ctx.period = pp;
+        ctx.subject = r.slots.subject || null;
+        ctx.period = (BOT.windowFor && r.slots.period) ? BOT.windowFor(r.slots, st, now) : null;
+      }else{
+        ctx.subject = null; ctx.period = null;
       }
       if(r.chips && r.chips.length) setChips(r.chips);
       else setChips([]);
