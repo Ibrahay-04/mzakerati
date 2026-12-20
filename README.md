@@ -147,7 +147,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.23** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.24** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 184-case corpus.
 - **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,613 lines, 99,692 bytes), `app.js` (13,989 lines, 752,375 bytes), `assistant.js` (3,796 lines, 273,954 bytes), `storage.js` (727 lines, 38,737 bytes), `ui.js` (306 lines, 16,236 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
@@ -173,7 +173,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.23. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.24. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -322,7 +322,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.23**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.24**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.24: assistant batch (Arena A01-A24 + S10)
+
+- Cache `mzakerati-v24.8.24`: one true-median definition everywhere, future records excluded and the running session clipped (A01/A02); night windows belong to the evening they started on, calendar-hour bounds, clipped to the asked window so 01:00-03:00 counts and a midnight-crossing session is counted once per asked day (A03/A04); morning/afternoon/night comparison reads the named subject and period (A05); break count excludes future breaks and counts the running one (A06); activities answer on the named window including all time and this month (A07); daily average divides by calendar days with study days shown beside it (A08); past goals say there is no goal history instead of dressing today's goal as that period's (A09); empty days are arithmetic, no silent 400 cap (A10); conversation context carries the exact named window, so «أكتوبر 2026» then «واللي فات؟» is September 2026 (A11/A22); lesson lookup is subject-constrained and token-sequence matched, archived lessons offer the subjects sheet (A12/A13); exam plan falls back to createdAt like the app (A14); weekly projection no longer double-counts today (A15); plan's last session is only the remainder and an achieved goal gets no work step (A16); list heads render their value in HTML, so the top subject's name is no longer lost (A17); target chips land only on their own subject's study session, never a foreign session or a break (A18); stop chip announces only what happened, including sub-15s discards (A19); knowledge cache key hashes record content, not just edges (A20); keyword matching is whole-token/phrase, so «درست/منوم» no longer steal «درس/نوم» (A21); corpus chips compare lid and q exactly, corpus grown to 197 cases (A23); an unnamed method is labelled a suggestion with alternative method chips (A24, main form was already asking). Trend compares the same elapsed slice of the previous period (S10). Statistics definitions, storage, DB v4 and schema/canon 5 unchanged.
 
 ### v24.8.23: UI, navigation and lessons batch (Arena U/L)
 

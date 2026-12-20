@@ -252,7 +252,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var t = botNorm(q);
     var t0 = deps.midnight(now);
     var out = null;
-    var hasLast = botHasPhrase(t, ['اللي فات', 'اللي فاتت', 'الماضي', 'السابق', 'قبل']) || /\b(last|previous)\b/.test(t);
+    var hasLast = botHasPhrase(t, ['اللي فات', 'اللي فاتت', 'الماضي', 'السابق']) || /(^|\s)قبل(\s|$)/.test(t) || /\b(last|previous)\b/.test(t);
     // B05: longest phrase first, and «امس» needs a word boundary: it sits inside
     // «امسح» (delete), so «امسح آخر جلسة» was read as "yesterday".
     var yesterdayHit = botHasPhrase(t, ['امبارح']) || /(^|\s)امس(\s|$)/.test(t) || /\byesterday\b/.test(t);
@@ -265,7 +265,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         label: 'الشهرين اللي فاتوا', labelEn: 'the last two months', basis: 'الشهرين اللي فاتوا' };
     }
     if(botHasPhrase(t, ['اول امبارح', 'أول امبارح', 'قبل امبارح'])) out = { kind: 'day', offset: -2 };
-    else if(botHasPhrase(t, ['النهارده', 'اليوم', 'دلوقتي', 'الليله']) || /\btoday\b/.test(t)) out = { kind: 'day', offset: 0 };
+    else if(/(^|\s)(النهارده|انهارده|اليوم|دلوقتي|الليله|الليلة)(\s|$)/.test(t) || /\btoday\b/.test(t)) out = { kind: 'day', offset: 0 };
     else if(yesterdayHit) out = { kind: 'day', offset: -1 };
     else if(botHasPhrase(t, ['الاسبوعين', 'اسبوعين'])){
       // B05: the last two weeks, not the last one.
@@ -273,8 +273,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
       return { kind: 'lastN', n: 14, from: f3, to: deps.addDays(t0, 1), pFrom: deps.addDays(f3, -14), pTo: f3,
         label: 'آخر ' + deps.dayCount(14), labelEn: 'the last 14 days', rel: true };
     }
-    else if(/(الشهر|شهر|month)/.test(t)) out = { kind: 'month', offset: hasLast ? -1 : 0 };
-    else if(/(الاسبوع|اسبوع|week)/.test(t)) out = { kind: 'week', offset: hasLast ? -1 : 0 };
+    else if(/(^|\s)(الشهر|شهر|شهرين|الشهرين|month)(\s|$)/.test(t)) out = { kind: 'month', offset: hasLast ? -1 : 0 };
+    else if(/(^|\s)(الاسبوع|اسبوع|week)(\s|$)/.test(t)) out = { kind: 'week', offset: hasLast ? -1 : 0 };
     else if(/(كل الوقت|من الاول|اجمالي عام|all time|ever)/.test(t)) out = { kind: 'all', offset: 0 };
     // "آخر 7 أيام" / "آخر أسبوعين"
     var mN = /اخر\s+(\d{1,3})\s*(يوم|ايام|day|days)/.exec(t);
@@ -390,12 +390,27 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var a = list[0], b = list[list.length - 1];
       return a.id + ':' + a.s + ':' + a.e + '..' + b.id + ':' + b.s + ':' + b.e;
     };
+    // A20: edge records alone let two different middles share a snapshot.
+    // A cheap rolling hash over every record/subject/lesson/exam identity
+    // field makes the key content-addressed without serialising the store.
+    var hash = 2166136261;
+    var mix = function(v){
+      var str = String(v === null || v === undefined ? '' : v);
+      for(var hi = 0; hi < str.length; hi++){ hash ^= str.charCodeAt(hi); hash = (hash * 16777619) >>> 0; }
+      hash ^= 124; hash = (hash * 16777619) >>> 0;
+    };
+    var mixRecs = function(list, fields){
+      for(var ri = 0; ri < list.length; ri++) for(var fi = 0; fi < fields.length; fi++) mix(list[ri] && list[ri][fields[fi]]);
+    };
+    mixRecs(sub, ['id', 'name', 'goal', 'weeklyGoal', 'archived']);
+    mixRecs(ses, ['id', 'sid', 's', 'e', 'lid', 'note']);
+    mixRecs(brk, ['id', 'sid', 's', 'e']);
+    mixRecs((st && st.lessons) || [], ['id', 'sid', 'title', 'status', 'ord', 'revStep', 'revDue']);
+    mixRecs((st && st.exams) || [], ['id', 'sid', 'date', 'title', 'targetMins', 'planStart', 'createdAt']);
+    if(st && st.active) mixRecs([st.active], ['type', 'sid', 's', 'lid', 'rev', 'target', 'note']);
     var key = (deps.getRev ? deps.getRev() : '?') + '|' + Math.floor(now / 60000) + '|' +
       ses.length + '|' + brk.length + '|' + sub.length + '|' +
-      ((st && st.lessons) || []).length + '|' + ((st && st.exams) || []).length + '|' +
-      dayGoal + '|' + weekGoal + '|' + lastExport + '|' +
-      sub.map(function(x){ return x.id; }).join(',') + '|' + edge(ses) + '|' + edge(brk) + '|' +
-      (st && st.active ? st.active.type + ':' + st.active.sid + ':' + st.active.s : '-');
+      dayGoal + '|' + weekGoal + '|' + lastExport + '|' + hash + '|' + edge(ses) + '|' + edge(brk);
     if(knCache.key === key && knCache.kn) return knCache.kn;
     knBuilds++;
     var t0 = deps.midnight(now), ws = deps.startOfWeek(now);
@@ -443,7 +458,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var lens = got.lens.sort(function(a, b2){ return a - b2; });
       subs.push({ id: s.id, name: s.name, goal: s.goal || null, weeklyGoal: s.weeklyGoal || null,
         weekMs: weekBySubj[s.id] || 0, allMs: all.bySubj[s.id] || 0, last: got.last,
-        medianMs: lens.length ? lens[Math.floor((lens.length - 1) / 2)] : 0 });
+        medianMs: bMedianVal(lens) });
     }
     subs.sort(function(a, b){ return b.allMs - a.allMs; });
     var breaksAll = deps.accAll(st, 'break', now);
@@ -632,14 +647,23 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return best;
   }
 
+  // A01/A02: one median definition everywhere — the true median (mean of
+  // the two middles), future records excluded, running session clipped.
+  function bMedianVal(sorted){
+    if(!sorted.length) return 0;
+    var m = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+  }
   function botMedianSession(kn){
-    var lens = [];
+    var lens = [], now = kn.now;
     for(var i = 0; i < kn.st.sessions.length; i++){
       var s = kn.st.sessions[i];
-      if(s.e > s.s) lens.push(s.e - s.s);
+      if(s.s < now && Math.min(s.e, now) > s.s) lens.push(Math.min(s.e, now) - s.s);
     }
+    if(kn.st.active && kn.st.active.type === 'study' && kn.st.active.s < now)
+      lens.push(now - kn.st.active.s);
     lens.sort(function(a, b){ return a - b; });
-    return lens.length ? lens[Math.floor((lens.length - 1) / 2)] : 0;
+    return bMedianVal(lens);
   }
   // v24.1: a window is measured, never implied. The two-hour window is the pair
   // of consecutive hour buckets holding the most minutes. Ties go to the window
@@ -694,17 +718,17 @@ window.MZK_ASSIST_FACTORY = function(deps){
     for(k in kn.all.byDay){ if(kn.all.byDay[k] > 0) v.push(kn.all.byDay[k]); }
     if(v.length < 5) return 0;
     v.sort(function(a, b){ return a - b; });
-    return v[Math.floor((v.length - 1) / 2)];
+    return bMedianVal(v);
   }
   function botMedianBreak(kn){
     var v = [], i, b;
     for(i = 0; i < kn.st.breaks.length; i++){
       b = kn.st.breaks[i];
-      if(b.e > b.s) v.push(b.e - b.s);
+      if(b.s < kn.now && Math.min(b.e, kn.now) > b.s) v.push(Math.min(b.e, kn.now) - b.s);
     }
     if(v.length < 3) return 0;
     v.sort(function(x, y){ return x - y; });
-    return v[Math.floor((v.length - 1) / 2)];
+    return bMedianVal(v);
   }
   // The subject furthest behind: lowest share of its weekly goal when goals
   // exist, otherwise the least time this week. Only when there is something to
@@ -851,11 +875,32 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
 
     r.head = { label: S('الهدف', 'Target'), value: perDay > 0 ? S(dur2(perDay, false), dur2(perDay, true)) : null, unit: S('لكل يوم', 'per day') };
+    if(achievedAr){
+      // A16: an achieved goal gets no work step and no start chip.
+      r.head = { label: S('الهدف', 'Target'), value: S('خلصته', 'done'), unit: null };
+      r.note = S(achievedAr, achievedEn);
+      var behindDone = botBehind(kn, sub);
+      if(behindDone) r.lines.push({ k: S('أقل مادة تقدمًا', 'Furthest behind'),
+        v: S(behindDone.name + ' — ' + dur2(behindDone.weekMs, false), behindDone.name + ' — ' + dur2(behindDone.weekMs, true)) });
+      r.chips.push({ t: S('افتح الإحصائيات', 'Open stats'), op: 'stats' });
+      return r;
+    }
+    // A16: the last session is only the remainder, never a full extra one
+    // silently added on top of the target.
+    var lastLen = count > 0 ? perDay - (count - 1) * len : len;
+    var sessTxtAr = count > 1
+      ? (lastLen < len ? ses2(count - 1, false) + ' × ' + dur2(len, false) + ' + جلسة أخيرة ' + dur2(lastLen, false)
+                       : ses2(count, false) + ' × ' + dur2(len, false))
+      : dur2(lastLen, false);
+    var sessTxtEn = count > 1
+      ? (lastLen < len ? ses2(count - 1, true) + ' of ' + dur2(len, true) + ' + a last ' + dur2(lastLen, true)
+                       : ses2(count, true) + ' of ' + dur2(len, true))
+      : dur2(lastLen, true);
     r.steps.push(S((deadlineDays > 0 ? 'فاضل ' + day2(deadlineDays, false) : 'من غير موعد') +
-      ' · ' + (count > 0 ? ses2(count, false) + ' × ' + dur2(len, false) : dur2(len, false)) +
+      ' · ' + sessTxtAr +
       ' النهاردة، راحة ' + dur2(restMs, false) + ' ' + restTagAr,
       (deadlineDays > 0 ? deadlineDays + ' days left' : 'no deadline') +
-      ' · ' + (count > 0 ? ses2(count, true) + ' of ' + dur2(len, true) : dur2(len, true)) +
+      ' · ' + sessTxtEn +
       ', with ' + dur2(restMs, true) + ' of rest ' + restTagEn));
     if(win.ok || kn.peak >= 0) r.steps.push(S(whenAr + ' — حطّ الجزء الصعب هناك', whenEn + ' — put the hard part there'));
     if(count > 1) r.steps.push(S('راحة ' + rest + ' د بين كل جلستين ' + restTagAr,
@@ -913,7 +958,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { k: ['بعد الفجر', 'بالفجر', 'الفجر'], from: 3, to: 6, ar: 'بعد الفجر', en: 'after dawn' },
     { k: ['الصبح', 'قبل الضهر', 'صباح'], from: 4, to: 12, ar: 'الصبح', en: 'the morning' },
     { k: ['بعد الضهر', 'الضهر'], from: 12, to: 17, ar: 'بعد الضهر', en: 'the afternoon' },
-    { k: ['بعد المغرب', 'بالليل', 'الليل', 'المسا'], from: 17, to: 28, ar: 'بالليل', en: 'the evening' }
+    { k: ['بعد المغرب', 'بالليل', 'الليل', 'الليله', 'الليلة', 'المسا'], from: 17, to: 28, ar: 'بالليل', en: 'the evening' }
   ];
   var B_UNTRACKED = [
     { k: ['امتحان', 'امتحانات', 'exam'], what: 'مواعيد الامتحانات', en: 'exam dates', chip: 'ذاكرت قد ايه الاسبوع ده؟' },
@@ -922,7 +967,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     { k: ['فاهم', 'فهمت', 'الاستيعاب', 'دروس', 'درس'], what: 'الفهم أو الدروس', en: 'how much you understood', chip: 'ذاكرت قد ايه الاسبوع ده؟' },
     { k: ['اخويا', 'اخويا', 'صحابي', 'حد تاني', 'brother'], what: 'مذاكرة حد تاني', en: 'anyone else', chip: 'ذاكرت قد ايه النهارده؟' },
     { k: ['حضور', 'غياب', 'attendance'], what: 'الحضور والغياب', en: 'attendance', chip: 'ذاكرت قد ايه الشهر ده؟' },
-    { k: ['نوم', 'بنام', 'نمت', 'نمنا', 'sleep'], what: 'النوم', en: 'sleep', chip: 'امتي اكتر وقت بذاكر فيه؟' },
+    { k: ['نوم', 'النوم', 'نمت', 'نمنا', 'sleep'], what: 'النوم', en: 'sleep', chip: 'امتي اكتر وقت بذاكر فيه؟' },
     { k: ['كتاب', 'كتب', 'book'], what: 'الكتب', en: 'books', chip: 'عدد السجلات' },
     { k: ['منهج', 'ترم', 'curriculum', 'syllabus'], what: 'المنهج والترم', en: 'the syllabus or the term', chip: 'هدف الاسبوع كام؟' },
     { k: ['زمايلي', 'زملاي', 'زملائي', 'اصحابي', 'peers', 'classmates'], what: 'مذاكرة حد تاني', en: 'anyone else', chip: 'متوسط مذاكرتي في اليوم كام؟' }
@@ -931,9 +976,19 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // every phrase below is normalised before it is looked for, so hamza,
   // taa marbuta and alef maqsura variants all match the same entry
   function bIn(t, list){
+    // A21: substring matching stole «درست» for «درس», «قبل» inside other
+    // words and «منوم» for «نوم». A keyword is a whole token (prefix-aware,
+    // like botAnyHit) or a whole phrase; never a substring of a longer word.
+    var toks = null;
     for(var i = 0; i < list.length; i++){
       var w = botNorm(list[i]);
-      if(w && t.indexOf(w) > -1) return true;
+      if(!w) continue;
+      if(w.indexOf(' ') > -1){
+        if((' ' + t + ' ').indexOf(' ' + w + ' ') > -1) return true;
+      }else{
+        if(!toks) toks = botTokens(t);
+        if(botWordHit(toks, w)) return true;
+      }
     }
     return false;
   }
@@ -1083,13 +1138,24 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // B02: the hour buckets are per window, not per subject, so a subject named
   // with a daypart is summed from its own records over the same bounds.
   function bHourMsSubj(st, sid, from, to, now, hFrom, hTo){
+    // A03/A04: the night window belongs to the evening it started on, so a
+    // 01:00-03:00 session is inside *yesterday's* 17:00-04:00 window; the
+    // day loop must start a day early. Bounds are calendar hours (DST-safe),
+    // and every segment is clipped to the asked window and to now, so a
+    // midnight-crossing session is counted once per asked day, never twice.
     var ps = deps.periodStats(st, from, to, now, true), ms = 0, its = (ps.study.items || []);
+    var cap = Math.min(to, now);
     for(var i = 0; i < its.length; i++){
       var it = its[i];
       if(sid && it.sid !== sid) continue;
-      var d0 = deps.midnight(it.s), d1 = deps.midnight(it.e);
+      var a = Math.max(it.s, from), b = Math.min(it.e, cap);
+      if(b <= a) continue;
+      var d0 = deps.addDays(deps.midnight(a), -1), d1 = deps.midnight(b);
       for(var d = d0; d <= d1; d = deps.addDays(d, 1)){
-        var ws = Math.max(it.s, d + hFrom * deps.HOUR), we = Math.min(it.e, d + hTo * deps.HOUR);
+        var dd = new Date(d);
+        var ws0 = new Date(dd.getFullYear(), dd.getMonth(), dd.getDate(), hFrom).getTime();
+        var we0 = new Date(dd.getFullYear(), dd.getMonth(), dd.getDate(), hTo).getTime();
+        var ws = Math.max(a, ws0), we = Math.min(b, we0);
         if(we > ws) ms += we - ws;
       }
     }
@@ -1202,19 +1268,29 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // F3: find the lesson a question names, by its title. Whole-title phrase
   // first, then every title word present («ال»-insensitive); longest title
   // wins, and a real tie is reported as a tie, never guessed.
-  function bFindLesson(st, t){
+  function bFindLesson(st, t, sub){
+    // A12: a named subject constrains the search, and a title matches as a
+    // token sequence — never as a substring of a longer word.
     var list = st.lessons || [], best = [], bestScore = 0, i, l;
     var toks = botTokens(t).map(botStripPrefix);
     for(i = 0; i < list.length; i++){
       l = list[i];
       if(!l || !l.title) continue;
+      if(sub && l.sid !== sub.id) continue;
       var title = botNorm(l.title);
-      var score = 0;
-      if(title && t.indexOf(title) > -1) score = 100 + title.length;
+      var words = botTokens(title).map(botStripPrefix);
+      if(!words.length) continue;
+      var score = 0, contiguous = false;
+      for(var j = 0; j + words.length <= toks.length; j++){
+        var ok = true;
+        for(var k = 0; k < words.length; k++) if(toks[j + k] !== words[k]){ ok = false; break; }
+        if(ok){ contiguous = true; break; }
+      }
+      if(contiguous) score = 100 + title.length;
       else{
-        var words = botTokens(title).map(botStripPrefix), hit = 0;
+        var hit = 0;
         for(var w = 0; w < words.length; w++) if(toks.indexOf(words[w]) > -1) hit++;
-        if(words.length && hit === words.length) score = title.length;
+        if(hit === words.length) score = title.length;
       }
       if(score > bestScore){ bestScore = score; best = [l]; }
       else if(score && score === bestScore) best.push(l);
@@ -1261,14 +1337,17 @@ window.MZK_ASSIST_FACTORY = function(deps){
       remainingMins: null, perDayMins: null, remainingLessons: null,
       perDayLessons: null, status: null };
     if(e.targetMins){
+      // A14: same fallback as the app's examPlan — a missing planStart
+      // starts the plan at creation, not at the epoch.
+      var planStart = e.planStart || e.createdAt || now;
       var to = Math.min(now, deps.addDays(e.date, 1));
-      var stats = deps.periodStats(st, e.planStart, to, now);
+      var stats = deps.periodStats(st, planStart, to, now);
       plan.kind = 'target';
       plan.studiedMins = Math.floor(((stats.study.bySubj[e.sid] || 0)) / 60000);
       plan.remainingMins = Math.max(0, e.targetMins - plan.studiedMins);
       if(daysLeft > 0) plan.perDayMins = Math.ceil(plan.remainingMins / daysLeft);
-      var span = e.date - e.planStart, expected = 0;
-      if(span > 0) expected = e.targetMins * Math.max(0, Math.min(1, (now - e.planStart) / span));
+      var span = e.date - planStart, expected = 0;
+      if(span > 0) expected = e.targetMins * Math.max(0, Math.min(1, (now - planStart) / span));
       if(expected <= 0) plan.status = plan.studiedMins > 0 ? 'ahead' : 'on';
       else if(plan.studiedMins > expected * 1.1) plan.status = 'ahead';
       else if(plan.studiedMins < expected * 0.9) plan.status = 'behind';
@@ -1316,6 +1395,31 @@ window.MZK_ASSIST_FACTORY = function(deps){
     return '';
   }
 
+  // A11/A22: the previous window of an exact named window (أكتوبر 2026 ->
+  // سبتمبر 2026), shifted on the calendar, never re-derived from today.
+  function bPrevWindow(w, st, now){
+    if(!w || !w.kind) return w;
+    if(w.kind === 'month' && w.from){
+      var d = new Date(w.from);
+      var f = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime();
+      var lab = B_MONTHS[new Date(f).getMonth()] + ' ' + new Date(f).getFullYear();
+      return { kind: 'month', offset: (w.offset || 0) - 1, from: f, to: w.from,
+        pFrom: new Date(d.getFullYear(), d.getMonth() - 2, 1).getTime(), pTo: f,
+        label: lab, labelEn: lab, basis: lab };
+    }
+    if((w.kind === 'date' || w.kind === 'range' || w.kind === 'last2m' || w.kind === 'lastN') && w.from && w.to){
+      var len = w.to - w.from;
+      return { kind: w.kind, offset: (w.offset || 0) - 1, n: w.n || null,
+        from: w.from - len, to: w.from, pFrom: w.from - 2 * len, pTo: w.from - len,
+        label: deps.fmtDayShort(w.from - len), labelEn: enDate(w.from - len),
+        basis: deps.fmtDayShort(w.from - len) };
+    }
+    var pv = deps.rangeOf(w.kind, st, now, (w.offset || 0) - 1);
+    return { kind: w.kind, offset: (w.offset || 0) - 1, from: pv.from, to: pv.to,
+      pFrom: pv.pFrom, pTo: pv.pTo, label: pv.label,
+      labelEn: botPeriodEn(w.kind, (w.offset || 0) - 1, pv, now), basis: pv.label };
+  }
+
   function bNewAnswer(raw, st, now, ctx, knIn){
     var t = botNorm(raw + ' ' + botEn2Ar(raw));
     if(!t) return null;
@@ -1340,10 +1444,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
     var ellip = false;
     if(!per && ctx && ctx.period && short){
-      if(bIn(t, ['اللي فات', 'الماضي', 'اللي فاتت']) && ctx.period.kind){
-        var pv = deps.rangeOf(ctx.period.kind, st, now, (ctx.period.offset || 0) - 1);
-        per = { kind: ctx.period.kind, offset: (ctx.period.offset || 0) - 1, from: pv.from, to: pv.to,
-          pFrom: pv.pFrom, pTo: pv.pTo, label: pv.label, labelEn: pv.label, basis: pv.label };
+      if(bIn(t, ['اللي فات', 'واللي فات', 'الماضي', 'اللي فاتت', 'واللي فاتت']) && ctx.period.kind){
+        per = bPrevWindow(ctx.period, st, now);
       }else{
         per = ctx.period;
       }
@@ -1362,6 +1464,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
     var ps = deps.periodStats(st, W.from, W.to, now);
     var r;
+    // A07: activities are the legacy engine's, on the named window —
+    // «الانشطه كل الوقت/الشهر ده» used to be stolen by a total branch.
+    if(bIn(t, ['الانشطه', 'الأنشطة', 'انشطه', 'أنشطة', 'وسوم', 'tags', 'activities'])) return null;
 
     // S2.2: a bare shared base («فيزياء» with فيزياء 1/2) asks, with sid chips
     // that resolve in one tap instead of re-asking by name forever.
@@ -1388,7 +1493,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // grades, pages and sleep questions are NOT stolen, a method question
     // («ازاي اذاكر للامتحان؟») stays a method question, and a plan question
     // with no saved exam falls through to today's plan answer unchanged.
-    var examWord = bIn(t, ['امتحان', 'امتحانات', 'exam']);
+    var examWord = bIn(t, ['امتحان', 'امتحانات', 'امتحاني', 'امتحاناتي', 'exam']);
     var examRefusal = bIn(t, ['درجات', 'درجه', 'درجة', 'grade', 'grades',
       'صفحه', 'صفحات', 'page', 'نوم', 'بنام', 'نمت', 'انام', 'sleep']);
     var examPlanAsk = examWord && !examRefusal &&
@@ -1490,7 +1595,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       return r;
     }
     if(revNext){
-      var found = bFindLesson(st, t);
+      var found = bFindLesson(st, t, sub);
       r = botReply('review-next', 'stat');
       if(found.length > 1){
         r.head = { label: S('مراجعة أنهي درس؟', 'Which lesson?'),
@@ -1566,6 +1671,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
           op: 'review', sid: les.sid, lid: les.id });
       else if(lsub && !lsub.archived)
         r.chips.push({ t: S('افتح الدروس', 'Open lessons'), op: 'lessons', sid: lsub.id });
+      else if(lsub && lsub.archived)
+        r.chips.push({ t: S('افتح المواد', 'Open subjects'), op: 'subjects' });
       r.slots = { period: 'all', subject: lsub ? lsub.id : null };
       return r;
     }
@@ -1747,11 +1854,17 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // break in this window, which is what its time already counted. Counting
       // only starts made «0 استراحة، وقت الراحة 30د» possible.
       var bc = 0, bi;
-      for(bi = 0; bi < st.breaks.length; bi++){ if(st.breaks[bi].e > W.from && st.breaks[bi].s < W.to) bc++; }
+      // A06: future breaks are not counted; the running break is.
+      for(bi = 0; bi < st.breaks.length; bi++){
+        var bb = st.breaks[bi];
+        if(bb.s < now && bb.e > W.from && bb.s < Math.min(W.to, now)) bc++;
+      }
+      if(st.active && st.active.type === 'break' && st.active.s < now &&
+         now > W.from && st.active.s < Math.min(W.to, now)) bc++;
       r = bHead('count', 'الاستراحات', 'Breaks', deps.brkCount(bc), bc + (bc === 1 ? ' break' : ' breaks'), W.label, W.labelEn);
       bRow(r, 'وقت الراحة', 'Rest time', deps.fmtDur(deps.periodStats(st, W.from, W.to, now).brk.ms), enDur(deps.periodStats(st, W.from, W.to, now).brk.ms));
       bNote(r, deps.brkCount(bc) + ' مسجلة في ' + W.basis + '.', bc + ' recorded in ' + W.labelEn + '.');
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
     if(bIn(t, ['كام ماده', 'كام مادة', 'عدد المواد', 'كام مادة عندي'])){
@@ -1773,14 +1886,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r = bHead('count', 'مرات مذاكرة ' + sub.name, 'Sessions of ' + sub.name, deps.sesCount(cnt), ses2(cnt, true), W.label, W.labelEn);
       bRow(r, 'إجمالي الوقت', 'Total time', deps.fmtDur(sms), enDur(sms));
       bNote(r, deps.sesCount(cnt) + ' بدأت في ' + W.basis + '، والوقت محسوب بالدقايق اللي جوه الفترة.', cnt + ' session(s) started in ' + W.labelEn + '; the time is the minutes inside the window.');
-      r.slots = { period: W.kind, subject: sub.id };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub.id, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
     if(!sub && bIn(t, ['عدد الجلسات', 'كام جلسه', 'كام جلسة', 'كم جلسة', 'كام مره ذاكرت', 'كام مرة ذاكرت', 'عدد مرات المذاكرة'])){
       r = bHead('count', 'الجلسات', 'Sessions', deps.sesCount(ps.study.startedCount), ses2(ps.study.startedCount, true), W.label, W.labelEn);
       bRow(r, 'إجمالي الوقت', 'Total time', deps.fmtDur(ps.study.ms), enDur(ps.study.ms));
       bNote(r, deps.sesCount(ps.study.startedCount) + ' بدأت في ' + W.basis + '.', ps.study.startedCount + ' session(s) started in ' + W.labelEn + '.');
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -1790,7 +1903,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       bRow(r, 'أيام الفترة', 'Days in the window', deps.dayCount(tot3), day2(tot3, true));
       bNote(r, deps.dayCount(wd3) + ' فيها مذاكرة من ' + deps.dayCount(tot3) + ' في ' + W.basis + '.',
         wd3 + ' study days out of ' + tot3 + ' in ' + W.labelEn + '.');
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
     // B02: "all time" is a window, not an intent. It used to answer every
@@ -1815,6 +1928,18 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // ---- 3. goals, with an owner ---------------------------------------
     if(sub && bIn(t, ['هدف']) && !bIn(t, ['هوصل', 'هاوصل', 'لو كملت', 'بالمعدل', 'هيتحقق', 'هخلص الهدف'])){
       var wk = bIn(t, ['اسبوعي', 'weekly', 'الاسبوع']);
+      // A09: goals have no history; a past window gets that said plainly,
+      // never today's goal dressed as that period's.
+      if(per && ((per.offset || 0) < 0 || (per.to && per.to <= deps.midnight(now)))){
+        var curGoal = wk ? sub.weeklyGoal : sub.goal;
+        r = bHead('goal-subject', 'هدف ' + sub.name + ' · ' + W.label, sub.name + "'s goal · " + W.labelEn,
+          'مفيش سجل', 'not recorded', null, null);
+        bNote(r, 'بحفظ الهدف الحالي بس، مش هدف كل فترة. الهدف الحالي ' +
+          (curGoal ? deps.minCount(curGoal) : 'مش متحدد') + '.',
+          'I keep the current goal only. It is ' + (curGoal ? min2(curGoal, true) : 'not set') + '.');
+        r.slots = { period: W.kind, offset: W.offset || 0, subject: sub.id, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
+        return r;
+      }
       var goalMin = wk ? sub.weeklyGoal : sub.goal;
       var gw = wk ? deps.rangeOf('week', st, now, 0) : deps.rangeOf('day', st, now, 0);
       var gps = deps.periodStats(st, gw.from, gw.to, now);
@@ -1891,6 +2016,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
         labA = 'آخر 7 أيام'; labE = 'last 7 days';
         trendSlots = { period: 'lastN', offset: 0, subject: sub ? sub.id : null, n: 7 };
       }
+      // S10: a partial current period compares against the same elapsed
+      // slice of the previous period, not the whole of it.
+      var elapsed = Math.min(tTo, now) - tFrom;
+      if(elapsed > 0 && tTo > now && pTo2 - pFrom2 > elapsed) pTo2 = pFrom2 + elapsed;
       var curPs = deps.periodStats(st, tFrom, tTo, now), prevPs = deps.periodStats(st, pFrom2, pTo2, now);
       var cur7 = sub ? (curPs.study.bySubj[sub.id] || 0) : curPs.study.ms;
       var prev7 = sub ? (prevPs.study.bySubj[sub.id] || 0) : prevPs.study.ms;
@@ -1907,8 +2036,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
         (dd >= 0 ? '+' : '−') + deps.fmtDur(Math.abs(dd)), (dd >= 0 ? '+' : '−') + enDur(Math.abs(dd)), labA, labE);
       bRow(r, labA, labE, deps.fmtDur(cur7), enDur(cur7));
       bRow(r, 'الفترة اللي قبلها', 'The period before', deps.fmtDur(prev7), enDur(prev7));
-      bNote(r, 'مقارنة ' + labA + ' بالفترة اللي قبلها' + (sub ? ' في ' + sub.name : '') + '.',
-        labE + ' against the period before' + (sub ? ' for ' + sub.name : '') + '.');
+      bNote(r, 'مقارنة ' + labA + ' بنفس الجزء اللي عدى من الفترة اللي قبلها' + (sub ? ' في ' + sub.name : '') + '.',
+        labE + ' against the same elapsed slice of the period before' + (sub ? ' for ' + sub.name : '') + '.');
       r.slots = trendSlots;
       return r;
     }
@@ -1947,12 +2076,12 @@ window.MZK_ASSIST_FACTORY = function(deps){
       }
       if(st.active && st.active.type === 'study' && st.active.sid === sub.id && st.active.s >= W.from && st.active.s < W.to) lens.push(now - st.active.s);
       lens.sort(function(a, b){ return a - b; });
-      if(lens.length) med1 = lens[Math.floor((lens.length - 1) / 2)];
+      if(lens.length) med1 = bMedianVal(lens);
       r = bHead('avg', 'متوسط جلسة ' + sub.name, 'Average ' + sub.name + ' session', cnt1 ? deps.fmtDur(mean1) : 'لسه مفيش جلسات', cnt1 ? enDur(mean1) : 'no sessions yet', W.label, W.labelEn);
       bRow(r, 'وسيط الجلسة', 'Median session', deps.fmtDur(med1), enDur(med1));
       bRow(r, 'عدد الجلسات', 'Sessions', deps.sesCount(cnt1), ses2(cnt1, true));
       bNote(r, deps.fmtDur(ms1) + ' على ' + deps.sesCount(cnt1) + ' في ' + W.basis + '.', enDur(ms1) + ' over ' + cnt1 + ' session(s) in ' + W.labelEn + '.');
-      r.slots = { period: W.kind, subject: sub.id };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub.id, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
     // R2.6: «متوسط جلسه كام؟» is a count question about session length.
@@ -1962,20 +2091,29 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r = bHead('avg', 'متوسط الجلسة', 'Average session', asN ? deps.fmtDur(asAvg) : 'لسه مفيش جلسات', asN ? enDur(asAvg) : 'no sessions yet', W.label, W.labelEn);
       bRow(r, 'عدد الجلسات', 'Sessions', deps.sesCount(asN), ses2(asN, true));
       bNote(r, deps.fmtDur(asMs) + ' على ' + deps.sesCount(asN) + ' في ' + W.basis + '.', enDur(asMs) + ' over ' + asN + ' session(s) in ' + W.labelEn + '.');
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
     if(bIn(t, ['متوسط']) && bIn(t, ['في اليوم', 'يومي', 'لكل يوم', 'per day'])){
-      var isAll = !bIn(t, ['النهارده', 'امبارح', 'الاسبوع', 'الشهر', 'اخر', 'الفترة']);
+      // A08: no named period means the whole calendar span since the first
+      // record (empty days included), with study days shown beside it —
+      // dividing by study days alone inflated the daily average.
+      var isAll = !per || per.kind === 'all';
       var av = isAll ? bAll(st, now) : W, aps = deps.periodStats(st, av.from, av.to, now);
-      var div = isAll ? aps.days : bDaysInWindow(av, now);
-      var avg = div > 0 ? Math.round(aps.study.ms / div) : 0;
-      r = bHead('avg', 'متوسط المذاكرة في اليوم', 'Average per day', deps.fmtDur(avg), enDur(avg), av.label, av.labelEn);
-      bRow(r, 'إجمالي', 'Total', deps.fmtDur(aps.study.ms), enDur(aps.study.ms));
-      bRow(r, isAll ? 'أيام فيها مذاكرة' : 'أيام الفترة', isAll ? 'Study days' : 'Days in the period', deps.dayCount(div), day2(div, true));
-      bNote(r, deps.fmtDur(aps.study.ms) + ' على ' + deps.dayCount(div) + (isAll ? ' فيها مذاكرة' : ' من الفترة') + '.',
-        enDur(aps.study.ms) + ' over ' + div + (isAll ? ' study days' : ' days in the period') + '.');
-      r.slots = { period: av.kind, subject: null };
+      var totMs = sub ? (aps.study.bySubj[sub.id] || 0) : aps.study.ms;
+      var div = bDaysInWindow(av, now);
+      var avg = div > 0 ? Math.round(totMs / div) : 0;
+      r = bHead('avg', 'متوسط المذاكرة في اليوم' + (sub ? ' · ' + sub.name : ''),
+        'Average per day' + (sub ? ' · ' + sub.name : ''), deps.fmtDur(avg), enDur(avg), av.label, av.labelEn);
+      bRow(r, 'إجمالي', 'Total', deps.fmtDur(totMs), enDur(totMs));
+      bRow(r, 'أيام الفترة', 'Days in the period', deps.dayCount(div), day2(div, true));
+      if(!sub) bRow(r, 'أيام فيها مذاكرة', 'Study days', deps.dayCount(aps.days), day2(aps.days, true));
+      bNote(r, deps.fmtDur(totMs) + ' على ' + deps.dayCount(div) + ' من الفترة' +
+        (!sub ? '، منها ' + deps.dayCount(aps.days) + ' فيها مذاكرة' : '') + '.',
+        enDur(totMs) + ' over ' + div + ' calendar days' +
+        (!sub ? ', ' + aps.days + ' of them with study' : '') + '.');
+      r.slots = { period: av.kind, offset: av.offset || 0, subject: sub ? sub.id : null,
+        n: av.n || null, from: av.from, to: av.to, label: av.label, labelEn: av.labelEn };
       return r;
     }
 
@@ -1991,7 +2129,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       }
       bNote(r, 'أطول مساهمة جوه ' + W.basis + '؛ الجلسة العابرة لمنتصف الليل بتتقسم على اليومين، والجارية محسوبة.',
         'The longest contribution inside ' + W.labelEn + '; a midnight-crossing session is split by day, and the running session counts.');
-      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub ? sub.id : null, n: W.n || null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub ? sub.id : null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2002,14 +2140,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var firsts = {}, kk, jj;
       for(jj = 0; jj < st.sessions.length; jj++){
         var ss = st.sessions[jj];
-        if(!(ss.e > ss.s)) continue;
+        if(!(ss.e > ss.s) || ss.s >= now) continue;
         var dkk = deps.dayKey(ss.s), hh = new Date(ss.s).getHours();
         if(firsts[dkk] === undefined || hh < firsts[dkk]) firsts[dkk] = hh;
       }
       var hv = [];
       for(kk in firsts) hv.push(firsts[kk]);
       hv.sort(function(a, b){ return a - b; });
-      var med = hv.length ? hv[Math.floor((hv.length - 1) / 2)] : -1;
+      var med = hv.length ? Math.round(bMedianVal(hv)) : -1;
       var earliest = hv.length ? hv[0] : -1;
       r = bHead('start-hour', 'بتبدأ مذاكرتك عادة', 'You usually start', med >= 0 ? deps.hourLabel(med) : 'لسه مفيش', med >= 0 ? hourLabelEn(med) : 'not yet', null, null);
       if(earliest >= 0) bRow(r, 'أبدر بداية', 'Earliest start', deps.hourLabel(earliest), hourLabelEn(earliest));
@@ -2081,7 +2219,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         bNote(r, 'كل مادة في ' + W.basis + '، والمؤرشفة موسومة، والباقي في «أخرى» عشان الصفوف تجمع الإجمالي.',
           'Each subject in ' + W.labelEn + '; archived ones are marked and the rest is in Other so rows add up.');
       }
-      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2112,17 +2250,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
     if(bIn(t, ['ايام فاضيه', 'مش بذاكر فيها', 'مش بذاكر خالص', 'ايام من غير مذاكره']) || (bIn(t, ['ايام']) && bIn(t, ['مش بذاكر']))){
       var have = {}, gk;
       for(gk in ps.study.byDay){ if(ps.study.byDay[gk] > 0) have[gk] = 1; }
-      var missing = 0, dd2 = deps.midnight(W.from), endD = Math.min(W.to, now + 1), guard2 = 0;
-      while(dd2 < endD && guard2++ < 400){
-        if(!have[deps.dayKey(dd2)]) missing++;
-        dd2 = deps.addDays(dd2, 1);
-      }
+      // A10: arithmetic, not a capped walk — 499 empty days are 499.
+      var missing = Math.max(0, bDaysInWindow(W, now) - Object.keys(have).length);
+      if(W.from > now) missing = 0;
       r = bHead('gaps', 'أيام من غير مذاكرة', 'Days without study',
         noSessions ? 'لسه مفيش جلسات' : (missing ? deps.dayCount(missing) : 'مفيش'),
         noSessions ? 'no sessions yet' : (missing ? day2(missing, true) : 'none'), W.label, W.labelEn);
       bNote(r, missing ? 'من ' + deps.dayCount(bDaysInWindow(W, now)) + ' في ' + W.basis + '.' : 'كل يوم عدى في ' + W.basis + ' فيه مذاكرة.',
         missing ? 'out of ' + bDaysInWindow(W, now) + ' days in ' + W.labelEn + '.' : 'Every elapsed day in ' + W.labelEn + ' has study.');
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2207,7 +2343,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
             deps.fmtDur(topMs), enDur(topMs));
           bNote(r, (isLeastW ? 'أقل مادة في ' : 'أكتر مادة في ') + W.basis + ' من إجمالي وقت كل مادة' + (wTies.length > 1 ? '، ومتعادلين' : '') + '.',
             (isLeastW ? 'The least studied subject over ' : 'The most studied subject over ') + W.labelEn + (wTies.length > 1 ? ', tied' : '') + '.');
-          r.slots = { period: W.kind, offset: W.offset || 0, subject: wTies.length > 1 ? null : topId };
+          r.slots = { period: W.kind, offset: W.offset || 0, subject: wTies.length > 1 ? null : topId, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
           return r;
         }
       }
@@ -2216,7 +2352,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r.head.value = S('مفيش مذاكرة', 'nothing logged');
       bNote(r, 'مفيش مذاكرة مسجلة في ' + W.basis + '.', 'No study logged over ' + W.labelEn + '.');
       r.chips.push({ t: S('اكتر مادة في كل الوقت', 'Most studied ever'), op: 'ask', q: 'ايه اكتر ماده ذاكرتها' });
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2286,7 +2422,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         bNote(r, 'أعلى يوم في ' + W.basis + ' من ' + deps.dayCount(bd.length) + ' فيها مذاكرة' + (bdTies.length > 1 ? '، ومتعادلين' : '') + '.',
           'The highest day in ' + W.labelEn + (bdTies.length > 1 ? ', tied' : '') + '.');
       }
-      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
     if(bIn(t, ['اقل يوم', 'اضعف يوم', 'اسوا يوم', 'أسوأ يوم', 'وحش يوم', 'worst day'])){
@@ -2300,7 +2436,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         r.head = { label: S('أقل يوم', 'Smallest day'), value: S(deps.fmtDur(low.ms), enDur(low.ms)), unit: S(deps.fmtDayShort(deps.parseDay(low.key)), enDate(deps.parseDay(low.key))) };
         bNote(r, 'أقل يوم فيه مذاكرة في ' + W.basis + '.', 'The smallest day in ' + W.labelEn + '.');
       }
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2330,7 +2466,12 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var ratePs = deps.periodStats(st, rateFrom, deps.addDays(deps.midnight(now), 1), now);
       var rateMs = sub ? (ratePs.study.bySubj[sub.id] || 0) : ratePs.study.ms;
       var rate = rateMs / rateDays;
-      var projected = doneW + rate * daysLeftW;
+      // A15: today is already inside doneW and inside the rate; projecting
+      // a full extra today double-counted it. Remaining = rest of today
+      // (only the part of the rate not yet done) + full days after today.
+      var todayPs = deps.periodStats(st, deps.midnight(now), deps.addDays(deps.midnight(now), 1), now);
+      var todayMs = sub ? (todayPs.study.bySubj[sub.id] || 0) : todayPs.study.ms;
+      var projected = doneW + Math.max(0, rate - todayMs) + rate * Math.max(0, daysLeftW - 1);
       var willReach = leftW <= 0 || projected >= projGoalMin * 60000;
       r = bHead('projection', 'محتاج في اليوم', 'Needed per day',
         leftW > 0 ? deps.fmtDur(needPerDay) : 'خلصته', leftW > 0 ? enDur(needPerDay) : 'done',
@@ -2366,7 +2507,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
         { from: 17, to: 28, ar: 'بالليل', en: 'the evening', rowEn: 'Evening' }   // 5 م .. 4 ص
       ];
       var dpMs = [], dpTop = 0, di;
-      for(di = 0; di < dpW.length; di++) dpMs[di] = bHourMs(kn, dpW[di].from, dpW[di].to);
+      // A05: the comparison reads the named subject and named period.
+      for(di = 0; di < dpW.length; di++)
+        dpMs[di] = sub ? bHourMsSubj(st, sub.id, W.from, W.to, now, dpW[di].from, dpW[di].to)
+                       : bHourMsIn(ps.study.byHour, dpW[di].from, dpW[di].to);
+      var dpTotal = sub ? (ps.study.bySubj[sub.id] || 0) : ps.study.ms;
       for(di = 1; di < dpW.length; di++) if(dpMs[di] > dpMs[dpTop]) dpTop = di;
       var dpTies = 0;
       for(di = 0; di < dpW.length; di++) if(dpMs[di] === dpMs[dpTop]) dpTies++;
@@ -2374,13 +2519,13 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var dpRowKe = function(w){ return w.rowEn + ' (' + hourLabelEn(w.from % 24) + ' to ' + hourLabelEn(w.to % 24) + ')'; };
       var dpRows = function(rep){
         for(var dj = 0; dj < dpW.length; dj++) bRow(rep, dpRowK(dpW[dj]), dpRowKe(dpW[dj]), deps.fmtDur(dpMs[dj]), enDur(dpMs[dj]));
-        bRow(rep, 'كل المذاكرة', 'All study', deps.fmtDur(kn.all.ms), enDur(kn.all.ms));
+        bRow(rep, 'كل المذاكرة', 'All study', deps.fmtDur(dpTotal), enDur(dpTotal));
       };
       if(!(dpMs[dpTop] > 0)){
         r = bHead('daypart', 'الصبح ولا العصر ولا بالليل', 'Morning, afternoon or evening', 'مفيش بيانات', 'no data', null, null);
         dpRows(r);
         bNote(r, 'مفيش ولا دقيقة مسجلة في النوافذ التلاتة، فمفيش ناحية أختارها.', 'Not one minute is logged in the three windows, so there is no side to pick.');
-        r.slots = { period: 'all', subject: null };
+        r.slots = { period: W.kind, offset: W.offset || 0, subject: sub ? sub.id : null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
         return r;
       }
       if(dpTies > 1){
@@ -2391,10 +2536,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
       }
       dpRows(r);
       bNote(r, (dpTies > 1 ? 'أعلى ناحية عندك مش لوحدها، فمفيش واحدة أختارها. ' : '') +
-        'النوافذ التلاتة بتغطي اليوم كله، والمجموع هو كل مذاكرتك.',
+        'النوافذ التلاتة بتغطي اليوم كله' + (sub ? ' في ' + sub.name : '') + ' في ' + W.basis + '، والمجموع هو كل المذاكرة هناك.',
         (dpTies > 1 ? 'The top window is not alone, so there is no single one to pick. ' : '') +
-        'The three windows cover the whole day, and their total is all your study.');
-      r.slots = { period: 'all', subject: null };
+        'The three windows cover the whole day over ' + W.labelEn + '.');
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub ? sub.id : null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2417,7 +2562,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         bNote(r, dAll ? 'مفيش ولا دقيقة مسجلة في النافذة دي على كل الوقت.' : 'مفيش ولا دقيقة مسجلة في النافذة دي في ' + W.basis + '.',
           dAll ? 'Not one minute is logged in that window.' : 'Not one minute is logged in that window in ' + W.labelEn + '.');
       }
-      r.slots = { period: W.kind, subject: sub ? sub.id : null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub ? sub.id : null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2437,7 +2582,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         bNote(r, 'مفيش مذاكرة مسجلة في ' + W.basis + '.' + (W.from < firstRec ? ' ومفيش بيانات قبل ' + deps.fmtDayShort(firstRec) + '.' : ''),
           'Nothing logged on ' + W.labelEn + '.' + (W.from < firstRec ? ' Your first record is ' + enDate(firstRec) + '.' : ''));
       }
-      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub ? sub.id : null, from: W.from, to: W.to };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub ? sub.id : null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2451,7 +2596,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       }else{
         bNote(r, 'مفيش مذاكرة مسجلة لـ ' + sub.name + ' في ' + W.basis + '.', 'Nothing logged for ' + sub.name + ' in ' + W.labelEn + '.');
       }
-      r.slots = { period: W.kind, subject: sub.id };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: sub.id, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2479,7 +2624,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         if(low2.ms === 0) bNote(r, 'عندك ' + deps.subjCount(zeros) + ' من غير جلسة في ' + W.basis + '.', zeros + ' subject(s) with no session at all in ' + W.labelEn + '.');
         else bNote(r, 'أقل مادة في ' + W.basis + ' من إجمالي وقت كل مادة.', 'The smallest subject total in ' + W.labelEn + '.');
       }
-      r.slots = { period: W.kind, offset: W.offset || 0, subject: (low2 && !(typeof lowTies !== 'undefined' && lowTies.length > 1)) ? low2.sub.id : null, n: W.n || null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: (low2 && !(typeof lowTies !== 'undefined' && lowTies.length > 1)) ? low2.sub.id : null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2489,7 +2634,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r = bHead('total', W.label, W.labelEn, deps.fmtDur(eps.study.ms), enDur(eps.study.ms), null, null);
       bRow(r, 'الجلسات', 'Sessions', deps.sesCount(eps.study.startedCount), ses2(eps.study.startedCount, true));
       bNote(r, deps.fmtDur(eps.study.ms) + ' في ' + W.basis + '.', enDur(eps.study.ms) + ' in ' + W.labelEn + '.');
-      r.slots = { period: W.kind, subject: null };
+      r.slots = { period: W.kind, offset: W.offset || 0, subject: null, n: W.n || null, from: W.from, to: W.to, label: W.label, labelEn: W.labelEn };
       return r;
     }
 
@@ -2764,6 +2909,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
     if(id === 'goal'){
       r = botReply('goal', 'stat');
+      if(perNamed && ((per.offset || 0) < 0 || (per.to && per.to <= deps.midnight(now)))){
+        r.head = { label: S('هدف ' + per.label, 'The goal of ' + per.labelEn), value: S('مفيش سجل', 'not recorded'), unit: null };
+        r.note = S('بحفظ الهدف الحالي بس، مش هدف كل يوم. الهدف الحالي ' +
+          (kn.dayGoal ? min2(kn.dayGoal, false) : 'مش متحدد') + '.',
+          'I keep the current goal only. It is ' + (kn.dayGoal ? min2(kn.dayGoal, true) : 'not set') + '.');
+        r.slots = { period: per.kind, offset: per.offset || 0, subject: null, from: per.from, to: per.to, label: per.label, labelEn: per.labelEn };
+        return r;
+      }
       if(!kn.dayGoal){
         r.head = { label: S('هدف اليوم', "Today's goal"), value: S('مفيش هدف', 'no goal'), unit: null };
         r.note = S('تقدر تحدده من كارت الأهداف، وأنا أحسبلك الباقي بعدها.', 'Set one from the goals card and I will track what is left.');
@@ -2789,11 +2942,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var wg = kn.weekGoal;
       // B08: the app keeps one goal, not a history of goals. A question about a
       // past week was answered with today's number as if it were that week's.
-      if(per.kind === 'week' && per.offset < 0){
+      if(perNamed && ((per.offset || 0) < 0 || (per.to && per.to <= deps.midnight(now)))){
         r.head = { label: S('هدف ' + per.label, 'The goal of ' + per.labelEn), value: S('مفيش سجل', 'not recorded'), unit: null };
         r.note = S('بحفظ الهدف الحالي بس، مش هدف كل أسبوع. الهدف الحالي ' + (wg ? min2(wg, false) : 'مش متحدد') + '.',
           'I keep the current goal only, not a goal per week. The current one is ' + (wg ? min2(wg, true) : 'not set') + '.');
-        r.slots = { period: 'week', subject: null };
+        r.slots = { period: per.kind, offset: per.offset || 0, subject: null, from: per.from, to: per.to, label: per.label, labelEn: per.labelEn };
         return r;
       }
       if(!wg){
@@ -2903,7 +3056,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
           r.lines.push({ k: S('إجمالي', 'Total'), v: S(deps.fmtDur(twMs), enDur(twMs)) });
           bNote(r, lab + ' في ' + tw.basis + ' من إجمالي وقت كل مادة' + (twTies.length > 1 ? '، ومتعادلين' : '') + '.',
             labEn + ' over ' + tw.labelEn + (twTies.length > 1 ? ', tied' : '') + '.');
-          r.slots = { period: tw.kind, offset: tw.offset || 0, subject: twTies.length > 1 ? null : twTop };
+          r.slots = { period: tw.kind, offset: tw.offset || 0, subject: twTies.length > 1 ? null : twTop, from: tw.from, to: tw.to, label: tw.label, labelEn: tw.labelEn };
           return r;
         }
         r.head = { label: S(lab + ' · ' + tw.label, labEn + ' · ' + tw.labelEn), value: S('مفيش مذاكرة', 'nothing logged'), unit: null };
@@ -3037,9 +3190,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r = botReply('tags', 'list');
       // S2.4: tags are measured on the named window (default: this week) and
       // the window is named in the answer and the slots.
-      var tagWin = (perNamed && per.kind && per.kind !== 'all') ? per : deps.rangeOf('week', st, now, 0);
-      var tagKind = (perNamed && per.kind && per.kind !== 'all') ? per.kind : 'week';
-      var tagOff = (perNamed && per.kind && per.kind !== 'all') ? (per.offset || 0) : 0;
+      var tagWin = perNamed ? per : deps.rangeOf('week', st, now, 0);
+      if(!tagWin.label) tagWin.label = 'الأسبوع ده';
+      if(!tagWin.labelEn) tagWin.labelEn = 'this week';
+      var tagKind = perNamed ? per.kind : 'week';
+      var tagOff = perNamed ? (per.offset || 0) : 0;
       var tagPs = deps.periodStats(st, tagWin.from, tagWin.to, now, true);
       var rows = (deps.activityBreakdown(tagPs).rows || []);
       if(!rows.length){
@@ -3052,7 +3207,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
             v: S(deps.fmtDur(rows[ai].ms) + ' · ' + deps.pctTxt(rows[ai].pct), enDur(rows[ai].ms) + ' · ' + deps.pctTxt(rows[ai].pct)) });
         }
       }
-      r.slots = { period: tagKind, offset: tagOff, subject: null, n: (perNamed && per.n) || null };
+      r.slots = { period: tagKind, offset: tagOff, subject: null, n: (perNamed && per.n) || null, from: tagWin.from, to: tagWin.to, label: tagWin.label, labelEn: tagWin.labelEn };
       return r;
     }
 
@@ -3194,12 +3349,28 @@ window.MZK_ASSIST_FACTORY = function(deps){
         if(want) break;
       }
       if(!want){
-        // no method named: choose by this device's data
+        // A24: no method named — suggest from the data, but say it is a
+        // suggestion and offer the alternatives as chips instead of a
+        // silent choice presented as the answer.
         var least = kn.subs.filter(function(x){ return !x.archived; }).slice().sort(function(a, b){ return a.weekMs - b.weekMs; })[0];
         var lowRest = kn.restPerHour < 5 * 60000;
         var mid = { pomodoro: 'pomodoro', recall: 'recall', spaced: 'spaced', interleave: 'interleave', feynman: 'feynman', leitner: 'leitner' };
         var pickId = lowRest ? mid.pomodoro : (least && least.weekMs === 0 ? mid.interleave : mid.recall);
         want = BOT_METHODS.filter(function(m){ return m.id === pickId; })[0] || BOT_METHODS[0];
+        var alt = botReply('method', 'steps');
+        alt.head = { label: S('اقتراح من بياناتك: ' + want.names[0], 'Suggested from your data: ' + want.id), value: null, unit: null };
+        for(var stp0 = 0; stp0 < want.steps.length; stp0++) alt.steps.push(S(want.steps[stp0][0], want.steps[stp0][1]));
+        alt.note = S('ده اقتراح على حسب بياناتك، مش الطريقة الوحيدة. اختار طريقة تانية لو حابب.',
+          'A suggestion from your data, not the only method. Pick another if you like.');
+        var altIds = ['pomodoro', 'recall', 'spaced', 'feynman'];
+        for(var ai3 = 0; ai3 < altIds.length; ai3++){
+          if(altIds[ai3] === want.id) continue;
+          var am = BOT_METHODS.filter(function(m){ return m.id === altIds[ai3]; })[0];
+          if(am) alt.chips.push({ t: S(am.names[0], am.id), op: 'ask', q: 'طريقة ' + am.names[0] });
+        }
+        alt.chips.push({ t: S('ابدأ جلسة', 'Start a session'), op: 'start', sid: kn.subs.length ? kn.subs[0].id : null });
+        alt.slots = { period: per.kind, subject: null, method: want.id };
+        return alt;
       }
       r = botReply('method', 'steps');
       r.head = { label: S(want.names[0], want.id), value: null, unit: null };
@@ -3287,7 +3458,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
         (nearest ? ' The nearest day with study is ' + enDate(deps.parseDay(nearest)) + '.' : ''));
       r.chips.push({ t: S('كل الوقت', 'All time'), op: 'ask', q: (sub ? sub.name + ' ' : '') + 'كل الوقت' });
     }
-    r.slots = { period: per.kind + (per.offset ? ':' + per.offset : ''), subject: sub ? sub.id : null, inherited: inherited };
+    r.slots = { period: per.kind + (per.offset ? ':' + per.offset : ''), subject: sub ? sub.id : null, inherited: inherited, n: per.n || null, from: per.from, to: per.to, label: per.label, labelEn: per.labelEn };
     r._names = kn.subs.map(function(x){ return x.name; });
     return r;
   }
@@ -3346,6 +3517,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
   function botWindowFor(slots, st, now){
     if(!slots || !slots.period) return null;
     var kind = slots.period, off = slots.offset || 0;
+    // A11/A22: an exact named window rides in the slots; reconstructing it
+    // from kind+offset turned «أكتوبر 2026» into the current month.
+    if(slots.from && slots.to && kind !== 'all'){
+      var exLab = slots.label || (kind === 'month'
+        ? B_MONTHS[new Date(slots.from).getMonth()] + ' ' + new Date(slots.from).getFullYear()
+        : deps.fmtDayShort(slots.from));
+      return { kind: kind, offset: off, n: slots.n || null, from: slots.from, to: slots.to,
+        pFrom: slots.pFrom || null, pTo: slots.pTo || null,
+        label: exLab, labelEn: slots.labelEn || exLab, basis: slots.basis || exLab };
+    }
     if(kind === 'day' || kind === 'week' || kind === 'month' || kind === 'all'){
       var r = deps.rangeOf(kind, st, now, off);
       return { kind: kind, offset: off, from: r.from, to: r.to, pFrom: r.pFrom, pTo: r.pTo,
@@ -3391,6 +3572,8 @@ window.MZK_ASSIST_FACTORY = function(deps){
       r.slots.period = pp2[0];
       if(r.slots.offset === undefined) r.slots.offset = parseInt(pp2[1], 10) || 0;
     }
+    if(!r._names || !r._names.length)
+      r._names = (st.subjects || []).map(function(x){ return x.name; });
     if(r.slots.subject === undefined) r.slots.subject = null;
     if(r.slots.offset === undefined) r.slots.offset = 0;
     if(opts && opts.prov){ try{ r.prov = bProvList(r, st, now, kn); }catch(e){ r.prov = []; } }
@@ -3411,7 +3594,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
         (r.head.value ? '<div class="bV">' + t(r.head.value) + '</div>' : '') +
         (r.head.unit ? '<div class="bU">' + t(r.head.unit) + '</div>' : '') + '</div>');
     }else if(r.head){
-      H.push('<div class="bK">' + t(r.head.label) + '</div>');
+      // A17: a list/steps head carries its value too — dropping it lost
+      // the subject name in «اكتر مادة» from the HTML while plain kept it.
+      H.push('<div class="bK">' + t(r.head.label) + '</div>' +
+        (r.head.value ? '<div class="bV">' + t(r.head.value) + '</div>' : '') +
+        (r.head.unit ? '<div class="bU">' + t(r.head.unit) + '</div>' : ''));
     }
     if(r.lines.length){
       H.push('<div class="bList">' + r.lines.map(function(l){
@@ -3576,9 +3763,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
     st.dayGoal = 0; st.weekGoal = 0; st.lastExport = 0;
     return st;
   }
-  // S2.5/F1: 184 cases. Every case (and every sequence turn) declares
+  // S2.5/F1 + Arena A: 197 cases. Every case (and every sequence turn) declares
   // intent, period (kind[:offset]) and subject (null asserts none), and the
-  // exact chips as {op, sid, mins}. The diagnostics runner fails a case that
+  // exact chips as {op, sid, mins, lid?, q?}. The diagnostics runner fails a case that
   // is missing any of those fields, an unknown fixture, or any xfail.
   var BOT_CORPUS = [
     {"q": "هدف اليوم كام؟", "fx": "F1", "intent": "goal", "period": "day", "subject": null, "chips": [{"op": "goal", "sid": null, "mins": null}]},
@@ -3598,7 +3785,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "من 1/12 لـ 5/12", "fx": "F1", "intent": "total", "period": "range", "subject": null, "chips": [], "contains": ["–"]},
     {"q": "ذاكرت رياضيات امبارح؟", "fx": "F1", "intent": "subject-total", "period": "day:-1", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["رياضيات", "أمس"]},
     {"q": "فيزياء الاسبوع ده", "fx": "F1", "intent": "subject-total", "period": "week", "subject": "q2", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["فيزياء"]},
-    {"q": "كيميا", "fx": "F1", "intent": "subject-total", "period": "day", "subject": "q3", "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["كيميا"]},
+    {"q": "كيميا", "fx": "F1", "intent": "subject-total", "period": "day", "subject": "q3", "chips": [{"op": "ask", "sid": null, "mins": null, "q": "كيميا كل الوقت"}], "contains": ["كيميا"]},
     {"q": "السلسلة كام؟", "fx": "F1", "intent": "current-streak", "period": "all", "subject": null, "chips": [], "contains": ["السلسلة"]},
     {"q": "افضل يوم عندي", "fx": "F1", "intent": "best-day", "period": "all", "subject": null, "chips": [], "contains": ["أفضل يوم"]},
     {"q": "اكتر مادة ذاكرتها", "fx": "F1", "intent": "top-subject", "period": "all", "subject": "q1", "chips": [], "contains": ["رياضيات"]},
@@ -3613,24 +3800,24 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "ابدا رياضيات", "fx": "F1", "intent": "start", "period": "day", "subject": "q1", "chips": [{"op": "start", "sid": "q1", "mins": null}, {"op": "target", "sid": "q1", "mins": 25}], "contains": ["رياضيات"]},
     {"q": "وقف الجلسة", "fx": "F1", "intent": "stop", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["جلسة"]},
     {"q": "عايز استراحة", "fx": "F1", "intent": "break", "period": "day", "subject": null, "chips": [{"op": "break", "sid": null, "mins": 5}], "contains": ["استراحة"]},
-    {"q": "ازاي احفظ اسرع؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
+    {"q": "ازاي احفظ اسرع؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "طريقة بومودورو"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة استدعاء"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة التكرار المتباعد"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة فاينمان"}, {"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
     {"q": "اشرحلي طريقة فاينمان", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["اشرح"]},
     {"q": "ايه التكرار المتباعد؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["راجع"], "notContains": ["مستحقة النهاردة"]},
     {"q": "ازاي اركز اكتر؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["الموبايل"]},
     {"q": "طريقة بومودورو", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["25", "وسيط"]},
-    {"q": "ازاي اذاكر للامتحان؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
+    {"q": "ازاي اذاكر للامتحان؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "طريقة بومودورو"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة استدعاء"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة التكرار المتباعد"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة فاينمان"}, {"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
     {"q": "اذاكرت كام النهارده", "fx": "F1", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["2س"], "notContains": ["25د"]},
     {"q": "ذاكرت قد اية انهاردة", "fx": "F1", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["النهاردة"], "notContains": ["25د"]},
-    {"q": "ذكارتي", "fx": "F1", "intent": "unknown", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}, {"op": "ask", "sid": null, "mins": null}]},
-    {"q": "كلام غير مفهوم تماماً", "fx": "F1", "intent": "unknown", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}, {"op": "ask", "sid": null, "mins": null}], "notContains": ["مساعد مذاكرتي"]},
-    {"q": "ذاكرت قد ايه النهارده؟", "fx": "F2", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مفيش مذاكرة"], "notContains": ["2س"]},
+    {"q": "ذكارتي", "fx": "F1", "intent": "unknown", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}, {"op": "ask", "sid": null, "mins": null, "q": "اقترح خطة"}]},
+    {"q": "كلام غير مفهوم تماماً", "fx": "F1", "intent": "unknown", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}, {"op": "ask", "sid": null, "mins": null, "q": "اقترح خطة"}], "notContains": ["مساعد مذاكرتي"]},
+    {"q": "ذاكرت قد ايه النهارده؟", "fx": "F2", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "كل الوقت"}], "contains": ["مفيش مذاكرة"], "notContains": ["2س"]},
     {"q": "هدف اليوم كام؟", "fx": "F2", "intent": "goal", "period": "day", "subject": null, "chips": [{"op": "goal", "sid": null, "mins": null}]},
     {"q": "اقترح خطة", "fx": "F2", "intent": "plan", "period": "day", "subject": null, "chips": [{"op": "goal", "sid": null, "mins": null}, {"op": "stats", "sid": null, "mins": null}], "contains": ["راحة", "افتراضي"], "notContains": ["وسيط جلستك"]},
     {"q": "السلسلة كام؟", "fx": "F2", "intent": "current-streak", "period": "all", "subject": null, "chips": [], "contains": ["السلسلة"]},
     {"q": "ذاكرت قد ايه النهارده؟", "fx": "F3", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["25د"], "notContains": ["2س"]},
     {"q": "اكتر مادة", "fx": "F3", "intent": "top-subject", "period": "all", "subject": "q1", "chips": [], "contains": ["رياضيات"]},
     {"q": "اقترح خطة", "fx": "F3", "intent": "plan", "period": "day", "subject": null, "chips": [{"op": "goal", "sid": null, "mins": null}, {"op": "stats", "sid": null, "mins": null}], "contains": ["جلسة", "من بياناتك", "مفيش هدف"]},
-    {"q": "ذاكرت قد ايه النهارده؟", "fx": "F4", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مفيش مذاكرة"]},
+    {"q": "ذاكرت قد ايه النهارده؟", "fx": "F4", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "كل الوقت"}], "contains": ["مفيش مذاكرة"]},
     {"q": "ذاكرت قد ايه كل الوقت", "fx": "F4", "intent": "total", "period": "all", "subject": null, "chips": [], "contains": ["1س"], "notContains": ["12س"]},
     {"q": "السلسلة كام؟", "fx": "F4", "intent": "current-streak", "period": "all", "subject": null, "chips": [], "contains": ["السلسلة"]},
     {"q": "اقترح خطة", "fx": "F4", "intent": "plan", "period": "day", "subject": null, "chips": [{"op": "goal", "sid": null, "mins": null}, {"op": "stats", "sid": null, "mins": null}], "contains": ["راحة", "مفيش هدف"]},
@@ -3643,9 +3830,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "start math", "fx": "F1", "intent": "start", "period": "day", "subject": "q1", "chips": [{"op": "start", "sid": "q1", "mins": null}, {"op": "target", "sid": "q1", "mins": 25}], "contains": ["رياضيات"]},
     {"fx": "F1", "turns": [{"q": "ذاكرت رياضيات امبارح؟", "intent": "subject-total", "period": "day:-1", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "وكم الاسبوع ده؟", "intent": "subject-total", "period": "week", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "وامبارح؟", "intent": "subject-total", "period": "day:-1", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}]},
     {"q": "امتحان الرياضيات امتى؟", "fx": "F1", "intent": "exams-none", "period": "all", "subject": "q1", "chips": [{"op": "exams", "sid": "q1", "mins": null}], "contains": ["لسه مسجلتش امتحان لرياضيات"], "notContains": ["مواعيد الامتحانات"]},
-    {"q": "كام ساعه نمت امبارح؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["النوم"]},
-    {"q": "قريت كام صفحه النهارده؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["عدد الصفحات"]},
-    {"q": "درجاتي في الرياضيات؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}]},
+    {"q": "كام ساعه نمت امبارح؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "امتي اكتر وقت بذاكر فيه؟"}], "contains": ["النوم"]},
+    {"q": "قريت كام صفحه النهارده؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["عدد الصفحات"]},
+    {"q": "درجاتي في الرياضيات؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه الشهر ده؟"}]},
     {"q": "ذاكرت قد ايه 11 ديسمبر؟", "fx": "F1", "intent": "total", "period": "date", "subject": null, "chips": [], "contains": ["ديسمبر"], "notContains": ["النهاردة"]},
     {"q": "يوم الجمعه؟", "fx": "F1", "intent": "total", "period": "date", "subject": null, "chips": [], "contains": ["الجمعة"]},
     {"q": "اقل ماده كل الوقت", "fx": "F1", "intent": "least-subject", "period": "all", "subject": "q3", "chips": [], "contains": ["أقل مادة"]},
@@ -3655,38 +3842,38 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "ايام فاضيه كل الوقت", "fx": "F1", "intent": "gaps", "period": "all", "subject": null, "chips": []},
     {"q": "انا منتظم كل الوقت؟", "fx": "F1", "intent": "regular", "period": "all", "subject": null, "chips": []},
     {"q": "ابدا رياضيات الصبح", "fx": "F1", "intent": "start", "period": "day", "subject": "q1", "chips": [{"op": "start", "sid": "q1", "mins": null}, {"op": "target", "sid": "q1", "mins": 25}], "contains": ["رياضيات"]},
-    {"q": "صباح الخير", "fx": "F1", "intent": "greeting", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}, {"op": "ask", "sid": null, "mins": null}], "contains": ["أهلاً"], "notContains": ["مذاكرة الصبح"]},
+    {"q": "صباح الخير", "fx": "F1", "intent": "greeting", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}, {"op": "ask", "sid": null, "mins": null, "q": "اقترح خطة"}], "contains": ["أهلاً"], "notContains": ["مذاكرة الصبح"]},
     {"q": "الليله ذاكرت قد ايه؟", "fx": "F1", "intent": "daypart", "period": "day", "subject": null, "chips": [], "contains": ["بالليل", "النهاردة"]},
     {"q": "ذاكرت رياضيات الصبح النهارده؟", "fx": "F1", "intent": "daypart", "period": "day", "subject": "q1", "chips": [], "contains": ["رياضيات"]},
     {"q": "امتى اخر مره ذاكرت بالليل؟", "fx": "F1", "intent": "last-studied", "period": "all", "subject": "q1", "chips": [], "notContains": ["0 يوم"]},
     {"q": "اجمالي الاسبوع ده", "fx": "F1", "intent": "total", "period": "week", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["الأسبوع"], "notContains": ["كل الوقت"]},
     {"q": "اول امبارح", "fx": "F1", "intent": "total", "period": "day:-2", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]},
-    {"q": "الاسبوع الجاي", "fx": "F1", "intent": "honest", "period": "future", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مفيش بيانات"]},
-    {"q": "بكره", "fx": "F1", "intent": "honest", "period": "future", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مفيش بيانات"]},
+    {"q": "الاسبوع الجاي", "fx": "F1", "intent": "honest", "period": "future", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مفيش بيانات"]},
+    {"q": "بكره", "fx": "F1", "intent": "honest", "period": "future", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مفيش بيانات"]},
     {"q": "الاسبوعين اللي فاتوا", "fx": "F1", "intent": "total", "period": "lastN", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]},
-    {"q": "امسح اخر جلسه", "fx": "F1", "intent": "unknown", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}, {"op": "ask", "sid": null, "mins": null}], "notContains": ["أمس"]},
+    {"q": "امسح اخر جلسه", "fx": "F1", "intent": "unknown", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}, {"op": "ask", "sid": null, "mins": null, "q": "اقترح خطة"}], "notContains": ["أمس"]},
     {"fx": "F1", "turns": [{"q": "ذاكرت رياضيات امبارح؟", "intent": "subject-total", "period": "day:-1", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "ذاكرت قد ايه النهارده؟", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}]},
     {"q": "قارن بين رياضيات وفيزياء", "fx": "F1", "intent": "compare", "period": "all", "subject": "q1", "chips": [], "contains": ["رياضيات", "فيزياء"]},
     {"q": "قارن رياضيات الاسبوع ده باللي فات", "fx": "F1", "intent": "compare", "period": "week", "subject": "q1", "chips": [], "contains": ["رياضيات", "الأسبوع"]},
     {"q": "امتى اكتر وقت الاسبوع ده؟", "fx": "F1", "intent": "peak-hours", "period": "week", "subject": null, "chips": [], "contains": ["الأسبوع ده"]},
-    {"q": "هدف الاسبوع اللي فات", "fx": "F1", "intent": "week-goal", "period": "week", "subject": null, "chips": [], "contains": ["مفيش سجل"]},
+    {"q": "هدف الاسبوع اللي فات", "fx": "F1", "intent": "week-goal", "period": "week:-1", "subject": null, "chips": [], "contains": ["مفيش سجل"]},
     {"q": "نسبه الراحه", "fx": "F1", "intent": "rest-ratio", "period": "day", "subject": null, "chips": [], "contains": ["النهاردة"]},
     {"q": "عايز ارتاح", "fx": "F1", "intent": "break", "period": "day", "subject": null, "chips": [{"op": "break", "sid": null, "mins": 5}], "contains": ["استراحة"]},
-    {"q": "اشرحلي", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
+    {"q": "اشرحلي", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "طريقة بومودورو"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة استدعاء"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة التكرار المتباعد"}, {"op": "ask", "sid": null, "mins": null, "q": "طريقة فاينمان"}, {"op": "start", "sid": "q1", "mins": null}], "contains": ["دقيقة"]},
     {"q": "شجعني", "fx": "F1", "intent": "motivate", "period": "day", "subject": null, "chips": [{"op": "target", "sid": "q1", "mins": 10}], "contains": ["10 دقايق"]},
-    {"q": "مش عايز ابدا رياضيات", "fx": "F1", "intent": "start", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مش هبدأ"], "notContains": ["هبدأ · رياضيات"]},
-    {"q": "لا تبدا رياضيات", "fx": "F1", "intent": "start", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مش هبدأ"]},
+    {"q": "مش عايز ابدا رياضيات", "fx": "F1", "intent": "start", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ابدا"}], "contains": ["مش هبدأ"], "notContains": ["هبدأ · رياضيات"]},
+    {"q": "لا تبدا رياضيات", "fx": "F1", "intent": "start", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ابدا"}], "contains": ["مش هبدأ"]},
     {"q": "ابدا كيميا", "fx": "F1", "intent": "start", "period": "day", "subject": "q3", "chips": [{"op": "start", "sid": "q3", "mins": null}, {"op": "target", "sid": "q3", "mins": 25}], "contains": ["كيميا"]},
     {"q": "اقترح خطه لبكره", "fx": "F1", "intent": "plan", "period": "day", "subject": null, "chips": [{"op": "target", "sid": null, "mins": 45}, {"op": "stats", "sid": null, "mins": null}], "contains": ["فاضل 1 يوم"]},
     {"q": "امتحان الرياضيات بكره، اعمل ايه؟", "fx": "F1", "intent": "plan", "period": "day", "subject": "q1", "chips": [{"op": "target", "sid": "q1", "mins": 60}, {"op": "stats", "sid": null, "mins": null}], "contains": ["فاضل 1 يوم", "رياضيات"]},
-    {"q": "ذاكرت قد ايه بكره؟", "fx": "F1", "intent": "honest", "period": "future", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["بكره"]},
+    {"q": "ذاكرت قد ايه بكره؟", "fx": "F1", "intent": "honest", "period": "future", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["بكره"]},
     {"q": "كسرت السلسله امتى؟", "fx": "F1", "intent": "streak-break", "period": "all", "subject": null, "chips": [], "contains": ["السلسلة"]},
     {"q": "امتى افضل يوم؟", "fx": "F1", "intent": "best-day", "period": "all", "subject": null, "chips": [], "contains": ["أفضل يوم"]},
     {"q": "ذاكرت درس الرياضيات قد ايه النهارده؟", "fx": "F1", "intent": "subject-total", "period": "day", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]},
     {"q": "فهمت الدرس، ذاكرت قد ايه؟", "fx": "F1", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]},
     {"q": "ذاكرت رياضيات قد ايه عشان الدرجات؟", "fx": "F1", "intent": "subject-total", "period": "day", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]},
     {"q": "ازاي انام كويس قبل الامتحان؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}]},
-    {"q": "ذاكرت كيميا قد ايه النهارده؟", "fx": "F1", "intent": "subject-total", "period": "day", "subject": "q3", "chips": [{"op": "ask", "sid": null, "mins": null}]},
+    {"q": "ذاكرت كيميا قد ايه النهارده؟", "fx": "F1", "intent": "subject-total", "period": "day", "subject": "q3", "chips": [{"op": "ask", "sid": null, "mins": null, "q": "كيميا كل الوقت"}]},
     {"q": "ابدا", "fx": "F1", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}, {"op": "start", "sid": "q2", "mins": null}, {"op": "start", "sid": "q4", "mins": null}, {"op": "start", "sid": "q3", "mins": null}]},
     {"q": "استراحه 20 دقيقه", "fx": "F1", "intent": "break", "period": "day", "subject": null, "chips": [{"op": "break", "sid": null, "mins": 20}], "contains": ["20 د"]},
     {"q": "ابدا استراحه", "fx": "F1", "intent": "break", "period": "day", "subject": null, "chips": [{"op": "break", "sid": null, "mins": 5}]},
@@ -3694,7 +3881,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "اسوا يوم", "fx": "F1", "intent": "worst-day", "period": "all", "subject": null, "chips": []},
     {"q": "بتبدا مذاكرتي الساعه كام؟", "fx": "F1", "intent": "start-hour", "period": "all", "subject": null, "chips": []},
     {"q": "امتحان الرياضيات بعد اسبوعين، اعمل ايه؟", "fx": "F1", "intent": "plan", "period": "lastN", "subject": "q1", "chips": [{"op": "target", "sid": "q1", "mins": 60}, {"op": "stats", "sid": null, "mins": null}], "contains": ["فاضل 14 يوم"]},
-    {"q": "امتحان فيزياء بعد شهرين، اعمل ايه؟", "fx": "F1", "intent": "plan", "period": "month", "subject": "q2", "chips": [{"op": "target", "sid": "q2", "mins": 40}, {"op": "stats", "sid": null, "mins": null}], "contains": ["فاضل 60 يوم"]},
+    {"q": "امتحان فيزياء بعد شهرين، اعمل ايه؟", "fx": "F1", "intent": "plan", "period": "month", "subject": "q2", "chips": [{"op": "target", "sid": "q2", "mins": 45}, {"op": "stats", "sid": null, "mins": null}], "contains": ["فاضل 60 يوم"]},
     {"q": "اطول جلسه في رياضيات", "fx": "F1", "intent": "longest", "period": "all", "subject": "q1", "chips": []},
     {"q": "ايه ترند المذاكرة؟", "fx": "F1", "intent": "trend", "period": "lastN", "subject": null, "chips": []},
     {"q": "كام مره ذاكرت النهارده؟", "fx": "F1", "intent": "count", "period": "day", "subject": null, "chips": []},
@@ -3703,24 +3890,24 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "افضل يوم الاسبوع اللي فات", "fx": "F1", "intent": "best-day", "period": "week:-1", "subject": null, "chips": [], "contains": ["أفضل يوم", "16 ديسمبر"], "notContains": ["الأحد · 0د"]},
     {"q": "من 28/12/2025 لـ3/1/2026", "fx": "F10", "intent": "total", "period": "range", "subject": null, "chips": [], "contains": ["1س 30د", "2025", "2026"]},
     {"q": "من 28/12 لـ3/1", "fx": "F10", "intent": "total", "period": "range", "subject": null, "chips": [], "contains": ["1س 30د", "28 ديسمبر 2025"]},
-    {"q": "من 31/2 لـ5/3", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مش موجود"]},
-    {"q": "من 1/13 لـ5/13", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مش موجود"]},
-    {"q": "31/2", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مش موجود"]},
-    {"q": "29/2/2026", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مش موجود"]},
+    {"q": "من 31/2 لـ5/3", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مش موجود"]},
+    {"q": "من 1/13 لـ5/13", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مش موجود"]},
+    {"q": "31/2", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مش موجود"]},
+    {"q": "29/2/2026", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مش موجود"]},
     {"q": "29/2/2024", "fx": "F10", "intent": "total", "period": "date", "subject": null, "chips": [], "contains": ["50د", "2024"]},
     {"q": "اكتوبر 2026", "fx": "F10", "intent": "total", "period": "month", "subject": null, "chips": [], "contains": ["1س 10د", "اكتوبر 2026"]},
     {"q": "الشهرين اللي فاتوا", "fx": "F10", "intent": "total", "period": "last2m:-1", "subject": null, "chips": [], "contains": ["1س 50د", "الشهرين اللي فاتوا"]},
-    {"q": "اخر 0 يوم", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}, {"op": "ask", "sid": null, "mins": null}], "contains": ["مش فترة"]},
+    {"q": "اخر 0 يوم", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "اخر 7 ايام"}, {"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مش فترة"]},
     {"q": "وسيط الجلسات كام؟", "fx": "F1", "intent": "median", "period": "all", "subject": null, "chips": [], "contains": ["وسيط الجلسة", "45د"]},
     {"q": "ازاي انام كويس قبل الامتحان؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["نام 7-8 ساعات"]},
     {"q": "ازاي انام كويس؟", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["نام 7-8 ساعات"]},
     {"q": "عايز انام كويس", "fx": "F1", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["نام 7-8 ساعات"]},
-    {"q": "كام ساعه نمت امبارح؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["النوم"], "notContains": ["نام 7-8"]},
+    {"q": "كام ساعه نمت امبارح؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "امتي اكتر وقت بذاكر فيه؟"}], "contains": ["النوم"], "notContains": ["نام 7-8"]},
     {"q": "ذاكرت فيزياء 1 قد ايه؟", "fx": "F9", "intent": "subject-total", "period": "day", "subject": "p1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["فيزياء 1", "1س"]},
     {"q": "ابدا فيزياء 1", "fx": "F9", "intent": "start", "period": "day", "subject": "p1", "chips": [{"op": "start", "sid": "p1", "mins": null}, {"op": "target", "sid": "p1", "mins": 25}], "contains": ["فيزياء 1"]},
     {"q": "كام مره ذاكرت فيزياء 1؟", "fx": "F9", "intent": "count", "period": "all", "subject": "p1", "chips": [], "contains": ["فيزياء 1", "1 جلسة"]},
-    {"q": "ذاكرت فيزياء قد ايه؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null}, {"op": "ask", "sid": "p2", "mins": null}], "contains": ["تقصد أنهي مادة"]},
-    {"q": "ابدا فيزياء", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "p1", "mins": null}, {"op": "start", "sid": "p2", "mins": null}], "contains": ["تقصد أنهي مادة"]},
+    {"q": "ذاكرت فيزياء قد ايه؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null, "q": "ذاكرت فيزياء قد ايه؟"}, {"op": "ask", "sid": "p2", "mins": null, "q": "ذاكرت فيزياء قد ايه؟"}], "contains": ["تقصد أنهي مادة"]},
+    {"q": "ابدا فيزياء", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "p1", "mins": null, "q": "ابدا فيزياء"}, {"op": "start", "sid": "p2", "mins": null, "q": "ابدا فيزياء"}], "contains": ["تقصد أنهي مادة"]},
     {"q": "توزيع المواد", "fx": "F5", "intent": "rank", "period": "all", "subject": null, "chips": [], "contains": ["تاريخ (مؤرشفة)", "1س 30د"]},
     {"q": "اكتر ماده", "fx": "F6", "intent": "top-subject", "period": "all", "subject": null, "chips": [], "contains": ["لسه مفيش جلسات"], "notContains": ["مفيش مواد متسجلة"]},
     {"q": "افضل يوم في الاسبوع؟", "fx": "F6", "intent": "weekday", "period": "week", "subject": null, "chips": [], "contains": ["لسه مفيش جلسات"], "notContains": ["الأحد"]},
@@ -3741,17 +3928,17 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "الانشطه الاسبوع اللي فات", "fx": "F1", "intent": "tags", "period": "week:-1", "subject": null, "chips": [], "contains": ["الأسبوع اللي فات"]},
     {"q": "عدد السجلات الاسبوع ده", "fx": "F1", "intent": "records", "period": "week", "subject": null, "chips": [], "contains": ["الأسبوع ده", "3 جلسات"]},
     {"fx": "F1", "turns": [{"q": "ذاكرت رياضيات قد ايه النهارده؟", "intent": "subject-total", "period": "day", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "ذاكرت قد ايه النهارده؟", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "و الاسبوع اللي فات؟", "intent": "total", "period": "week:-1", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}]},
-    {"q": "خلصت كام درس فيزياء؟", "fx": "F12", "intent": "lessons-progress", "period": "all", "subject": "q2", "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null}], "contains": ["1/3", "القوى", "فاضل 2"]},
-    {"q": "ايه اللي فاضل في كيميا؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}, {"op": "start", "sid": "q3", "mins": null}], "contains": ["الروابط", "و2 كمان", "7 من 8"]},
-    {"q": "دروسي وصلت لفين؟", "fx": "F12", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null}], "contains": ["4/13", "فيزياء", "1/3", "كيميا", "1/8"], "notContains": ["تاريخ"]},
+    {"q": "خلصت كام درس فيزياء؟", "fx": "F12", "intent": "lessons-progress", "period": "all", "subject": "q2", "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null, "lid": "l4"}], "contains": ["1/3", "القوى", "فاضل 2"]},
+    {"q": "ايه اللي فاضل في كيميا؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}, {"op": "start", "sid": "q3", "mins": null, "lid": "l7"}], "contains": ["الروابط", "و2 كمان", "7 من 8"]},
+    {"q": "دروسي وصلت لفين؟", "fx": "F12", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null, "lid": "l4"}], "contains": ["4/13", "فيزياء", "1/3", "كيميا", "1/8"], "notContains": ["تاريخ"]},
     {"q": "خلصت كام درس أحياء؟", "fx": "F12", "intent": "lessons-progress", "period": "all", "subject": "q4", "chips": [{"op": "lessons", "sid": "q4", "mins": null}], "contains": ["لسه مضفتش دروس لأحياء"], "notContains": ["0/0"]},
     {"q": "ايه اللي فاضل في رياضيات؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q1", "chips": [{"op": "lessons", "sid": "q1", "mins": null}], "contains": ["خلصت كل دروس رياضيات", "2/2"]},
-    {"q": "خلصت كام درس فيزياء؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null}, {"op": "ask", "sid": "p2", "mins": null}], "contains": ["تقصد أنهي مادة"]},
+    {"q": "خلصت كام درس فيزياء؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null, "q": "خلصت كام درس فيزياء؟"}, {"op": "ask", "sid": "p2", "mins": null, "q": "خلصت كام درس فيزياء؟"}], "contains": ["تقصد أنهي مادة"]},
     {"q": "ذاكرت درس الرياضيات قد ايه النهارده؟", "fx": "F12", "intent": "subject-total", "period": "day", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["رياضيات"], "notContains": ["2/2"]},
     {"q": "دروسي وصلت لفين؟", "fx": "F6", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "subjects", "sid": null, "mins": null}], "contains": ["لسه مضفتش دروس لأي مادة"], "notContains": ["0/0"]},
-    {"q": "عندي مراجعات ايه النهاردة؟", "fx": "F13", "intent": "reviews-today", "period": "day", "subject": null, "chips": [{"op": "review", "sid": "q2", "mins": null}], "contains": ["الحركة", "من 3 أيام", "الاحتمالات", "القوى", "محتاج مراجعة"], "notContains": ["الحضارة", "الذرة"]},
+    {"q": "عندي مراجعات ايه النهاردة؟", "fx": "F13", "intent": "reviews-today", "period": "day", "subject": null, "chips": [{"op": "review", "sid": "q2", "mins": null, "lid": "r2"}], "contains": ["الحركة", "من 3 أيام", "الاحتمالات", "القوى", "محتاج مراجعة"], "notContains": ["الحضارة", "الذرة"]},
     {"q": "عندي مراجعات ايه النهاردة؟", "fx": "F6", "intent": "reviews-today", "period": "day", "subject": null, "chips": [], "contains": ["مفيش مراجعات مستحقة النهاردة"]},
-    {"q": "امتى مراجعة درس الاحتمالات؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q1", "chips": [{"op": "review", "sid": "q1", "mins": null}], "contains": ["الاحتمالات", "مستحقة النهاردة"]},
+    {"q": "امتى مراجعة درس الاحتمالات؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q1", "chips": [{"op": "review", "sid": "q1", "mins": null, "lid": "r1"}], "contains": ["الاحتمالات", "مستحقة النهاردة"]},
     {"q": "امتى مراجعة درس الكسور؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q1", "chips": [{"op": "lessons", "sid": "q1", "mins": null}], "contains": ["الكسور", "خلصت مراجعاته"]},
     {"q": "امتى مراجعة درس الذرة؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}], "contains": ["الذرة", "26 ديسمبر"], "notContains": ["مستحقة"]},
     {"q": "امتى مراجعة درس الروابط؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}], "contains": ["الروابط", "واقفة"]},
@@ -3760,11 +3947,24 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "فاضل قد ايه على امتحان فيزياء؟", "fx": "F14", "intent": "exam-countdown", "period": "all", "subject": "q2", "chips": [{"op": "exams", "sid": "q2", "mins": null}], "contains": ["فاضل 7 أيام", "محتاج حوالي 1س 12د في اليوم", "متأخر شوية"]},
     {"q": "امتحاني امتى؟", "fx": "F6", "intent": "exams-none", "period": "all", "subject": null, "chips": [{"op": "exams", "sid": null, "mins": null}], "contains": ["لسه مسجلتش امتحانات"]},
     {"q": "امتحان كيميا بعد اسبوع اعمل ايه؟", "fx": "F14", "intent": "exam-plan", "period": "all", "subject": "q3", "chips": [{"op": "start", "sid": "q3", "mins": null}, {"op": "exams", "sid": "q3", "mins": null}], "contains": ["كيميا", "فاضل 7 أيام", "فاضل 3 دروس", "نص السنة"]},
-    {"q": "درجاتي في امتحان فيزياء؟", "fx": "F14", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["الدرجات"], "notContains": ["فاضل 7 أيام"]},
-    {"q": "قريت كام صفحه قبل امتحان فيزياء؟", "fx": "F14", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["عدد الصفحات"], "notContains": ["فاضل 7 أيام"]},
+    {"q": "درجاتي في امتحان فيزياء؟", "fx": "F14", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه الشهر ده؟"}], "contains": ["الدرجات"], "notContains": ["فاضل 7 أيام"]},
+    {"q": "قريت كام صفحه قبل امتحان فيزياء؟", "fx": "F14", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["عدد الصفحات"], "notContains": ["فاضل 7 أيام"]},
     {"q": "امتحان تاريخ امتى؟", "fx": "F14", "intent": "exam-countdown", "period": "all", "subject": "q9", "chips": [{"op": "exams", "sid": "q9", "mins": null}], "contains": ["تاريخ", "فاضل 3 أيام", "مؤرشفة"]},
     {"q": "امتحان رياضيات امتى؟", "fx": "F14", "intent": "exam-countdown", "period": "all", "subject": "q1", "chips": [{"op": "exams", "sid": "q1", "mins": null}], "contains": ["فاضل 20 يوم", "محتاج حوالي", "هدفك الأسبوعي"]},
-    {"q": "امتحان فيزياء امتى؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null}, {"op": "ask", "sid": "p2", "mins": null}], "contains": ["تقصد أنهي مادة"]}
+    {"q": "الانشطه كل الوقت", "fx": "F1", "intent": "tags", "period": "all", "subject": null, "chips": [], "contains": ["كل الوقت", "مراجعة"]},
+    {"q": "الانشطه الشهر ده", "fx": "F1", "intent": "tags", "period": "month", "subject": null, "chips": [], "contains": ["الشهر ده"]},
+    {"q": "الصبح ولا بالليل فيزياء الاسبوع ده؟", "fx": "F1", "intent": "daypart", "period": "week", "subject": "q2", "chips": [], "contains": ["فيزياء", "الأسبوع ده", "40د"]},
+    {"q": "متوسط مذاكرتي اليومي", "fx": "F1", "intent": "avg", "period": "all", "subject": null, "chips": [], "contains": ["1س 9د", "أيام الفترة", "11 يوم"]},
+    {"q": "هدف امبارح كام؟", "fx": "F1", "intent": "goal", "period": "day:-1", "subject": null, "chips": [], "contains": ["مفيش سجل", "الهدف الحالي"]},
+    {"q": "هدف رياضيات الاسبوع اللي فات", "fx": "F1", "intent": "goal-subject", "period": "week:-1", "subject": "q1", "chips": [], "contains": ["مفيش سجل"]},
+    {"q": "اكتر مادة الشهر ده", "fx": "F1", "intent": "top-subject", "period": "month", "subject": "q1", "chips": [], "contains": ["رياضيات", "6س 10د"]},
+    {"q": "عندي منوم، ذاكرت قد ايه النهارده؟", "fx": "F1", "intent": "total", "period": "day", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["2س"], "notContains": ["مش عندي بيانات"]},
+    {"q": "وسيط الجلسات كام؟", "fx": "F1", "intent": "median", "period": "all", "subject": null, "chips": [], "contains": ["45د"]},
+    {"q": "ذاكرت رياضيات بالليل امبارح قد ايه؟", "fx": "F7", "intent": "daypart", "period": "day:-1", "subject": "q1", "chips": [], "contains": ["1س"], "notContains": ["مفيش"]},
+    {"q": "ذاكرت رياضيات بالليل النهارده قد ايه؟", "fx": "F7", "intent": "daypart", "period": "day", "subject": "q1", "chips": [], "contains": ["1س"], "notContains": ["مفيش"]},
+    {"q": "امتى مراجعة درس الحركة في رياضيات؟", "fx": "F12", "intent": "review-next", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "عندي مراجعات ايه النهاردة؟"}], "contains": ["مش لاقي درس"]},
+    {"fx": "F10", "turns": [{"q": "ذاكرت أكتوبر 2026 قد ايه؟", "intent": "total", "period": "month", "subject": null, "chips": [], "contains": ["اكتوبر 2026", "1س 10د"]}, {"q": "واللي فات؟", "intent": "total", "period": "month:-1", "subject": null, "chips": [], "contains": ["سبتمبر 2026"]}]},
+    {"q": "امتحان فيزياء امتى؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null, "q": "امتحان فيزياء امتى؟"}, {"op": "ask", "sid": "p2", "mins": null, "q": "امتحان فيزياء امتى؟"}], "contains": ["تقصد أنهي مادة"]}
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -3788,7 +3988,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.23',
+    version: 'v24.8.24',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }
