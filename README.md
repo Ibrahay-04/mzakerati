@@ -118,7 +118,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 **Nothing leaves the device.**
 
 - The history lives in the browser's own database on the phone. There is no account, no sync, no server, no analytics, and no request to any other site.
-- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`. `script-src` and `style-src` still carry `'unsafe-inline'`: the app script, the service-worker registration and the stylesheet are inline in `index.html`, and rows carry generated style attributes. There are no inline event handlers, and no other origin is allowed anywhere in the app.
+- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`. `script-src` is `'self'` only since v24.8.16 moved every script block out of `index.html`; `style-src` still carries `'unsafe-inline'` because rows carry generated style attributes. There are no inline event handlers, and no other origin is allowed anywhere in the app.
 - The fonts are eight `woff2` files (weights 400, 500, 600 and 700, Arabic and Latin subsets) served from the app's own origin, so a page load fetches nothing from a font CDN.
 - The backup file is the only way data leaves the phone, and it leaves because you exported it.
 
@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.15** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.16** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 160-case corpus.
-- **Four scripts and a service worker**: `index.html` (13,677 lines, 748,911 bytes on disk), `assistant.js` (3,196 lines, 232,787 bytes), `storage.js` (586 lines, 29,988 bytes), `ui.js` (275 lines, 14,410 bytes), `sw.js` (185 lines, 8,348 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (166 lines, 13,701 bytes on disk), `styles.css` (1,566 lines, 95,450 bytes), `app.js` (11,852 lines, 636,107 bytes), `assistant.js` (3,196 lines, 232,787 bytes), `storage.js` (586 lines, 29,988 bytes), `ui.js` (275 lines, 14,410 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -169,13 +169,13 @@ Five stages, and the pivots that survived them:
 
 ## For developers
 
-The whole app is four scripts and a service worker. There is no build step and no CI: the files in the repository are the files the site serves.
+The whole app is a shell, a stylesheet, six scripts and a service worker. There is no build step and no CI: the files in the repository are the files the site serves.
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.15. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.16. Line numbers are deliberately left out: they move with every release, and the names do not.
 
-1. **`boot()` in `index.html`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
+1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
 3. **`persist()`, `flushPersist()` and `writeDelta()`**: how a tap becomes a stored record. The write is a delta, never a rewrite of the history.
 4. **`hydrateState()` and `loadAll()`**: how the stored history becomes the live state, including what happens when the read fails.
@@ -187,14 +187,18 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 13,677 lines (748,911 bytes) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
+| `index.html` | 166 lines (13,701 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
+| `styles.css` | 1,566 lines (95,450 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
+| `app.js` | 11,852 lines (636,107 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
+| `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
 | `storage.js` | 586 lines (29,988 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 275 lines (14,410 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
 | `assistant.js` | 3,196 lines (232,787 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
-| `sw.js` | 185 lines (8,348 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
+| `sw.js` | 189 lines (8,462 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
-| `README.md` | 559 lines (71,797 bytes) | This page. |
+| `README.md` | 567 lines (72,815 bytes) | This page. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -281,7 +285,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 - `?safe=1` opens the subjects screen and its data card, with export, import and snapshots, without going through the home screen. It is the way in when the home render is what broke.
 - `?debug=1` exposes `window.APP`, the hooks the diagnostics use. Without it the live page exposes nothing.
-- The diagnostics ship inside `index.html` and run from `window.APP.runDiagnostics()` in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was. No check count is claimed here: the count is whatever the last live-browser run printed, and it is only written down from such a run.
+- The diagnostics ship inside `app.js` and run from `window.APP.runDiagnostics()` in their own scratch database (`mzakerati_diag`), with `localStorage` put back exactly as it was. No check count is claimed here: the count is whatever the last live-browser run printed, and it is only written down from such a run.
 - Save health is tracked as `ok`, `degraded` or `failed`. A failed write retries with backoff and tells the user to take a backup.
 - Errors go to an in-memory ring and to the `logs` store, so the error that blanked a screen is still readable after a reload.
 - A new service worker parks in the waiting state and the page offers an update bar; the swap happens on a tap.
@@ -290,7 +294,7 @@ Two engines answer, and the ownership is declared rather than implied:
 
 One release touches four literals in one commit, so they cannot disagree:
 
-- `APP_VERSION` in `index.html`
+- `APP_VERSION` in `app.js`
 - `CACHE` in `sw.js`
 - `version` in `assistant.js`
 - the release entry in this file
@@ -311,7 +315,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.15**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.16**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.16: the shell is a shell
+
+- Cache `mzakerati-v24.8.16`: `index.html` went from 13,677 lines to 166 by moving its inline blocks out verbatim — the stylesheet to `styles.css`, the app to `app.js`, service-worker registration to `pwa.js`, and the `MZK_LANG` stub to `lang.js` — in the same load order, with no code changed in the move. The new files are in the precache and the core list, so an install that cannot cache one of them fails and keeps the healthy old cache. With no inline script left, `script-src` is now `'self'` only; `style-src` keeps `'unsafe-inline'` for generated style attributes.
 
 ### v24.8.15: reachable by keyboard, honest at 250,000 records, and a README that measures true
 
