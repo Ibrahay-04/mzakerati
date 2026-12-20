@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.25** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
-- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 184-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,613 lines, 99,692 bytes), `app.js` (13,989 lines, 752,375 bytes), `assistant.js` (3,796 lines, 273,954 bytes), `storage.js` (727 lines, 38,737 bytes), `ui.js` (306 lines, 16,236 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (189 lines, 8,462 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **This build is v24.8.26** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 197-case corpus.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,617 lines, 100,096 bytes), `app.js` (14,494 lines, 784,697 bytes), `assistant.js` (3,996 lines, 293,320 bytes), `storage.js` (767 lines, 40,636 bytes), `ui.js` (349 lines, 19,381 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (192 lines, 8,654 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -173,7 +173,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.25. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.26. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -188,14 +188,14 @@ Read these in this order and the rest follows. The structure below is the one th
 | File | Size | What it owns |
 | --- | --- | --- |
 | `index.html` | 210 lines (17,824 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
-| `styles.css` | 1,613 lines (99,692 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 13,989 lines (752,375 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `styles.css` | 1,617 lines (100,096 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
+| `app.js` | 14,494 lines (784,697 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
-| `storage.js` | 727 lines (38,737 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
-| `ui.js` | 306 lines (16,236 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 3,796 lines (273,954 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
-| `sw.js` | 189 lines (8,462 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
+| `storage.js` | 767 lines (40,636 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `ui.js` | 349 lines (19,381 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
+| `assistant.js` | 3,996 lines (293,320 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `sw.js` | 192 lines (8,654 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
 | `README.md` | 597 lines (83,981 bytes) | This page. |
@@ -322,7 +322,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.25**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.26**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.26: real-data diagnostics round (160 pass / 3 fail / 2 skip)
+
+- Cache `mzakerati-v24.8.26`: subject rows on the subjects screen are now real buttons (`.subMain`, named «تعديل المادة …» / «رجّع المادة …») instead of bare divs a keyboard could never reach, with the lessons/edit buttons as siblings, never nested; the «تعديل ‹»/«رجّع ‹» buttons get a real 44px height instead of a 21px text line. Diagnostics isolation: a scratch check now closes any sheet it leaked before restoring the page, so a rejected interval sheet no longer covers later rows' hit-tests; `row-reachability` accepts native button semantics, proves focus actually lands before activating, covers an archived row, and names the blocking element when a centre hit-test fails. `f3-normalize-review-fields` expectation corrected to the L08 rule it predated: a `revDue` one hour off midnight snaps to that day instead of dropping (paused ladder fields still kept verbatim). Storage, DB v4, schema/canon 5 and statistics definitions unchanged.
 
 ### v24.8.25: backup/PWA/diagnostics batch (Arena 13/14 + Q01-Q16)
 
@@ -330,7 +334,7 @@ Latest release **v24.8.25**. The three most recent releases are open; the rest a
 
 ### v24.8.24: assistant batch (Arena A01-A24 + S10)
 
-- Cache `mzakerati-v24.8.25`: one true-median definition everywhere, future records excluded and the running session clipped (A01/A02); night windows belong to the evening they started on, calendar-hour bounds, clipped to the asked window so 01:00-03:00 counts and a midnight-crossing session is counted once per asked day (A03/A04); morning/afternoon/night comparison reads the named subject and period (A05); break count excludes future breaks and counts the running one (A06); activities answer on the named window including all time and this month (A07); daily average divides by calendar days with study days shown beside it (A08); past goals say there is no goal history instead of dressing today's goal as that period's (A09); empty days are arithmetic, no silent 400 cap (A10); conversation context carries the exact named window, so «أكتوبر 2026» then «واللي فات؟» is September 2026 (A11/A22); lesson lookup is subject-constrained and token-sequence matched, archived lessons offer the subjects sheet (A12/A13); exam plan falls back to createdAt like the app (A14); weekly projection no longer double-counts today (A15); plan's last session is only the remainder and an achieved goal gets no work step (A16); list heads render their value in HTML, so the top subject's name is no longer lost (A17); target chips land only on their own subject's study session, never a foreign session or a break (A18); stop chip announces only what happened, including sub-15s discards (A19); knowledge cache key hashes record content, not just edges (A20); keyword matching is whole-token/phrase, so «درست/منوم» no longer steal «درس/نوم» (A21); corpus chips compare lid and q exactly, corpus grown to 197 cases (A23); an unnamed method is labelled a suggestion with alternative method chips (A24, main form was already asking). Trend compares the same elapsed slice of the previous period (S10). Statistics definitions, storage, DB v4 and schema/canon 5 unchanged.
+- Cache `mzakerati-v24.8.24`: one true-median definition everywhere, future records excluded and the running session clipped (A01/A02); night windows belong to the evening they started on, calendar-hour bounds, clipped to the asked window so 01:00-03:00 counts and a midnight-crossing session is counted once per asked day (A03/A04); morning/afternoon/night comparison reads the named subject and period (A05); break count excludes future breaks and counts the running one (A06); activities answer on the named window including all time and this month (A07); daily average divides by calendar days with study days shown beside it (A08); past goals say there is no goal history instead of dressing today's goal as that period's (A09); empty days are arithmetic, no silent 400 cap (A10); conversation context carries the exact named window, so «أكتوبر 2026» then «واللي فات؟» is September 2026 (A11/A22); lesson lookup is subject-constrained and token-sequence matched, archived lessons offer the subjects sheet (A12/A13); exam plan falls back to createdAt like the app (A14); weekly projection no longer double-counts today (A15); plan's last session is only the remainder and an achieved goal gets no work step (A16); list heads render their value in HTML, so the top subject's name is no longer lost (A17); target chips land only on their own subject's study session, never a foreign session or a break (A18); stop chip announces only what happened, including sub-15s discards (A19); knowledge cache key hashes record content, not just edges (A20); keyword matching is whole-token/phrase, so «درست/منوم» no longer steal «درس/نوم» (A21); corpus chips compare lid and q exactly, corpus grown to 197 cases (A23); an unnamed method is labelled a suggestion with alternative method chips (A24, main form was already asking). Trend compares the same elapsed slice of the previous period (S10). Statistics definitions, storage, DB v4 and schema/canon 5 unchanged.
 
 ### v24.8.23: UI, navigation and lessons batch (Arena U/L)
 
