@@ -77,7 +77,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.25';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.26';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -5987,7 +5987,7 @@
     var f = el.getAttribute('data-flt'); if(f !== null) return '[data-flt="' + f + '"]';
     var k = el.getAttribute('data-pick'); if(k !== null) return '[data-pick="' + k + '"]';
     var t = el.getAttribute('data-t'); if(t !== null) return '[data-t="' + t + '"]';
-    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid','data-lessons','data-rev-key','data-exam-edit','data-exam-del'];   // F3: queue rows keep focus across repaints
+    var attrs = ['data-gtab','data-kind','data-span','data-heat','data-bar','data-hour','data-subj','data-goal-sid','data-dayoff','data-ovoff','data-ring-sid','data-lessons','data-sub','data-rev-key','data-exam-edit','data-exam-del'];   // F3: queue rows keep focus across repaints
     for(var i = 0; i < attrs.length; i++){
       var v = el.getAttribute(attrs[i]);
       if(v !== null) return '[' + attrs[i] + '="' + v + '"]';
@@ -8410,15 +8410,16 @@
       for(var i = 0; i < live.length; i++){
         var s = live[i], t = totalsFor(s.id);
         var liveBase = t.ms - (state.active && state.active.type === 'study' && state.active.sid === s.id ? Math.max(0, Date.now() - state.active.s) : 0);
-        html += '<div class="sesRow" data-sub="' + esc(s.id) + '">' +
+        html += '<div class="sesRow">' +
+          '<button type="button" class="subMain" data-sub="' + esc(s.id) + '" aria-label="تعديل المادة ' + esc(s.name) + '">' +
           '<span class="dot" style="background:' + subjectColor(state, s.id) + '"></span>' +
-          '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
+          '<span class="meta"><span class="nm">' + raw(esc(s.name)) + '</span><span class="sub">' +
             (t.n || liveBase > 0 || (state.active && state.active.type === 'study' && state.active.sid === s.id) ? sesCount(t.n) + ' · <span id="subjAll_' + esc(s.id) + '" data-base="' + liveBase + '">' + fmtDur(t.ms) + '</span>' : 'لسه مفيش جلسات') +
             (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') +
             (examNextSub[s.id] && examNextSub[s.id].daysLeft <= 30
               ? ' · ' + (examNextSub[s.id].daysLeft === 0 ? 'امتحان النهاردة'
                 : examNextSub[s.id].daysLeft === 1 ? 'امتحان بكرة'
-                : 'امتحان بعد ' + examNextSub[s.id].daysLeft + ' يوم') : '') + '</div></div>' +
+                : 'امتحان بعد ' + examNextSub[s.id].daysLeft + ' يوم') : '') + '</span></span></button>' +
           '<button class="lesBtn" type="button" data-lessons="' + esc(s.id) + '" aria-label="دروس ' + esc(s.name) + '">' +
             (lesAggSub[s.id] && lesAggSub[s.id].total ? 'الدروس ' + lesAggSub[s.id].done + '/' + lesAggSub[s.id].total : 'الدروس') +
           '</button><button type="button" class="dur" data-sub-edit="' + esc(s.id) + '" style="font-size:12.5px;color:var(--accent);background:none;border:0">تعديل ‹</button>' +
@@ -8429,9 +8430,10 @@
       html += '<div class="dayHead">مواد مؤرشفة</div>';
       for(var a = 0; a < arch.length; a++){
         var ar = arch[a], at = totalsFor(ar.id);
-        html += '<div class="sesRow" data-sub="' + esc(ar.id) + '" style="opacity:.88">' +
+        html += '<div class="sesRow" style="opacity:.88">' +
+          '<button type="button" class="subMain" data-sub="' + esc(ar.id) + '" aria-label="رجّع المادة ' + esc(ar.name) + '">' +
           '<span class="dot" style="background:' + subjectColor(state, ar.id) + '"></span>' +
-          '<div class="meta"><div class="nm">' + esc(ar.name) + '</div><div class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</div></div>' +
+          '<span class="meta"><span class="nm">' + esc(ar.name) + '</span><span class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</span></span></button>' +
           '<button type="button" class="dur" data-sub-edit="' + esc(ar.id) + '" style="font-size:12.5px;color:var(--accent);background:none;border:0">رجّع ‹</button>' +
         '</div>';
       }
@@ -8445,11 +8447,12 @@
     document.getElementById('subjBack').addEventListener('click', backToHome);
     document.getElementById('addSubj').addEventListener('click', function(){ openSubjectSheet(null); });
     bindDataCard();
-    var rows = app.querySelectorAll('[data-sub]');
+    var rows = app.querySelectorAll('.sesRow');
     for(var r = 0; r < rows.length; r++){
       (function(row){
         function go(){
-          var id = row.getAttribute('data-sub');
+          var btn = row.querySelector('[data-sub]');
+          var id = btn && btn.getAttribute('data-sub');
           var sub = subjectById(load(), id);
           if(sub && sub.archived){
             if(refuseNewer()) return;
@@ -8462,12 +8465,6 @@
         }
         row.addEventListener('click', function(e){
           if(e.target && e.target.closest && e.target.closest('[data-lessons]')) return;
-          go();
-        });
-        row.addEventListener('keydown', function(e){
-          if(e.target !== row) return;
-          if(e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
-          e.preventDefault();
           go();
         });
       })(rows[r]);
@@ -10301,6 +10298,7 @@
       STATE_KEY = 'diag-v18';
       hydrated = true;
       function back(){
+        try{ closeSheet(true); }catch(e){}
         diagRestoreGlobals(g0);
         lsRestore(ls0);
         try{ if(typeof refreshScreen === 'function') refreshScreen(); }catch(e){}
@@ -10754,26 +10752,32 @@
     // Enter as on a click.
     step(function(){
       var fx = STORAGE.emptyState();
-      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 },
+        { id: 's2', name: 'كيميا', color: '#4FB39B', goal: null, weeklyGoal: null, archived: true, upd: 1 }];
       var base = midnight(Date.now());
       fx.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, upd: 1 }];
       return scratch(function(){
         return seed(fx).then(function(){
           var out = [], bad = 0;
           function scan(sel, screenName){
-            var rows = document.querySelectorAll(sel), n = 0, noRole = 0, noTab = 0, noHit = 0;
+            var rows = document.querySelectorAll(sel), n = 0, noRole = 0, noTab = 0, noHit = 0, blockers = [];
             for(var i = 0; i < rows.length; i++){
               n++;
-              if(rows[i].getAttribute('role') !== 'button') noRole++;
+              if(rows[i].tagName !== 'BUTTON' && rows[i].getAttribute('role') !== 'button') noRole++;
               if(!(rows[i].tabIndex >= 0)) noTab++;
               var r = rows[i].getBoundingClientRect();
               if(r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight){
                 var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-                if(!hit || (hit !== rows[i] && !rows[i].contains(hit))) noHit++;
+                if(!hit || (hit !== rows[i] && !rows[i].contains(hit))){
+                  noHit++;
+                  blockers.push(hit ? hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') +
+                    (hit.className && hit.className.baseVal === undefined ? '.' + String(hit.className).split(' ')[0] : '') : 'null');
+                }
               }
             }
             if(noRole || noTab || noHit || !n) bad++;
-            out.push(screenName + ': ' + n + ' row(s), ' + noRole + ' without role, ' + noTab + ' unreachable, ' + noHit + ' not hit-testable at centre');
+            out.push(screenName + ': ' + n + ' row(s), ' + noRole + ' without role, ' + noTab + ' unreachable, ' + noHit + ' not hit-testable at centre' +
+              (blockers.length ? ' (hit: ' + blockers.join(',') + ')' : ''));
           }
           screen = 'sessions'; refreshScreen();
           scan('[data-open]', 'sessions');
@@ -10784,6 +10788,8 @@
           var row = document.querySelector('[data-open]');
           var opened = '';
           if(row){
+            row.focus();
+            if(document.activeElement !== row) bad++;
             var ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
             row.dispatchEvent(ev);
             var on = document.querySelector('.sheet.on');
@@ -10795,7 +10801,9 @@
           screen = 'subjects'; refreshScreen();
           sub = document.querySelector('[data-sub]');
           if(sub){
-            sub.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+            sub.focus();
+            if(document.activeElement !== sub) bad++;
+            sub.click();   // native button: Enter/Space fire click in a real browser
             var on2 = document.querySelector('.sheet.on');
             opened2 = on2 ? (on2.querySelector('.top h2') || {}).textContent || on2.id : '';
             closeSheet(true);
@@ -12130,7 +12138,7 @@
       var g1 = st.lessons[0], g2 = st.lessons[1], g3 = st.lessons[2];
       var normOk = st.lessons.length === 3 &&
         g1.revStep === 0 && g1.revDue === null && g1.revLast === null &&
-        g2.revStep === 0 && g2.revDue === null && g2.revLast === null &&
+        g2.revStep === 0 && g2.revDue === today && g2.revLast === null &&   // L08: +1h snaps to today, never drops
         g3.revStep === 2 && g3.revDue === addDays(today, -1) && g3.revLast === now - 86400000;
       // canon 5: rev fields inside the checksum; Stage-A shape still verifies
       var body = { app: 'mzakerati', v: 1, canon: 5, schema: SCHEMA,
@@ -12154,7 +12162,7 @@
               return verifyImport(stageA).then(function(oldOk){
                 add('f3-normalize-review-fields',
                   normOk && good.ok === true && bad.ok === false && oldOk.ok === true,
-                  'garbage defaults, lesson survives, paused fields kept: ' + normOk +
+                  'garbage defaults, +1h revDue snaps to today (L08), lesson survives, paused fields kept: ' + normOk +
                   '; canon5 with rev fields verifies: ' + good.ok +
                   ', tampered revDue refused: ' + !bad.ok +
                   ', Stage-A file without rev fields verifies: ' + oldOk.ok);
