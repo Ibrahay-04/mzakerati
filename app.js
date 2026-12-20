@@ -77,7 +77,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.23';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.24';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -13876,11 +13876,21 @@
         var per = r.slots ? r.slots.period + ((r.slots.offset || 0) ? ':' + r.slots.offset : '') : 'none';
         if(per !== t.period) bad.push('period ' + per + ' != ' + t.period);
         if(!r.slots || r.slots.subject !== t.subject) bad.push('subject ' + (r.slots && r.slots.subject) + ' != ' + t.subject);
+        // A23: lid and q are part of a chip's identity — a lesson chip
+        // pointing at the wrong lesson, or an ask chip asking another
+        // question, must fail here, not on the device.
         var got = (r.chips || []).map(function(x){
-          return { op: x.op, sid: x.sid === undefined ? null : x.sid, mins: x.mins === undefined ? null : x.mins };
+          return { op: x.op, sid: x.sid === undefined ? null : x.sid,
+            mins: x.mins === undefined ? null : x.mins,
+            lid: x.lid === undefined ? null : x.lid, q: x.q === undefined ? null : x.q };
         });
-        if(JSON.stringify(got) !== JSON.stringify(t.chips))
-          bad.push('chips ' + JSON.stringify(got) + ' != ' + JSON.stringify(t.chips));
+        var want = (t.chips || []).map(function(x){
+          return { op: x.op, sid: x.sid === undefined ? null : x.sid,
+            mins: x.mins === undefined ? null : x.mins,
+            lid: x.lid === undefined ? null : x.lid, q: x.q === undefined ? null : x.q };
+        });
+        if(JSON.stringify(got) !== JSON.stringify(want))
+          bad.push('chips ' + JSON.stringify(got) + ' != ' + JSON.stringify(want));
         var plain = botPlain(r, false), k;
         for(k = 0; k < (t.contains || []).length; k++)
           if(plain.indexOf(t.contains[k]) < 0) bad.push('missing "' + t.contains[k] + '" in: ' + plain.slice(0, 90));

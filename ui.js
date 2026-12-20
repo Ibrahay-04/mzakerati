@@ -153,29 +153,72 @@
         return;
       }
       if(c.op === 'target'){
+        // A18: a target chip lands only on its own subject's study session.
+        // A foreign session or a running break is never silently retargeted
+        // or switched away from.
         var before = deps.load().active;
-        if(!before && !c.sid){
-          // a plan chip with no subject starts nothing: say so and offer subjects
-          sayLang('الهدف ده محتاج مادة. اختار مادة وأنا أبدأها بالهدف.',
-                  'That target needs a subject. Pick one and I will start it with the target.');
-          setChips(subjectStartChips(c.mins));
+        if(!c.sid){
+          sayLang(before ? 'في جلسة شغالة أصلاً، والهدف ده مش مربوط بمادة. وقّفها الأول أو اختار مادة بعد ما تقفلها.'
+                         : 'الهدف ده محتاج مادة. اختار مادة وأنا أبدأها بالهدف.',
+                  before ? 'A session is already running and this target names no subject. Stop it first.'
+                         : 'That target needs a subject. Pick one and I will start it with the target.');
+          setChips(before ? [{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' },
+                             { t: S('افتح المواد', 'Open subjects'), op: 'subjects' }]
+                          : subjectStartChips(c.mins));
           return;
         }
-        if(c.sid && (!before || before.type !== 'study' || before.sid !== c.sid)) deps.startSubject(c.sid);
+        if(before && (before.type !== 'study' || before.sid !== c.sid)){
+          sayLang(before.type === 'break' ? 'الاستراحة شغالة، فمش هحط هدف مذاكرة عليها. وقّفها الأول.'
+                                          : 'في جلسة مادة تانية شغالة، فمش هنقل الهدف عليها. وقّفها الأول.',
+                  before.type === 'break' ? 'A break is running; I will not put a study target on it. Stop it first.'
+                                          : 'Another subject is running; I will not move the target onto it. Stop it first.');
+          setChips([{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' },
+                    { t: S('افتح المواد', 'Open subjects'), op: 'subjects' }]);
+          return;
+        }
+        if(!before) deps.startSubject(c.sid, c.lid || null);
         var a2 = deps.load().active;
-        if(!a2){
-          sayLang('مفيش جلسة شغالة أحط عليها الهدف.', 'There is no running session to put the target on.');
+        if(!a2 || a2.type !== 'study' || a2.sid !== c.sid){
+          sayLang('مقدرتش أبدأ ' + deps.subjectName(deps.load(), c.sid) + ' دلوقتي، فالهدف ما اتحطش.',
+                  'I could not start that subject, so no target was set.');
+          setChips([{ t: S('افتح المواد', 'Open subjects'), op: 'subjects' }]);
           return;
         }
         deps.setTarget(c.mins);
         var a3 = deps.load().active;
-        if(a3 && a3.target === c.mins) sayLang('الهدف: ' + c.mins + ' د', 'Target: ' + c.mins + 'm');
+        if(a3 && a3.type === 'study' && a3.sid === c.sid && a3.target === c.mins)
+          sayLang('الهدف: ' + c.mins + ' د', 'Target: ' + c.mins + 'm');
         else sayLang('مقدرتش أحدد الهدف دلوقتي.', 'I could not set the target just now.');
         return;
       }
       if(c.op === 'stop'){
+        // A19: announce only what actually happened — nothing running, a
+        // sub-15s discard, a clock shift and an over-long session are not
+        // «وقفت وحفظت».
+        var stBefore = deps.load(), actBefore = stBefore.active;
+        if(!actBefore){
+          sayLang('مفيش جلسة شغالة أوقفها.', 'Nothing is running to stop.');
+          return;
+        }
+        var durBefore = Date.now() - actBefore.s;
+        var recBefore = (stBefore.sessions || []).length + (stBefore.breaks || []).length;
         deps.stopAll();
-        if(!deps.load().active) sayLang('وقفت وحفظت.', 'Stopped and saved.');
+        var stAfter = deps.load(), actAfter = stAfter.active;
+        var recAfter = (stAfter.sessions || []).length + (stAfter.breaks || []).length;
+        if(actAfter){
+          sayLang(durBefore > 16 * 3600000 ? 'الجلسة لسه شغالة — هي أطول من 16 ساعة ومحتاجة تحدد وقت نهايتها.'
+                                           : 'الجلسة لسه شغالة، ما اتقفلتش.',
+                  durBefore > 16 * 3600000 ? 'Still running — over 16 hours, it needs an end time.'
+                                           : 'Still running; it was not closed.');
+          setChips([{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
+        }else if(recAfter > recBefore){
+          sayLang('وقفت وحفظت.', 'Stopped and saved.');
+          setChips([]);
+        }else{
+          sayLang('وقفتها، بس ما اتحفظتش لأنها أقل من 15 ثانية.',
+                  'Stopped, but not saved — it was under 15 seconds.');
+          setChips([]);
+        }
         return;
       }
       if(c.op === 'break'){
