@@ -421,6 +421,7 @@
             var tg = numOrNull(a.target, 1, 600);
             if(tg) live.target = tg;
             if(a.targetHit === true) live.targetHit = true;
+            var au2 = numStamp(a.upd, 0); if(au2) live.upd = au2 > now ? now : au2;
             active = live;
           }
         }

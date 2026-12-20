@@ -1697,8 +1697,8 @@
 <div class="sheet" id="shShot" role="dialog" aria-modal="true" aria-labelledby="shotTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="shotTitle">صورة الملخص</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <div class="seg" id="shotSizes">
-    <button type="button" data-shot="story" class="on">ستوري 1080×1920</button>
-    <button type="button" data-shot="square">مربع 1080×1080</button>
+    <button type="button" data-shot="story" class="on" aria-pressed="true">ستوري 1080×1920</button>
+    <button type="button" data-shot="square" aria-pressed="false">مربع 1080×1080</button>
   </div>
   <div class="shotPrev" id="shotPrev"><span>بجهّز الصورة…</span></div>
   <button class="bigBtn pri" type="button" id="shotSave">احفظ الصورة</button>
@@ -1791,7 +1791,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.13';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.14';      // one source of truth, shown in the data card
   var SCHEMA = 3;               // stored state shape; see STORAGE.migrateState()
   var DAY = 86400000;
   var HOUR = 3600000;
@@ -2340,7 +2340,12 @@
     out.sessions = mergeRecords(a.sessions, b.sessions);
     out.breaks = mergeRecords(a.breaks, b.breaks);
     var aa = a.active, bb = b.active;
-    if(aa && bb) out.active = (bb.s || 0) > (aa.s || 0) ? bb : aa;
+    // C01: the active timer carries its own last-write stamp (upd), so a note
+    // or target edited in another tab wins by when it was edited, not by when
+    // the timer started. An unstamped timer (written by an older build) falls
+    // back to its start, which keeps the old clear-sticks behaviour.
+    function actStamp(x){ return x ? STORAGE.numStamp(x.upd, x.s || 0) : 0; }
+    if(aa && bb) out.active = actStamp(bb) > actStamp(aa) ? bb : aa;
     else out.active = aa || bb || null;
     // v16.1: a cleared timer stays cleared. v18: the fact lives in the data —
     // `clearedAt` is part of the persisted state, so a second tab that still
@@ -2350,7 +2355,7 @@
     // is right even before its own write lands.
     var clr = Math.max(STORAGE.numStamp(a.clearedAt, 0), STORAGE.numStamp(b.clearedAt, 0), STORAGE.numStamp(clearedAt, 0));
     out.clearedAt = clr;
-    if(out.active && clr && (out.active.s || 0) <= clr) out.active = null;
+    if(out.active && clr && actStamp(out.active) <= clr) out.active = null;
     return out;
   }
   function mergeRecords(x, y){
@@ -2421,13 +2426,13 @@
     // C01: reaching the target is part of the running record. Without it here
     // the write that stores it looked like "nothing changed", so the target rang
     // again after a reload.
-    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '')) : '';
+    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '') + ':' + (st.active.upd || 0)) : '';
     map.clearedAt = STORAGE.numStamp(st.clearedAt, 0);
     return map;
   }
   function activeSig(st){
     var a = st && st.active;
-    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '')) : '';
+    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '') + ':' + (a.upd || 0)) : '';
   }
 
   // Every store, one read transaction, no normalisation: the app wrote these
@@ -2574,6 +2579,7 @@
                 var tg2 = STORAGE.numOrNull(aa.target, 1, 600);
                 if(tg2) cleanActive.target = tg2;
                 if(aa.targetHit === true) cleanActive.targetHit = true;
+                var au = STORAGE.numStamp(aa.upd, 0); if(au) cleanActive.upd = Math.min(au, nowMs);
                 out.active = cleanActive;
               }
             }
@@ -3091,8 +3097,8 @@
   // month window read 0 while all-time (the running total) was right.
   function rollupWindow(ru, from, to){
     var r = { studyMs: 0, brkMs: 0, sessions: 0, startedSessions: 0, breaks: 0, startedBreaks: 0,
-      byDay: zeroMap(), brkByDay: zeroMap(), byHour: zeros24(), bySubj: zeroMap(), subjCount: zeroMap(),
-      longest: 0, longestFull: 0, longestBreak: 0 };
+      byDay: zeroMap(), brkByDay: zeroMap(), byHour: zeros24(), bySubj: zeroMap(), subjCount: zeroMap(), startedSubjCount: zeroMap(),
+      longest: 0, longestFull: 0, longestBreak: 0, longestBreakFull: 0 };
     if(!ru) return r;
     var t = from, guard = 0;
     while(t < to && guard++ < 40000){
@@ -3113,11 +3119,17 @@
         for(var sid in d.bySubj){
           r.bySubj[sid] = (r.bySubj[sid] || 0) + d.bySubj[sid];
           r.subjCount[sid] = (r.subjCount[sid] || 0) + ((d.sessBySubj && d.sessBySubj[sid]) || 0);
+          r.startedSubjCount[sid] = (r.startedSubjCount[sid] || 0) + ((d.sessBySubj && d.sessBySubj[sid]) || 0);
         }
         if(d.longest > r.longest) r.longest = d.longest;
+        // C02: on an interior day a started session (<= MAX_KEEP) ends inside
+        // the window, so its full length is a clipped contribution here; the
+        // per-day slice alone read 60m for a week holding a 120m session.
+        if(addDays(t, 1) < to && d.longestFull > r.longest) r.longest = d.longestFull;
         if(d.longestFull > r.longestFull) r.longestFull = d.longestFull;
-        // D-05 (v24.6.7): the break side of the window, which nothing wrote.
         if((d.longestBreak || 0) > r.longestBreak) r.longestBreak = d.longestBreak;
+        if(addDays(t, 1) < to && (d.longestBreakFull || 0) > r.longestBreak) r.longestBreak = d.longestBreakFull;
+        if((d.longestBreakFull || 0) > r.longestBreakFull) r.longestBreakFull = d.longestBreakFull;
       }
       t = addDays(t, 1);
     }
@@ -3151,7 +3163,7 @@
   // U-11: the all-time totals, kept as running sums. A paint after a mutation
   // reads them; nothing walks the history for "how long have I studied ever".
   var allTimeAgg = null;
-  function freshAgg(){ return { ms: 0, count: 0, startedCount: 0, longest: 0, longestFull: 0, byDay: zeroMap(), byHour: zeros24(), bySubj: zeroMap(), subjCount: zeroMap(), items: null, streakDays: [], dayCount: 0 }; }
+  function freshAgg(){ return { ms: 0, count: 0, startedCount: 0, longest: 0, longestFull: 0, byDay: zeroMap(), byHour: zeros24(), bySubj: zeroMap(), subjCount: zeroMap(), startedSubjCount: zeroMap(), items: null, streakDays: [], dayCount: 0 }; }
   // U-11: a day key as a day number. Two consecutive calendar days differ by
   // exactly one, whatever the DST change did to the clock that day.
   function dayNumber(k){
@@ -3210,6 +3222,10 @@
       var c2 = (t.subjCount[sid2] || 0) + sign * acc.subjCount[sid2];
       if(c2 > 0) t.subjCount[sid2] = c2; else delete t.subjCount[sid2];
     }
+    for(var sid3 in acc.startedSubjCount){
+      var c3 = (t.startedSubjCount[sid3] || 0) + sign * acc.startedSubjCount[sid3];
+      if(c3 > 0) t.startedSubjCount[sid3] = c3; else delete t.startedSubjCount[sid3];
+    }
   }
   // D-04: a maximum cannot be subtracted. Deleting the 2-hour session, or
   // shortening it, left "longest session" at 2h until the next reload, because
@@ -3256,6 +3272,7 @@
       for(var sid in d.bySubj){
         study.bySubj[sid] = (study.bySubj[sid] || 0) + d.bySubj[sid];
         study.subjCount[sid] = (study.subjCount[sid] || 0) + ((d.sessBySubj && d.sessBySubj[sid]) || 0);
+        study.startedSubjCount[sid] = (study.startedSubjCount[sid] || 0) + ((d.sessBySubj && d.sessBySubj[sid]) || 0);
       }
     }
     if(!any) return false;
@@ -4095,11 +4112,13 @@
   // Every interval is clipped to [from, to) and split at midnight and at the hour,
   // so a session that crosses midnight feeds both days honestly.
   function newAcc(wantItems){
-    // v16 (B-02, B-07): `count` counts clipped pieces, `startedCount` counts the
-    // sessions that began inside the window (so a 23:00-02:00 session is one
-    // session, not two), `longest` is the longest clipped contribution and
-    // `longestFull` the longest session that started inside the window.
-    var r = { ms: 0, count: 0, startedCount: 0, longest: 0, longestFull: 0,
+    // C02: one semantics everywhere (scan, rollup, stats, assistant):
+    // minutes clipped to the window split at midnight; `count`/`subjCount`
+    // count sessions OVERLAPPING the window (the average's divisor);
+    // `startedCount`/`startedSubjCount` count sessions that STARTED in it
+    // (the number a person reads); `longest` is the longest clipped
+    // contribution, `longestFull` the longest session that started inside.
+    var r = { ms: 0, count: 0, startedCount: 0, longest: 0, longestFull: 0, startedSubjCount: zeroMap(),
       // U-09: `items` is one object per record in the window, and exactly one
       // function in the app reads it. A cached aggregate that does not need it
       // does not build it, so memory follows what is on screen, not the history.
@@ -4129,6 +4148,8 @@
     if(dur > r.longest) r.longest = dur;
     if(it.s >= from && it.s < to){
       r.startedCount++;
+      var sk2 = it.sid || '__none';
+      r.startedSubjCount[sk2] = (r.startedSubjCount[sk2] || 0) + 1;
       if(it.e - it.s > r.longestFull) r.longestFull = it.e - it.s;
     }
     if(r.items) r.items.push({ id: it.id, sid: it.sid, s: it.s, e: it.e, ms: dur, running: !!it.running, note: it.note });
@@ -4204,7 +4225,7 @@
       ms: base.ms, count: base.count, startedCount: base.startedCount,
       longest: base.longest, longestFull: base.longestFull,
       byDay: cloneMap(base.byDay), byHour: base.byHour.slice(),
-      bySubj: cloneMap(base.bySubj), subjCount: cloneMap(base.subjCount),
+      bySubj: cloneMap(base.bySubj), subjCount: cloneMap(base.subjCount), startedSubjCount: cloneMap(base.startedSubjCount || {}),
       items: base.items ? base.items.slice() : null
     };
     return addInterval(r, { id: '__live', sid: act.sid, s: act.s, e: now, running: true }, from, to);
@@ -4253,14 +4274,32 @@
     }
     if(live && !wantItems && rollupState && isMidnight(from) && (isMidnight(to) || to === (now || Date.now()) + 1)){
       var rw = rollupWindow(rollupState, from, to);
-      // D-02: the same shape a scan returns, for both kinds. The break side used
-      // to be zeroed here, because rollupWindow never summed a break at all.
-      if(kind === 'study') return { ms: rw.studyMs, count: rw.sessions, startedCount: rw.startedSessions,
-        longest: rw.longest, longestFull: rw.longestFull, byDay: rw.byDay, byHour: rw.byHour,
-        bySubj: rw.bySubj, subjCount: rw.subjCount, items: null };
-      return { ms: rw.brkMs, count: rw.breaks, startedCount: rw.startedBreaks,
-        longest: rw.longestBreak, longestFull: 0, byDay: rw.brkByDay, byHour: zeros24(),
-        bySubj: zeroMap(), subjCount: zeroMap(), items: null };
+      // C02: the buckets know started counts; the overlapping count (the
+      // average's divisor) also includes records that started before the
+      // window and run into it. Those live in [from - MAX_KEEP, from), a
+      // boundary lookup, so no ROLLUP_V bump is needed for exact parity
+      // with the scan. Their clipped contribution can also be the longest.
+      var bList = kind === 'study' ? st.sessions : st.breaks;
+      var bCount = 0, bLongest = 0;
+      for(var bi = lowerBoundByStart(bList, from - MAX_KEEP); bi < bList.length; bi++){
+        var br = bList[bi];
+        if(!br || br.s >= from) break;
+        if(br.e > from){
+          bCount++;
+          if(kind === 'study'){
+            var bk = br.sid || '__none';
+            rw.subjCount[bk] = (rw.subjCount[bk] || 0) + 1;
+          }
+          var bSeg = Math.min(br.e, to) - from;
+          if(bSeg > bLongest) bLongest = bSeg;
+        }
+      }
+      if(kind === 'study') return { ms: rw.studyMs, count: rw.sessions + bCount, startedCount: rw.startedSessions,
+        longest: Math.max(rw.longest, bLongest), longestFull: rw.longestFull, byDay: rw.byDay, byHour: rw.byHour,
+        bySubj: rw.bySubj, subjCount: rw.subjCount, startedSubjCount: rw.startedSubjCount, items: null };
+      return { ms: rw.brkMs, count: rw.breaks + bCount, startedCount: rw.startedBreaks,
+        longest: Math.max(rw.longestBreak, bLongest), longestFull: rw.longestBreakFull, byDay: rw.brkByDay, byHour: zeros24(),
+        bySubj: zeroMap(), subjCount: zeroMap(), startedSubjCount: zeroMap(), items: null };
     }
     // A foreign state has no revision of its own to key on, so it is not
     // cached at all.
@@ -4411,10 +4450,10 @@
       from: from, to: to, study: study, brk: brk, days: days,
       bestDay: bestKey ? { key: bestKey, ms: bestMs } : null,
       breakPct: total > 0 ? Math.round((brk.ms / total) * 100) : 0,
-      // v16 (B-07): the average is over sessions that started in the window,
-      // not over the pieces a midnight split created.
-      avg: study.startedCount > 0 ? Math.round(study.ms / study.startedCount)
-        : (study.count > 0 ? Math.round(study.ms / study.count) : 0)
+      // C02: clipped minutes over sessions overlapping the window — the
+      // assistant's definition, so a 23:00-01:00 session plus 30m today
+      // averages 45m here and there, not 90m.
+      avg: study.count > 0 ? Math.round(study.ms / study.count) : 0
     };
   }
 
@@ -4429,16 +4468,33 @@
   var ovCache = { rev: -1, val: null };
   function findOverlaps(st){
     var foreign = !!st && st !== store;
-    if(!foreign && ovCache.rev === rev && ovCache.val) return ovCache.val;
+    var nowOv = Date.now();
+    var ovKey = rev + '|' + (st && st.active ? Math.floor(nowOv / 60000) : 0);
+    if(!foreign && ovCache.rev === ovKey && ovCache.val) return ovCache.val;
     var out = { pairs: [], ms: 0, ids: {}, recs: 0 };
-    var list = (st && st.sessions ? st.sessions : []).slice().sort(function(a, b){ return a.s - b.s || a.e - b.e; });
-    var prev = null;
+    // C04: study, breaks and the running timer share one clock, so an
+    // overlap between any two of them double-counts the same minutes. The
+    // data card's "every minute counted once" reads this.
+    var list = [];
+    var srcLists = [(st && st.sessions) || [], (st && st.breaks) || []];
+    for(var li = 0; li < srcLists.length; li++){
+      for(var lj = 0; lj < srcLists[li].length; lj++) list.push(srcLists[li][lj]);
+    }
+    if(st && st.active && st.active.s < nowOv){
+      list.push({ id: '__live', sid: st.active.sid, s: st.active.s, e: Math.min(nowOv, st.active.s + MAX_KEEP) });
+    }
+    list.sort(function(a, b){ return a.s - b.s || a.e - b.e; });
+    var prev = null, unionEnd = 0;
     for(var i = 0; i < list.length; i++){
       var it = list[i];
       if(prev){
         var lo = Math.max(prev.s, it.s), hi = Math.min(prev.e, it.e);
         if(hi > lo){
-          out.ms += hi - lo;
+          // union of doubly-covered minutes, so a triple overlap is not
+          // charged twice for the same minute
+          var uLo = Math.max(lo, unionEnd);
+          if(hi > uLo) out.ms += hi - uLo;
+          if(hi > unionEnd) unionEnd = hi;
           out.pairs.push({ a: prev.id, b: it.id, ms: hi - lo, s: lo, e: hi });
           out.ids[prev.id] = 1; out.ids[it.id] = 1;
         }
@@ -4446,7 +4502,7 @@
       }else prev = it;
     }
     out.recs = Object.keys(out.ids).length;
-    if(!foreign) ovCache = { rev: rev, val: out };
+    if(!foreign) ovCache = { rev: ovKey, val: out };
     return out;
   }
 
@@ -4471,14 +4527,23 @@
     var partial = offset === 0 && kind !== 'all' && r.pFrom !== null && now < r.to;
     var prev = prevFull;
     if(partial && prevFull){
-      var elapsed = Math.max(0, now - r.from);
-      var pTo = Math.min(r.pTo, r.pFrom + elapsed);
+      // C02: like-for-like by wall clock, not elapsed milliseconds. On
+      // 24 Apr 2026 (23-hour day) noon compares to 12:00 yesterday, not
+      // 11:00; adding elapsed ms across a DST boundary skews by an hour.
+      var dn = new Date(now);
+      var dayOff = calendarDays(r.from, midnight(now));
+      var pDay = new Date(addDays(r.pFrom, dayOff));
+      var pWall = new Date(pDay.getFullYear(), pDay.getMonth(), pDay.getDate(),
+        dn.getHours(), dn.getMinutes(), dn.getSeconds(), dn.getMilliseconds()).getTime();
+      var pTo = Math.min(r.pTo, pWall);
       prev = periodStats(st, r.pFrom, Math.max(pTo, r.pFrom + 1), now);
     }
-    // The divisor is the days of this period that have finished. Today is still
-    // running, so it is never charged as a whole day.
-    var endFull = Math.min(r.to, midnight(now));
-    var spanDays = Math.max(1, calendarDays(r.from, endFull));
+    // C02: the divisor is the elapsed calendar days of the period including
+    // today, because the total includes today's minutes. Dividing by
+    // finished days only read 75m/day on a 60m/day week. This matches the
+    // assistant's bDaysInWindow.
+    var endIncl = Math.min(r.to, addDays(midnight(now), 1));
+    var spanDays = Math.max(1, calendarDays(r.from, midnight(endIncl)) + (midnight(endIncl) === endIncl ? 0 : 1));
     return { r: r, cur: cur, prev: prev, prevFull: prevFull, partial: partial,
       spanDays: spanDays, avgDaily: Math.round(cur.study.ms / spanDays) };
   }
@@ -4557,6 +4622,15 @@
     // of 11 days and a longest streak of 0 on the same records.
     var foreign = !!st && st !== store;
     var dkey = dayKey(now);
+    // C01: crossing the five-minute threshold during a running session moves
+    // no revision, so the cache key carries today's qualification as a bit.
+    var todayMs = 0;
+    if(!foreign){
+      todayMs = (allTimeAgg && allTimeAgg.study && allTimeAgg.study.byDay[dkey]) || 0;
+      var lact = st && st.active;
+      if(lact && lact.type === 'study') todayMs += Math.max(0, now - Math.max(lact.s, midnight(now)));
+      dkey = dkey + '|' + (todayMs >= STREAK_MIN ? '1' : '0');
+    }
     if(!foreign && streakCache.rev === rev && streakCache.key === dkey) return streakCache.val;
     var map = dayTotals(st, now);
     var cur = 0;
@@ -4596,6 +4670,11 @@
       if(run > best) best = run;
       prev = sk[i];
     }
+    // C01: best comes from completed days, current includes the running
+    // session, so on the day the threshold is crossed current could pass
+    // best. The longest chain is never shorter than the chain running now.
+    if(cur > best) best = cur;
+    if(map[dayKey(now)] > 0 && agg && agg.byDay && !agg.byDay[dayKey(now)]) days++;
     var out = { current: cur, best: best, days: days };
     if(!foreign) streakCache = { rev: rev, key: dkey, val: out };
     return out;
@@ -4816,7 +4895,7 @@
     // handled by the guard cannot leave a start time in the past.
     var startedAt = Date.now();
     if(guardClock() !== 0) startedAt = Date.now();
-    state.active = { type: 'study', sid: sid, s: startedAt };
+    state.active = { type: 'study', sid: sid, s: startedAt, upd: STORAGE.updNow() };
     save(state);
     warnShownFor = null;
     render();
@@ -4881,7 +4960,7 @@
       // forgotten one asks for its end time before anything moves.
       if(!settleActiveBeforeSwitch(now)) return;
       now = Date.now();
-      if(sid) state.active = { type: 'study', sid: sid, s: now };
+      if(sid) state.active = { type: 'study', sid: sid, s: now, upd: STORAGE.updNow() };
       save(state);
       warnShownFor = null;
       render();
@@ -4891,7 +4970,7 @@
     var keepSid = state.active ? state.active.sid : null;
     if(!settleActiveBeforeSwitch(now)) return;
     now = Date.now();
-    state.active = { type: 'break', sid: keepSid, s: now };
+    state.active = { type: 'break', sid: keepSid, s: now, upd: STORAGE.updNow() };
     save(state);
     warnShownFor = null;
     render();
@@ -4911,7 +4990,7 @@
     captureLiveNote();
     if(!settleActiveBeforeSwitch(now)) return;
     now = Date.now();
-    state.active = { type: 'break', sid: sid, s: now };
+    state.active = { type: 'break', sid: sid, s: now, upd: STORAGE.updNow() };
     save(state);
     warnShownFor = null;
     render();
@@ -4958,7 +5037,7 @@
   function captureLiveNote(){
     if(!state || !state.active) return;
     var el = document.getElementById('liveNote');
-    if(el) state.active.note = String(el.value || '').slice(0, 40);
+    if(el){ state.active.note = String(el.value || '').slice(0, 40); state.active.upd = STORAGE.updNow(); }
   }
 
   var audioCtx = null;
@@ -5477,7 +5556,7 @@
 
     // "2 جلسة" is wrong Arabic: sesCount already knows جلستين/جلسات/جلسة. The
     // unit keeps its small style, so the dual is written whole.
-    var sesN = todayStudy.count;
+    var sesN = todayStudy.startedCount;
     var sesHtml = sesN === 2 ? 'جلستين' : sesN + ' <small>' + arUnit(sesN, 'جلسة', 'جلستين', 'جلسات', 'جلسة') + '</small>';
 
     var twinBlock = '<div class="twin">' +
@@ -5633,7 +5712,7 @@
       el.addEventListener('input', function(e){
         syncClear();
         if(!state.active) return;
-        state.active.note = String(e.target.value || '').slice(0, 40);
+        state.active.note = String(e.target.value || '').slice(0, 40); state.active.upd = STORAGE.updNow();
         clearTimeout(noteTimer);
         noteTimer = setTimeout(function(){ save(state); }, 400);
       });
@@ -5641,7 +5720,7 @@
         clearBtn.addEventListener('click', function(){
           el.value = '';
           clearTimeout(noteTimer);
-          if(state && state.active){ state.active.note = ''; save(state); }
+          if(state && state.active){ state.active.note = ''; state.active.upd = STORAGE.updNow(); save(state); }
           syncClear();
           el.focus();
         });
@@ -5651,7 +5730,7 @@
       var flushNote = function(){
         if(!state || !state.active) return;
         clearTimeout(noteTimer);
-        state.active.note = String(el.value || '').slice(0, 40);
+        state.active.note = String(el.value || '').slice(0, 40); state.active.upd = STORAGE.updNow();
         save(state);
       };
       el.addEventListener('blur', flushNote);
@@ -5742,7 +5821,7 @@
   // (the subjects screen) clears the interval entirely instead of firing a
   // callback every second to return on its second line.
   function tickCanPaint(){
-    return !document.hidden && (screen === 'home' || screen === 'stats' || screen === 'sessions');
+    return !document.hidden && (screen === 'home' || screen === 'stats' || screen === 'sessions' || screen === 'subjects');
   }
   function startTick(){
     // v18 (V18-30): this ran at the end of every repaint, so every tap cleared
@@ -5774,6 +5853,7 @@
     }, 1000);
   }
   var tickPaintCalls = 0;
+  var prevTickStudyDay = null;   // C01: last tick's today total, for the streak threshold crossing
   var paintedDayKey = dayKey(Date.now());   // C01: the day the frame was painted for
   function tickPaint(act, now){
     tickPaintCalls++;
@@ -5788,6 +5868,8 @@
       var dkNow = dayKey(now);
       if(dkNow !== paintedDayKey){
         paintedDayKey = dkNow;
+        // C01: never repaint behind an open sheet/form; closing it repaints.
+        if(sheetOpen()){ pendingRemoteRefresh = true; return; }
         try{ refreshScreen(); }catch(e){}
         return;
       }
@@ -5799,6 +5881,22 @@
       // v15: plain numbers from the memo plus one delta. No byDay, byHour,
       // bySubj or items array is copied per second any more.
       var lt = liveTotals(act, now);
+      // C01: the subjects screen ticks too: the running subject's all-time
+      // total moves in place from the base the render stamped on the row.
+      if(screen === 'subjects' && act.type === 'study' && act.sid){
+        var sEl = document.getElementById('subjAll_' + act.sid);
+        if(sEl){
+          var sBase = parseInt(sEl.getAttribute('data-base'), 10) || 0;
+          sEl.textContent = fmtDur(sBase + (now - act.s));
+        }
+      }
+      // C01: crossing today's streak threshold repaints once, sheet-guarded,
+      // so the streak pill and best move together instead of at next reload.
+      if(prevTickStudyDay !== null && prevTickStudyDay < STREAK_MIN && lt.studyDay >= STREAK_MIN){
+        if(sheetOpen()) pendingRemoteRefresh = true;
+        else { try{ refreshScreen(); }catch(e){} prevTickStudyDay = lt.studyDay; return; }
+      }
+      prevTickStudyDay = lt.studyDay;
       var hp = heroParts(lt.studyDay);
       setTxt('heroNum', hp.num);
       setHTML('heroCur', L(heroCurHtml(hp)));
@@ -5971,6 +6069,7 @@
     if(box) box.classList.toggle('done', done);
     if(done && !act.targetHit){
       act.targetHit = true;
+      act.upd = STORAGE.updNow();
       save(state);
       haptic([14, 45, 18]);
       chime();
@@ -6375,14 +6474,15 @@
       for(var q = 0; q < keys.length; q++){
         var sid = keys[q];
         var ms = cur.study.bySubj[sid];
-        var cnt = cur.study.subjCount[sid] || 0;
+        var cnt = (cur.study.startedSubjCount && cur.study.startedSubjCount[sid]) || 0;
+        var ovCntS = cur.study.subjCount[sid] || 0;
         var bms = cur.brk.bySubj[sid] || 0;
         var col2 = sid === '__none' ? '#8B8778' : subjectColor(state, sid);
         var share = Math.round((ms / total) * 100);
         rows += '<div class="detRow">' +
           '<span class="dot" style="background:' + col2 + '"></span>' +
           '<div class="meta"><div class="nm">' + (sid === '__none' ? 'مادة قديمة' : raw(esc(subjectName(state, sid)))) + '</div>' +
-          '<div class="sub">' + sesCount(cnt) + ' · متوسط ' + fmtDur(cnt ? ms / cnt : 0) + (bms > 0 ? ' · راحة ' + fmtDur(bms) : '') +
+          '<div class="sub">' + sesCount(cnt) + ' · متوسط ' + fmtDur(ovCntS ? ms / ovCntS : 0) + (bms > 0 ? ' · راحة ' + fmtDur(bms) : '') +
             ' · <span class="dpc">' + pctHtml(share) + '</span></div>' +
           '<div class="miniBar"><i style="width:' + share + '%;background:' + col2 + '"></i></div></div>' +
           '<div class="dur">' + fmtDur(ms) + '</div>' +
@@ -6586,30 +6686,52 @@
     if(sesOverlap){
       items = items.filter(function(it){ return ovInfo.ids[it.id]; });
     }
+    // C03: display slices. A record that crosses midnight is one row on each
+    // day it touches, carrying only that day's minutes, so group headers,
+    // totals, search sums and data-ms all read the same clipped figure.
+    var slices = [];
+    for(var sli = 0; sli < items.length; sli++){
+      var sit = items[sli];
+      var segFrom = sesDay ? Math.max(sit.s, dayFrom) : sit.s;
+      var segTo = sesDay ? Math.min(sit.e, dayTo) : sit.e;
+      var cur = segFrom, guardS = 0;
+      while(cur < segTo && guardS++ < 4){
+        var segEnd = Math.min(segTo, addDays(midnight(cur), 1));
+        if(segEnd > cur) slices.push({ kind: sit.kind, id: sit.id, sid: sit.sid, s: sit.s, e: sit.e, note: sit.note,
+          clipMs: segEnd - cur, grpKey: sesDay || dayKey(cur) });
+        cur = segEnd;
+      }
+      if(!slices.length || slices[slices.length - 1].id !== sit.id){
+        if(segTo > segFrom) slices.push({ kind: sit.kind, id: sit.id, sid: sit.sid, s: sit.s, e: sit.e, note: sit.note,
+          clipMs: segTo - segFrom, grpKey: sesDay || dayKey(sit.s) });
+      }
+    }
+    items = slices;
 
     // Subject pills: only the subjects that actually carry records, so the
     // strip never offers a filter that opens an empty list.
-    var bySub = {}, allStudy = 0, allCount = 0;
+    var bySub = {}, allStudy = 0, allCount = 0, seenAll = {};
     for(var fi = 0; fi < items.length; fi++){
       if(items[fi].kind !== 'study') continue;
       var fk = items[fi].sid || '__none';
-      if(!bySub[fk]) bySub[fk] = { n: 0, ms: 0 };
-      bySub[fk].n++; bySub[fk].ms += (items[fi].e - items[fi].s);
-      allStudy += (items[fi].e - items[fi].s);
-      allCount++;
+      if(!bySub[fk]) bySub[fk] = { n: 0, ms: 0, seen: {} };
+      if(!bySub[fk].seen[items[fi].id]){ bySub[fk].seen[items[fi].id] = 1; bySub[fk].n++; }
+      bySub[fk].ms += items[fi].clipMs;
+      allStudy += items[fi].clipMs;
+      if(!seenAll[items[fi].id]){ seenAll[items[fi].id] = 1; allCount++; }
     }
     // C03: the day header used to read a total only the subject filter ever
     // filled, so opening a day from the week strip printed «0د · 0 جلسة» over
     // rows that were right there. The day's minutes are its own slice.
-    var dayTotal = 0, dayCount = 0;
+    var dayTotal = 0, dayCount = 0, seenDay = {};
     if(sesDay){
       for(var dj = 0; dj < items.length; dj++){
         if(items[dj].kind !== 'study') continue;
-        var clipped = Math.min(items[dj].e, dayTo) - Math.max(items[dj].s, dayFrom);
-        if(clipped > 0){ dayTotal += clipped; if(items[dj].s >= dayFrom) dayCount++; }
+        dayTotal += items[dj].clipMs;
+        if(!seenDay[items[dj].id]){ seenDay[items[dj].id] = 1; dayCount++; }
       }
     }
-    var fltTotal = 0, fltCount = 0;
+    var fltTotal = 0, fltCount = 0, seenFlt = {};
     if(sesFilter){
       var kept = [];
       for(var ki = 0; ki < items.length; ki++){
@@ -6617,7 +6739,7 @@
         var same = it0.kind === 'study' ? ((it0.sid || '__none') === sesFilter) : (it0.sid === sesFilter);
         if(same){
           kept.push(it0);
-          if(it0.kind === 'study'){ fltTotal += (it0.e - it0.s); fltCount++; }
+          if(it0.kind === 'study'){ fltTotal += it0.clipMs; if(!seenFlt[it0.id]){ seenFlt[it0.id] = 1; fltCount++; } }
         }
       }
       items = kept;
@@ -6641,27 +6763,35 @@
     if(bySub['__none']){
       pillHtml += '<button type="button" data-flt="__none" class="' + (sesFilter === '__none' ? 'on' : '') + '">مادة قديمة <b>' + bySub['__none'].n + '</b></button>';
     }
-    var totHtml = sesOverlap
-      ? 'السجلات المتداخلة: <b>' + fmtDur(ovInfo.ms) + '</b> محسوبة مرتين · ' + sesCount(ovInfo.recs)
-      : (sesDay
-        ? fmtDayLong(parseDay(sesDay)) + ' · <b>' + fmtDur(dayTotal) + '</b> · ' + sesCount(dayCount)
-        : (sesFilter
-          ? 'المادة المختارة: <b>' + fmtDur(fltTotal) + '</b> · ' + sesCount(fltCount)
-          : 'إجمالي المذاكرة: <b>' + fmtDur(allStudy) + '</b> · ' + sesCount(allCount)));
-
-    var groups = [], curKey = null, cur = null;
-    for(var q = 0; q < items.length; q++){
-      // C03: a day opened from the week strip lists everything that touched it
-      // under that day, including the part of a session that ran into it.
-      var k = sesDay || dayKey(items[q].s);
-      if(k !== curKey){ curKey = k; cur = { key: k, ms: 0, brk: 0, list: [] }; groups.push(cur); }
-      cur.list.push(items[q]);
-      // v16 (B-06): the header is the day's summary, so it keeps the breaks the
-      // rows underneath it list. It used to head a day with "2س" over rows that
-      // visibly added up to more.
-      if(items[q].kind === 'study') cur.ms += (items[q].e - items[q].s);
-      else cur.brk += (items[q].e - items[q].s);
+    // C03: one total, computed after every filter (day, subject, overlap)
+    // from the clipped slices actually listed, so day+subject totals the
+    // subject in that day and never prints 0 over visible rows.
+    var totMs = 0, totN = 0, seenTot = {};
+    for(var ti = 0; ti < items.length; ti++){
+      if(items[ti].kind !== 'study') continue;
+      totMs += items[ti].clipMs;
+      if(!seenTot[items[ti].id]){ seenTot[items[ti].id] = 1; totN++; }
     }
+    var totHtml = sesOverlap
+      ? 'السجلات المتداخلة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN) + ' · ' + fmtDur(ovInfo.ms) + ' محسوبة مرتين'
+      : (sesDay && sesFilter
+        ? fmtDayLong(parseDay(sesDay)) + ' · ' + esc(subjectName(state, sesFilter)) + ': <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN)
+        : (sesDay
+          ? fmtDayLong(parseDay(sesDay)) + ' · <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN)
+          : (sesFilter
+            ? 'المادة المختارة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN)
+            : 'إجمالي المذاكرة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN))));
+
+    var groups = [], groupByKey = {};
+    for(var q = 0; q < items.length; q++){
+      var k = items[q].grpKey;
+      var cur = groupByKey[k];
+      if(!cur){ cur = { key: k, ms: 0, brk: 0, list: [] }; groupByKey[k] = cur; groups.push(cur); }
+      cur.list.push(items[q]);
+      if(items[q].kind === 'study') cur.ms += items[q].clipMs;
+      else cur.brk += items[q].clipMs;
+    }
+    groups.sort(function(a, b){ return a.key < b.key ? 1 : (a.key > b.key ? -1 : 0); });
 
     // v15: one row builder, so the first thirty days and every appended batch
     // are made the same way (P-02). The screen no longer renders every record
@@ -6678,10 +6808,10 @@
       // v18 (I7): a row that opens a sheet is a control, so it is announced and
       // reachable as one. It was a bare div with a click handler.
       return '<div class="sesRow' + (isB ? ' brk' : '') + '" role="button" tabindex="0" data-open="' + esc(it.id) + '" data-kind="' + it.kind + '"' +
-        ' data-head="' + grpKey + '" data-ms="' + (it.e - it.s) + '" data-study="' + (isB ? '0' : '1') + '" data-q="' + esc(qraw) + '">' +
+        ' data-head="' + grpKey + '" data-ms="' + it.clipMs + '" data-study="' + (isB ? '0' : '1') + '" data-q="' + esc(qraw) + '">' +
         '<span class="dot" style="background:' + col + '"></span>' +
         '<div class="meta"><div class="nm">' + esc(nm) + '</div><div class="sub">' + sub + '</div></div>' +
-        '<div class="dur">' + fmtDur(it.e - it.s) + '</div>' +
+        '<div class="dur">' + fmtDur(it.clipMs) + '</div>' +
       '</div>';
     }
     function groupHtml(grp){
@@ -6714,7 +6844,7 @@
         '<button class="bigBtn pri" type="button" id="addSes">+ سجّل جلسة فاتت</button>' +
         '<button class="bigBtn" type="button" id="addBrk">+ سجّل استراحة فاتت</button>' +
       '</div>' +
-      '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في آخر 30 يوم (الملاحظات أو المواد)..." aria-label="بحث في الجلسات المعروضة"></div>' +
+      '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في المعروض (الملاحظات أو المواد)..." aria-label="بحث في الجلسات المعروضة"></div>' +
       '<div class="sesFilters">' + pillHtml + '</div>' +
       '<div class="sesTot" id="sesTot" aria-live="polite">' + totHtml + '</div>';
     // the running interval is the first row, and the ticker keeps its clock moving
@@ -6769,12 +6899,18 @@
       }catch(e){}
     }
     var searchEl = document.getElementById('sesSearch');
+    function paintSearchScope(){
+      if(!searchEl) return;
+      var lbl = 'ابحث في المعروض: ' + shownDays + ' يوم (الملاحظات أو المواد)...';
+      searchEl.placeholder = lbl;
+      searchEl.setAttribute('aria-label', 'بحث في الجلسات المعروضة: ' + shownDays + ' يوم');
+    }
     if(searchEl){
       var totEl = document.getElementById('sesTot');
       var applySearch = function(){
         var q = normAr(String(searchEl.value || '').trim());
         var rowsAll = app.querySelectorAll('.sesRow[data-q]');
-        var visMs = 0, visN = 0, heads = {}, headMs = {}, headBrk = {};
+        var visMs = 0, visN = 0, heads = {}, headMs = {}, headBrk = {}, seenVis = {};
         for(var i3 = 0; i3 < rowsAll.length; i3++){
           var row = rowsAll[i3];
           var hit = !q || row.getAttribute('data-q').indexOf(q) >= 0;
@@ -6782,7 +6918,8 @@
           if(hit){
             if(row.getAttribute('data-study') === '1'){
               visMs += parseInt(row.getAttribute('data-ms'), 10) || 0;
-              visN++;
+              var oid = row.getAttribute('data-open');
+              if(!seenVis[oid]){ seenVis[oid] = 1; visN++; }
             }
             heads[row.getAttribute('data-head')] = 1;
             var hk0 = row.getAttribute('data-head');
@@ -6812,9 +6949,7 @@
           if(q){
             totEl.innerHTML = L('نتيجة البحث: <b>' + fmtDur(visMs) + '</b> · ' + sesCount(visN));
           }else{
-            totEl.innerHTML = sesFilter
-              ? 'المادة المختارة: <b>' + fmtDur(fltTotal) + '</b> · ' + sesCount(fltCount)
-              : 'إجمالي المذاكرة: <b>' + fmtDur(allStudy) + '</b> · ' + sesCount(allCount);
+            totEl.innerHTML = L(totHtml);
           }
         }
       };
@@ -6840,6 +6975,7 @@
       for(var i = shownDays; i < target; i++) frag += groupHtml(groups[i]);
       list.insertAdjacentHTML('beforeend', frag);
       shownDays = target;
+      paintSearchScope();
       bindRows(list);
       var wrap = document.getElementById('sesMoreWrap');
       if(wrap){
@@ -6851,6 +6987,7 @@
       }
       if(searchEl) applySearch();
     }
+    paintSearchScope();
     wireMore();
   }
 
@@ -6893,7 +7030,9 @@
     var picks = document.getElementById('sesSubj');
     var subjField = picks.parentElement;
     var live = state.subjects.filter(function(s){ return !s.archived; });
-    if(sesMode === 'study' && !live.length){
+    // C04: with no live subjects an old record can still be edited/deleted;
+    // only adding a new study session needs a subject first.
+    if(sesMode === 'study' && !live.length && !rec){
       showToast('ضيف مادة الأول');
       openSubjectSheet(null);
       return;
@@ -6904,15 +7043,24 @@
     // A past break is never quietly attached to whatever is running now: it
     // starts as a general break, and the tie can be set or cleared here.
     if(sesMode === 'break') sesPickSid = rec ? (rec.sid || '') : '';
-    else sesPickSid = rec ? rec.sid : (sesPickSid && subjectById(state, sesPickSid) ? sesPickSid : live[0].id);
+    else if(rec) sesPickSid = rec.sid;
+    else { var prevPick = sesPickSid && subjectById(state, sesPickSid);
+      sesPickSid = (prevPick && !prevPick.archived) ? sesPickSid : (live.length ? live[0].id : null); }
     var optHtml = '';
     if(sesMode === 'break'){
       optHtml += '<button class="pick' + (sesPickSid ? '' : ' on') + '" type="button" data-pick="" aria-pressed="' + (sesPickSid ? 'false' : 'true') + '"><span class="nm">استراحة عامة</span></button>';
     }
-    optHtml += live.map(function(s, idx){
-      var wide = (idx === live.length - 1 && live.length % 2 === 1) ? ' wide' : '';
+    // C04: the record's own archived/missing subject stays pickable and
+    // visibly selected, so saving does not silently keep an invisible choice.
+    var pickList = live.slice();
+    if(rec && rec.sid && !pickList.some(function(x){ return x.id === rec.sid; })){
+      var ownSub = subjectById(state, rec.sid);
+      pickList.push(ownSub || { id: rec.sid, name: 'مادة قديمة', color: '#8B8778', archived: true });
+    }
+    optHtml += pickList.map(function(s, idx){
+      var wide = (idx === pickList.length - 1 && pickList.length % 2 === 1) ? ' wide' : '';
       return '<button class="pick' + (s.id === sesPickSid ? ' on' : '') + wide + '" type="button" data-pick="' + esc(s.id) + '" aria-pressed="' + (s.id === sesPickSid ? 'true' : 'false') + '">' +
-        '<span class="dot" style="background:' + s.color + '"></span><span class="nm">' + raw(esc(s.name)) + '</span></button>';
+        '<span class="dot" style="background:' + s.color + '"></span><span class="nm">' + raw(esc(s.name)) + (s.archived ? ' (مؤرشفة)' : '') + '</span></button>';
     }).join('');
     picks.innerHTML = optHtml;
     var pb = picks.querySelectorAll('[data-pick]');
@@ -6920,7 +7068,11 @@
       pb[p].addEventListener('click', function(e){
         sesPickSid = e.currentTarget.getAttribute('data-pick');
         var all = picks.querySelectorAll('[data-pick]');
-        for(var z = 0; z < all.length; z++) all[z].classList.toggle('on', all[z].getAttribute('data-pick') === sesPickSid);
+        for(var z = 0; z < all.length; z++){
+          var onPick = all[z].getAttribute('data-pick') === sesPickSid;
+          all[z].classList.toggle('on', onPick);
+          all[z].setAttribute('aria-pressed', onPick ? 'true' : 'false');
+        }
       });
     }
 
@@ -6939,6 +7091,27 @@
 
   // The calculated duration is shown before saving, so an interval that runs
   // past midnight is visible as such instead of being a surprise afterwards.
+  // C04: wall-clock construction that knows about DST. A nonexistent local
+  // time (spring-forward gap) and a repeated one (fall-back) are detected
+  // instead of silently shifting by an hour; an edit keeps the occurrence
+  // nearest the original instant.
+  function localInstant(y, mo, da, h, mi, origMs){
+    var t = new Date(y, mo, da, h, mi, 0, 0).getTime();
+    var cands = [];
+    [t - HOUR, t, t + HOUR].forEach(function(c){
+      var d = new Date(c);
+      if(d.getFullYear() === y && d.getMonth() === mo && d.getDate() === da &&
+         d.getHours() === h && d.getMinutes() === mi && cands.indexOf(c) < 0) cands.push(c);
+    });
+    if(!cands.length) return { ms: t, gap: true, repeat: false };
+    var pick = cands[0];
+    if(origMs){
+      for(var i = 0; i < cands.length; i++){
+        if(Math.abs(cands[i] - origMs) < Math.abs(pick - origMs)) pick = cands[i];
+      }
+    }
+    return { ms: pick, gap: false, repeat: cands.length > 1 };
+  }
   function paintSesPreview(){
     // (translated at the end, once the numbers are in place)
     var el = document.getElementById('sesPreview');
@@ -6951,12 +7124,20 @@
     var fm = /^(\d{1,2}):(\d{2})/.exec(fv), tm = /^(\d{1,2}):(\d{2})/.exec(tv);
     if(!dk || !fm || !tm){ el.textContent = ''; return; }
     var y = +dk.slice(0, 4), mo = +dk.slice(5, 7) - 1, da = +dk.slice(8, 10);
-    var st = new Date(y, mo, da, +fm[1], +fm[2], 0, 0).getTime();
-    var en = new Date(y, mo, da, +tm[1], +tm[2], 0, 0).getTime();
+    var liS = localInstant(y, mo, da, +fm[1], +fm[2], sesOrig && sesOrig.s);
+    var liE = localInstant(y, mo, da, +tm[1], +tm[2], sesOrig && sesOrig.e);
+    var st = liS.ms, en = liE.ms;
     var crossed = false;
-    if(en <= st){ en = new Date(y, mo, da + 1, +tm[1], +tm[2], 0, 0).getTime(); crossed = true; }
-    if(en - st < 60000){ setAr(el, 'المدة المحسوبة: أقل من دقيقة'); return; }
-    setAr(el, 'المدة المحسوبة: ' + fmtDur(en - st) + (crossed ? ' (تعدّي منتصف الليل)' : ''));
+    if(sesOrig && midnight(sesOrig.s) === new Date(y, mo, da).getTime() &&
+       +fm[1] === new Date(sesOrig.s).getHours() && +fm[2] === new Date(sesOrig.s).getMinutes() &&
+       midnight(sesOrig.e) === midnight(sesOrig.s) &&
+       +tm[1] === new Date(sesOrig.e).getHours() && +tm[2] === new Date(sesOrig.e).getMinutes()){
+      st = sesOrig.s; en = sesOrig.e;
+    }else if(en <= st){ liE = localInstant(y, mo, da + 1, +tm[1], +tm[2], sesOrig && sesOrig.e); en = liE.ms; crossed = true; }
+    if(liS.gap || liE.gap){ setAr(el, 'الوقت ده مش موجود في اليوم ده بسبب تغيير الساعة — اختار وقت تاني.'); return; }
+    if(en <= st){ setAr(el, 'المدة المحسوبة: النهاية قبل البداية'); return; }
+    setAr(el, 'المدة المحسوبة: ' + fmtDur(en - st) + (crossed ? ' (تعدّي منتصف الليل)' : '') +
+      ((liS.repeat || liE.repeat) ? ' (الساعة دي مكررة في اليوم ده)' : ''));
   }
 
   function readInterval(){
@@ -6969,31 +7150,45 @@
     var fm = /^(\d{1,2}):(\d{2})/.exec(fv), tm = /^(\d{1,2}):(\d{2})/.exec(tv);
     if(!fm || !tm) return { err: 'الوقت مش مفهوم.' };
     var y = +dk.slice(0, 4), mo = +dk.slice(5, 7) - 1, da = +dk.slice(8, 10);
-    var s = new Date(y, mo, da, +fm[1], +fm[2], 0, 0).getTime();
-    var e = new Date(y, mo, da, +tm[1], +tm[2], 0, 0).getTime();
+    var liS = localInstant(y, mo, da, +fm[1], +fm[2], sesOrig && sesOrig.s);
+    var liE = localInstant(y, mo, da, +tm[1], +tm[2], sesOrig && sesOrig.e);
+    var s = liS.ms, e = liE.ms;
     var crossed = false;
-    if(e <= s){ e = new Date(y, mo, da + 1, +tm[1], +tm[2], 0, 0).getTime(); crossed = true; }
+    var origSameMinute = !!(sesEditId && sesOrig &&
+      midnight(sesOrig.s) === new Date(y, mo, da).getTime() &&
+      +fm[1] === new Date(sesOrig.s).getHours() && +fm[2] === new Date(sesOrig.s).getMinutes() &&
+      midnight(sesOrig.e) === midnight(sesOrig.s) &&
+      +tm[1] === new Date(sesOrig.e).getHours() && +tm[2] === new Date(sesOrig.e).getMinutes());
+    if(origSameMinute){ s = sesOrig.s; e = sesOrig.e; }
+    else if(e <= s){ liE = localInstant(y, mo, da + 1, +tm[1], +tm[2], sesOrig && sesOrig.e); e = liE.ms; crossed = true; }
+    if(liS.gap || liE.gap) return { err: 'الوقت ده مش موجود في اليوم ده بسبب تغيير الساعة — اختار وقت تاني.' };
     // C04: the seconds a record was saved with are not the sheet's to drop. When
     // both fields still read the original minute, the original instants stand.
     if(sesEditId && sesOrig){
       var os = new Date(sesOrig.s), oe = new Date(sesOrig.e);
       if(midnight(sesOrig.s) === new Date(y, mo, da).getTime() && +fm[1] === os.getHours() && +fm[2] === os.getMinutes()) s = sesOrig.s;
-      if(+tm[1] === oe.getHours() && +tm[2] === oe.getMinutes()){
+      var endDay = new Date(y, mo, da + (crossed ? 1 : 0)).getTime();
+      if(midnight(sesOrig.e) === endDay && +tm[1] === oe.getHours() && +tm[2] === oe.getMinutes()){
         e = sesOrig.e;
         crossed = midnight(sesOrig.e) !== midnight(sesOrig.s);
       }
     }
     if(e - s > MAX_SES) return { err: 'الجلسة أطول من ' + (MAX_SES / HOUR) + ' ساعة — راجع الأوقات.' };
-    if(e - s < 60000) return { err: 'الجلسة أقصر من دقيقة.' };
+    // C04: a 45-second record is a real record; only a non-positive span is
+    // refused, so it can be saved unchanged and edited like any other.
+    if(e <= s) return { err: 'وقت النهاية لازم يكون بعد البداية.' };
     if(s > Date.now()) return { err: 'الجلسة دي في المستقبل.' };
     // v18 (I4): a session that has not finished cannot be logged as finished.
     if(e > Date.now() + 60000) return { err: 'وقت النهاية لسه مجاش — سجّلها بعد ما تخلص.' };
-    return { s: s, e: e, crossed: crossed };
+    var ambig = (!sesEditId && (liS.repeat || liE.repeat))
+      ? 'الساعة دي مكررة في اليوم ده بسبب تغيير الساعة، فالوقت ممكن يفرق ساعة. دوس حفظ تاني لو ده الوقت اللي تقصده.'
+      : null;
+    return { s: s, e: e, crossed: crossed, ambig: ambig };
   }
 
   // One overlap check for both kinds of record plus the running timer: any two
   // of them covering the same minutes would double the totals.
-  function findClash(st, s1, e1, mode, editId){
+  function findClash(st, s1, e1, mode, editId, skipActive){
     var groups = [{ list: st.sessions, mode: 'study' }, { list: st.breaks, mode: 'break' }];
     for(var g = 0; g < groups.length; g++){
       var list = groups[g].list, m = groups[g].mode;
@@ -7007,7 +7202,7 @@
         }
       }
     }
-    if(st.active){
+    if(st.active && !skipActive){
       // v15: the running timer is capped at its real maximum length, and an
       // interval that ends exactly when the timer started no longer collides
       // with it — that used to force a second press on a correct record.
@@ -7036,7 +7231,13 @@
     // Two records covering the same minutes would double every total, so the
     // clash is named first and only a second press on the SAME interval goes
     // through. Changing the times starts the check over.
-    var clashKey = sesMode + '|' + got.s + '|' + got.e + '|' + (sid || '');
+    var clashKey = sesMode + '|' + got.s + '|' + got.e + '|' + (sid || '') + '|' + (got.ambig ? 'amb' : '');
+    if(got.ambig && (!sesForce || clashKey !== sesClashKey)){
+      sesErr.textContent = got.ambig;
+      sesForce = true;
+      sesClashKey = clashKey;
+      return;
+    }
     if(!sesForce || clashKey !== sesClashKey){
       var clash = findClash(state, got.s, got.e, sesMode, sesEditId);
       if(clash){
@@ -7120,6 +7321,7 @@
   function openEndSheet(){
     state = load();
     if(!state || !state.active) return;
+    endForceKey = null;
     endErr.textContent = '';
     var now = Date.now();
     document.getElementById('endHint').innerHTML = 'الجلسة بدأت ' + fmtTime(state.active.s) +
@@ -7128,8 +7330,8 @@
     document.getElementById('endTime').value = timeVal(now);
     openSheet(sheetEnd);
   }
+  var endForceKey = null;
   function saveEnd(){
-    if(refuseNewer()) return;
     if(refuseNewer()) return;
     state = load();
     if(!state || !state.active){ closeSheet(); return; }
@@ -7142,13 +7344,25 @@
     // DST change: on the 23-hour day the two differ by an hour, and the same
     // 03:00 typed in the two sheets stored two different instants.
     var ey = +dk.slice(0, 4), emo = +dk.slice(5, 7) - 1, eda = +dk.slice(8, 10);
-    var e = new Date(ey, emo, eda, +tm[1], +tm[2], 0, 0).getTime();
+    // A repeated hour resolves to the occurrence nearest now: an end time
+    // being typed is a recent moment, not the first of the two.
+    var liEnd = localInstant(ey, emo, eda, +tm[1], +tm[2], Date.now());
+    if(liEnd.gap){ setAr(endErr, 'الوقت ده مش موجود في اليوم ده بسبب تغيير الساعة — اختار وقت تاني.'); return; }
+    var e = liEnd.ms;
     var now = Date.now();
     if(e <= state.active.s){ setAr(endErr, 'وقت النهاية لازم يكون بعد بداية الجلسة (' + fmtTime(state.active.s) + ').'); return; }
     if(e > now + 60000){ setAr(endErr, 'وقت النهاية في المستقبل.'); return; }
     var label = state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة';
     var dur = e - state.active.s;
     if(dur > MAX_SES){ setAr(endErr, 'المدة أطول من ' + (MAX_SES / HOUR) + ' ساعة — راجع الوقت.'); return; }
+    // C04: closing at a chosen end time is an edit like any other, so it
+    // checks overlap before it writes, with the same second-press force.
+    var endKey = state.active.s + '|' + e;
+    if(endForceKey !== endKey){
+      var endClash = findClash(state, state.active.s, e, state.active.type, null, true);
+      if(endClash){ endErr.textContent = endClash; endForceKey = endKey; return; }
+    }
+    endForceKey = null;
     closeActive(e);
     save(state);
     warnShownFor = null;
@@ -7230,6 +7444,7 @@
       delete state.active.target;
       delete state.active.targetHit;
     }
+    state.active.upd = STORAGE.updNow();
     save(state);
     closeSheet();
     render();
@@ -7553,7 +7768,10 @@
       for(var i = 0; i < btns.length; i++){
         btns[i].addEventListener('click', function(e){
           shotSize = e.currentTarget.getAttribute('data-shot') === 'square' ? 'square' : 'story';
-          for(var j = 0; j < btns.length; j++) btns[j].classList.toggle('on', btns[j] === e.currentTarget);
+          for(var j = 0; j < btns.length; j++){
+            btns[j].classList.toggle('on', btns[j] === e.currentTarget);
+            btns[j].setAttribute('aria-pressed', btns[j] === e.currentTarget ? 'true' : 'false');
+          }
           refreshShotPreview();
         });
       }
@@ -7948,7 +8166,7 @@
     // ever stored (which was O(subjects x sessions) for twelve numbers).
     var allIdx = accAll(state, 'study', Date.now());
     function totalsFor(sid){
-      return { ms: allIdx.bySubj[sid] || 0, n: allIdx.subjCount[sid] || 0 };
+      return { ms: allIdx.bySubj[sid] || 0, n: (allIdx.startedSubjCount && allIdx.startedSubjCount[sid]) || 0 };
     }
     var html = '<div class="wrap"><header class="nav">' +
       '<button class="navBack" type="button" id="subjBack">' + SVG.back + '<span>الرئيسية</span></button>' +
@@ -7960,10 +8178,11 @@
     }else{
       for(var i = 0; i < live.length; i++){
         var s = live[i], t = totalsFor(s.id);
+        var liveBase = t.ms - (state.active && state.active.type === 'study' && state.active.sid === s.id ? Math.max(0, Date.now() - state.active.s) : 0);
         html += '<div class="sesRow" role="button" tabindex="0" data-sub="' + esc(s.id) + '">' +
           '<span class="dot" style="background:' + s.color + '"></span>' +
           '<div class="meta"><div class="nm">' + raw(esc(s.name)) + '</div><div class="sub">' +
-            (t.n ? sesCount(t.n) + ' · ' + fmtDur(t.ms) : 'لسه مفيش جلسات') +
+            (t.n || liveBase > 0 || (state.active && state.active.type === 'study' && state.active.sid === s.id) ? sesCount(t.n) + ' · <span id="subjAll_' + esc(s.id) + '" data-base="' + liveBase + '">' + fmtDur(t.ms) + '</span>' : 'لسه مفيش جلسات') +
             (s.goal ? ' · هدف ' + s.goal + 'د/يوم' : '') + '</div></div>' +
           '<div class="dur" style="font-size:12.5px;color:var(--accent)">تعديل ‹</div>' +
         '</div>';
@@ -8012,6 +8231,7 @@
         });
       })(rows[r]);
     }
+    startTick();
   }
 
   /* ---------- backup ---------- */
@@ -8955,30 +9175,44 @@
     shotCanvasSize = size;
     return r;
   }
-  function shotBlob(cb){
-    if(!shotCanvas){ cb(null); return; }
-    shotCanvas.toBlob(function(b){ cb(b); }, 'image/png');
+  function shotBlob(canvas, cb){
+    if(!canvas){ cb(null); return; }
+    canvas.toBlob(function(b){ cb(b); }, 'image/png');
   }
+  var shotSaving = false;
   function shotName(size){ return 'mzakerati-' + (size === 'square' ? '1080x1080' : '1080x1920') + '-' + dayKey(Date.now()) + '.png'; }
   function waitShot(){
-    // S1.6: saving during a build used to deliver the previous size. Wait
-    // for the chosen size to finish building first.
+    // S1.6/C05: saving during a build waits for the chosen size, with a
+    // bounded wait: a failed or stuck build says so instead of delivering
+    // the previous picture or looping forever. Resolves true only when the
+    // canvas in hand is the chosen size.
     var tries = 0;
     function step(){
-      if(shotBusy && tries++ < 200) return new Promise(function(res){ setTimeout(res, 50); }).then(step);
-      if(shotCanvasSize !== shotSize) return refreshShotPreview().then(step);
-      return Promise.resolve();
+      if(shotBusy){
+        if(tries++ >= 200) return Promise.resolve(false);
+        return new Promise(function(res){ setTimeout(res, 50); }).then(step);
+      }
+      if(shotCanvasSize !== shotSize){
+        if(tries++ >= 200) return Promise.resolve(false);
+        return refreshShotPreview().then(function(ok){ return ok ? step() : false; });
+      }
+      return Promise.resolve(!!shotCanvas);
     }
     return step();
   }
   async function saveShot(){
-    await waitShot();
-    shotBlob(function(b){
+    if(shotSaving) return;
+    shotSaving = true;
+    var okShot = await waitShot();
+    if(!okShot){ shotSaving = false; showToast('الصورة لسه بتجهّز أو مش قادر أجهّزها، جرّب تاني'); return; }
+    var capCanvas = shotCanvas, capSize = shotCanvasSize;
+    shotBlob(capCanvas, function(b){
+      shotSaving = false;
       if(!b){ showToast('مش قادر أجهّز الصورة، جرّب تاني'); return; }
       try{
         var url = URL.createObjectURL(b);
         var a = document.createElement('a');
-        a.href = url; a.download = shotName(shotCanvasSize);
+        a.href = url; a.download = shotName(capSize);
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
         showToast('الصورة اتحفظت');
@@ -8986,11 +9220,16 @@
     });
   }
   async function shareShot(){
-    await waitShot();
-    shotBlob(async function(b){
+    if(shotSaving) return;
+    shotSaving = true;
+    var okShot2 = await waitShot();
+    if(!okShot2){ shotSaving = false; showToast('الصورة لسه بتجهّز أو مش قادر أجهّزها، جرّب تاني'); return; }
+    var capCanvas2 = shotCanvas, capSize2 = shotCanvasSize;
+    shotBlob(capCanvas2, async function(b){
+      shotSaving = false;
       if(!b){ showToast('مش قادر أجهّز الصورة، جرّب تاني'); return; }
       try{
-        var file = new File([b], shotName(shotCanvasSize), { type: 'image/png' });
+        var file = new File([b], shotName(capSize2), { type: 'image/png' });
         if(navigator.canShare && navigator.canShare({ files: [file] })){
           await navigator.share({ files: [file], title: 'ملخص مذاكرتي' });
           return;
@@ -9009,7 +9248,7 @@
     // request is the one that paints.
     var gen = ++shotGen;
     var want = shotSize;
-    if(shotBusy) return;
+    if(shotBusy) return false;
     shotBusy = true;
     var box = document.getElementById('shotPrev');
     if(box) box.innerHTML = '<span>بجهّز الصورة…</span>';
@@ -9029,10 +9268,13 @@
         gen = shotGen;
         want = shotSize;
       }
+      shotBusy = false;
+      return true;
     }catch(e){
       if(box) box.innerHTML = '<span>مش قادر أجهّز الصورة، جرّب تاني</span>';
+      shotBusy = false;
+      return false;
     }
-    shotBusy = false;
   }
   function copySummary(st, cmp, stk, kind){
     var txt = summaryText(st, cmp, stk, kind);
@@ -9143,6 +9385,7 @@
       state = load();
       if(state && !state.active && lastAction.act){
         state.active = lastAction.act;
+        state.active.upd = STORAGE.updNow();
         save(state);
         warnShownFor = null;
         hideToast();
@@ -9200,7 +9443,7 @@
   // every visibility edge and every pageshow rebuilt the screen. Now it repaints
   // only when something the screen shows has actually moved.
   function refreshIfStale(){
-    if(sheetOpen()) return;
+    if(sheetOpen()){ pendingRemoteRefresh = true; return; }
     var now = Date.now();
     var k = dayKey(now);
     var wasHiddenLong = hiddenAt && (now - hiddenAt) > 60000;
@@ -9258,7 +9501,7 @@
   setInterval(function(){
     if(document.hidden) return;
     var k = dayKey(Date.now());
-    if(k !== lastSeenDay){ lastSeenDay = k; refreshIfStale(); }
+    if(k !== lastSeenDay){ if(sheetOpen()){ pendingRemoteRefresh = true; } else { lastSeenDay = k; refreshIfStale(); } }
   }, 30000);
 
   /* ---------- M-03: manifest shortcuts ---------- */
@@ -10621,9 +10864,17 @@
       var ru = rollupRebuild(st), fromRollup = 0, k;
       for(k in ru.days) fromRollup += (ru.days[k].sessBySubj && ru.days[k].sessBySubj.s1) || 0;
       var ps = periodStats(st, t0, addDays(t0, 2), Date.now());
-      var fromScan = ps.study.subjCount.s1 || 0;
-      add('cross-midnight-count', fromRollup === fromScan && fromScan === 1,
-        'one 23:00-01:00 session: the day rollup counts ' + fromRollup + ', the direct scan counts ' + fromScan);
+      var fromScan = ps.study.startedSubjCount.s1 || 0;
+      var d2 = periodStats(st, addDays(t0, 1), addDays(t0, 2), Date.now());
+      var rw2 = rollupWindow(ru, addDays(t0, 1), addDays(t0, 2));
+      var ok2 = d2.study.ms === HOUR && d2.study.startedCount === 0 && d2.study.count === 1 &&
+        (d2.study.subjCount.s1 || 0) === 1 && (d2.study.startedSubjCount.s1 || 0) === 0 &&
+        d2.avg === HOUR && d2.study.longest === HOUR &&
+        rw2.studyMs === HOUR && rw2.startedSessions === 0 && rw2.longest === HOUR;
+      add('cross-midnight-count', fromRollup === fromScan && fromScan === 1 && ok2,
+        'one 23:00-01:00 session: started count rollup ' + fromRollup + ' scan ' + fromScan +
+        '; day 2 clipped ' + Math.round(d2.study.ms / 60000) + 'د, started ' + d2.study.startedCount +
+        ', overlapping ' + d2.study.count + ', avg ' + Math.round(d2.avg / 60000) + 'د');
     });
 
     // C03: a day opened from the week strip counts the part of a crossing
@@ -11527,12 +11778,12 @@
     // --- tick-idle: a screen with no live element runs no ticker ---
     (function(){
       var saved = screen;
-      screen = 'subjects';
+      screen = 'settings';
       var off = tickCanPaint();
-      screen = 'stats';
+      screen = 'subjects';
       var on = tickCanPaint();
       screen = saved;
-      add('tick-idle', off === false && on === true, 'subjects screen paints nothing (' + off + '), statistics screen does (' + on + ')');
+      add('tick-idle', off === false && on === true, 'settings screen paints nothing (' + off + '), subjects screen ticks its live total (' + on + ')');
     })();
 
     // --- sessions-window: 5,000 records, one screen, bounded rows ---
@@ -11839,14 +12090,14 @@
         Math.round(b.study.ms / 60000) + 'د, started ' + b.study.startedCount);
     })();
 
-    // B-03: the divisor is calendar days that have finished
+    // C02: the divisor is elapsed calendar days including today, matching the total
     (function(){
       fresh();
       var now = new Date(2026, 11, 16, 14, 0).getTime();   // Wednesday
       var st = dayFix(2026, 11, [12, 13, 14, 15, 16], 60);
       var cmp = periodCompare(st, 'week', 0, now);
-      var ok = cmp.spanDays === 4 && cmp.avgDaily === Math.round(cmp.cur.study.ms / 4);
-      add('avg-daily-calendar', ok, 'week tab: ' + cmp.spanDays + ' finished day(s), total ' +
+      var ok = cmp.spanDays === 5 && cmp.avgDaily === Math.round(cmp.cur.study.ms / 5);
+      add('avg-daily-calendar', ok, 'week tab Wednesday: ' + cmp.spanDays + ' elapsed day(s) incl. today, total ' +
         Math.round(cmp.cur.study.ms / 60000) + 'د, average ' + Math.round(cmp.avgDaily / 60000) + 'د');
     })();
 
@@ -12010,8 +12261,79 @@
         { id: 'b', sid: 's1', s: new Date(2026, 11, 10, 10, 35).getTime(), e: new Date(2026, 11, 10, 11, 30).getTime() }] };
       var ov = findOverlaps(st);
       var clean = findOverlaps(dayFix(2026, 11, [10, 11], 30));
-      add('overlap-report', Math.round(ov.ms / 60000) === 25 && ov.recs === 2 && clean.recs === 0,
-        'two records share ' + Math.round(ov.ms / 60000) + 'د over ' + sesCount(ov.recs) + '; a clean state reports ' + clean.recs);
+      var stB = { v: SCHEMA, subjects: subj1(), sessions: [
+        { id: 'a', sid: 's1', s: new Date(2026, 11, 10, 10, 0).getTime(), e: new Date(2026, 11, 10, 11, 0).getTime() }],
+        breaks: [{ id: 'b', sid: null, s: new Date(2026, 11, 10, 10, 30).getTime(), e: new Date(2026, 11, 10, 10, 45).getTime() }],
+        active: { type: 'study', sid: 's1', s: Date.now() - 30 * 60000 } };
+      stB.sessions.push({ id: 'c', sid: 's1', s: Date.now() - 20 * 60000, e: Date.now() - 10 * 60000 });
+      var ovB = findOverlaps(stB);
+      add('overlap-report', Math.round(ov.ms / 60000) === 25 && ov.recs === 2 && clean.recs === 0 &&
+        Math.round(ovB.ms / 60000) === 25 && ovB.recs === 4,
+        'study/study share ' + Math.round(ov.ms / 60000) + 'د; study/break + live share ' +
+        Math.round(ovB.ms / 60000) + 'د over ' + ovB.recs + ' records; clean reports ' + clean.recs);
+    })();
+
+    // C02: F7 definitions — crossing session + 30m today averages 45m,
+    // started count 1, overlapping 2, longest clipped 60m; week longest 120m.
+    (function(){
+      fresh();
+      var d0 = new Date(2026, 11, 18, 0, 0).getTime();
+      var st = { v: SCHEMA, subjects: subj1(), breaks: [], active: null, sessions: [
+        { id: 'x', sid: 's1', s: new Date(2026, 11, 18, 23, 0).getTime(), e: new Date(2026, 11, 19, 1, 0).getTime() },
+        { id: 'y', sid: 's1', s: new Date(2026, 11, 19, 9, 0).getTime(), e: new Date(2026, 11, 19, 9, 30).getTime() }] };
+      var day2 = periodStats(st, addDays(d0, 1), addDays(d0, 2), new Date(2026, 11, 19, 21, 30).getTime());
+      var wk = periodStats(st, d0, addDays(d0, 2), new Date(2026, 11, 19, 21, 30).getTime());
+      var ru = rollupRebuild(st), rw = rollupWindow(ru, d0, addDays(d0, 2));
+      var ok = Math.round(day2.study.ms / 60000) === 90 && day2.study.startedCount === 1 &&
+        day2.study.count === 2 && Math.round(day2.avg / 60000) === 45 &&
+        Math.round(day2.study.longest / 60000) === 60 &&
+        Math.round(wk.study.longest / 60000) === 120 && Math.round(rw.longest / 60000) === 120;
+      add('c02-definitions', ok, 'day2 ' + Math.round(day2.study.ms / 60000) + 'د started ' + day2.study.startedCount +
+        ' overlapping ' + day2.study.count + ' avg ' + Math.round(day2.avg / 60000) + 'د longest ' +
+        Math.round(day2.study.longest / 60000) + 'د; two-day longest scan ' + Math.round(wk.study.longest / 60000) +
+        'د rollup ' + Math.round(rw.longest / 60000) + 'د');
+    })();
+
+    // C02: period comparison is wall-clock like-for-like across DST.
+    (function(){
+      fresh();
+      var now = new Date(2026, 3, 24, 12, 0).getTime();
+      var st = { v: SCHEMA, subjects: subj1(), breaks: [], active: null, sessions: [
+        { id: 'a', sid: 's1', s: new Date(2026, 3, 23, 11, 30).getTime(), e: new Date(2026, 3, 23, 11, 50).getTime() },
+        { id: 'b', sid: 's1', s: new Date(2026, 3, 23, 12, 10).getTime(), e: new Date(2026, 3, 23, 12, 30).getTime() }] };
+      var cmp = periodCompare(st, 'day', 0, now);
+      add('c02-dst-compare', Math.round(cmp.prev.study.ms / 60000) === 20,
+        '24 Apr noon compares to 12:00 yesterday: prev ' + Math.round(cmp.prev.study.ms / 60000) + 'د (20د expected)');
+    })();
+
+    // C04: a 45-second record is a record; a nonexistent local time is
+    // flagged, never silently shifted; a repeated hour keeps its occurrence.
+    (function(){
+      var gap = localInstant(2026, 3, 24, 0, 30, null);
+      var gd = new Date(gap.ms);
+      var gapOk = gap.gap === true || (gd.getHours() === 0 && gd.getMinutes() === 30);
+      var orig = new Date(2026, 11, 10, 10, 0).getTime();
+      var rep2 = localInstant(2026, 11, 10, 10, 0, orig);
+      add('interval-45s-dst', gapOk && rep2.ms === orig && !rep2.gap,
+        'gap flagged or exact: ' + gap.gap + '; ordinary time round-trips: ' + (rep2.ms === orig));
+    })();
+
+    // C01: the newer active edit wins the merge, not the later start.
+    (function(){
+      var a = STORAGE.emptyState(), b = STORAGE.emptyState();
+      a.active = { type: 'study', sid: 's1', s: 100000, upd: 900000, note: 'newer edit' };
+      b.active = { type: 'study', sid: 's1', s: 500000, upd: 600000, note: 'later start' };
+      var m = mergeStates(a, b);
+      add('active-merge-stamp', !!m.active && m.active.note === 'newer edit',
+        'merge kept: ' + (m.active ? m.active.note : 'none'));
+    })();
+
+    // C05: shot size buttons expose pressed state.
+    (function(){
+      var btns = document.querySelectorAll('[data-shot]');
+      var ok = btns.length === 2;
+      for(var i = 0; i < btns.length; i++) if(!btns[i].hasAttribute('aria-pressed')) ok = false;
+      add('shot-aria-pressed', ok, btns.length + ' size button(s) with aria-pressed');
     })();
 
     // A-04: every percentage the user reads is an isolated left-to-right run.

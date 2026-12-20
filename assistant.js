@@ -1284,11 +1284,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // started, so «كام مره ذاكرت رياضيات النهارده؟» and «كام جلسه النهارده؟»
       // count the same way — a 23:00-01:00 session is yesterday's, and the time
       // row still shows the minutes that fell in today.
-      var cnt = 0, si3;
-      for(si3 = 0; si3 < st.sessions.length; si3++){
-        var sc = st.sessions[si3];
-        if(sc.sid === sub.id && sc.s >= W.from && sc.s < W.to) cnt++;
-      }
+      var cnt = (ps.study.startedSubjCount && ps.study.startedSubjCount[sub.id]) || 0;
       var sms = ps.study.bySubj[sub.id] || 0;
       r = bHead('count', 'مرات مذاكرة ' + sub.name, 'Sessions of ' + sub.name, deps.sesCount(cnt), ses2(cnt, true), W.label, W.labelEn);
       bRow(r, 'إجمالي الوقت', 'Total time', deps.fmtDur(sms), enDur(sms));
@@ -1946,11 +1942,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
        !bIn(t, ['هدف', 'اكتر ماده', 'اقل ماده', 'افضل يوم', 'اطول جلسه', 'توزيع', 'ترند', 'كام مره', 'كام جلسه'])){
       var dps = deps.periodStats(st, W.from, W.to, now);
       var dms = sub ? (dps.study.bySubj[sub.id] || 0) : dps.study.ms;
-      var dcnt = 0, dci;
-      for(dci = 0; dci < st.sessions.length; dci++){
-        var dcs = st.sessions[dci];
-        if(dcs.s >= W.from && dcs.s < W.to && (!sub || dcs.sid === sub.id)) dcnt++;
-      }
+      var dcnt = sub ? ((dps.study.startedSubjCount && dps.study.startedSubjCount[sub.id]) || 0) : dps.study.startedCount;
       r = bHead(sub ? 'subject-total' : 'total', W.label, W.labelEn, deps.fmtDur(dms), enDur(dms), sub ? sub.name : null, sub ? sub.name : null);
       if(dms > 0){
         bRow(r, 'الجلسات', 'Sessions', deps.sesCount(dcnt), ses2(dcnt, true));
@@ -1970,7 +1962,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var ims = ps.study.bySubj[sub.id] || 0;
       r = bHead('subject-total', W.label, W.labelEn, deps.fmtDur(ims), enDur(ims), sub.name, sub.name);
       if(ims > 0){
-        bRow(r, 'الجلسات', 'Sessions', deps.sesCount(ps.study.subjCount[sub.id] || 0), ses2(ps.study.subjCount[sub.id] || 0, true));
+        bRow(r, 'الجلسات', 'Sessions', deps.sesCount((ps.study.startedSubjCount && ps.study.startedSubjCount[sub.id]) || 0), ses2((ps.study.startedSubjCount && ps.study.startedSubjCount[sub.id]) || 0, true));
         bNote(r, deps.fmtDur(ims) + ' لـ ' + sub.name + ' في ' + W.basis + '.', enDur(ims) + ' for ' + sub.name + ' in ' + W.labelEn + '.');
       }else{
         bNote(r, 'مفيش مذاكرة مسجلة لـ ' + sub.name + ' في ' + W.basis + '.', 'Nothing logged for ' + sub.name + ' in ' + W.labelEn + '.');
@@ -2050,6 +2042,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
       for(k in ps.study.subjCount){
         bProvAdd(map, ps.study.subjCount[k], 'subjCount(' + k + ')');
         bProvAdd(map, deps.sesCount(ps.study.subjCount[k] || 0), 'subjCount(' + k + ')');
+      }
+      for(k in (ps.study.startedSubjCount || {})){
+        bProvAdd(map, ps.study.startedSubjCount[k], 'startedSubjCount(' + k + ')');
+        bProvAdd(map, deps.sesCount(ps.study.startedSubjCount[k] || 0), 'startedSubjCount(' + k + ')');
       }
     }
     win('day', 0, 'day');
@@ -2767,26 +2763,14 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // R3/C02: a session belongs to the day it started, in every count. The
     // subject figure was the clipped count, so «الجلسات» here and «كام مره»
     // gave two different answers for the same window.
-    var cnt = sub ? 0 : cur.study.startedCount;
-    if(sub){
-      for(var csi = 0; csi < st.sessions.length; csi++){
-        var cs = st.sessions[csi];
-        if(cs.sid === sub.id && cs.s >= per.from && cs.s < per.to) cnt++;
-      }
-    }
+    var cnt = sub ? ((cur.study.startedSubjCount && cur.study.startedSubjCount[sub.id]) || 0) : cur.study.startedCount;
     var headLabel = S(sub ? per.label : per.label, sub ? per.labelEn : per.labelEn);
     r.head = { label: headLabel, value: S(dur2(ms, false), dur2(ms, true)), unit: sub ? SR(sub.name) : null };
     if(ms > 0){
       r.lines.push({ k: S('الجلسات', 'Sessions'), v: S(ses2(cnt, false), ses2(cnt, true)) });
       // S2.4: the average divides clipped minutes by sessions overlapping the
       // window — the same definition as the avg branch.
-      var ovCnt = 0;
-      for(var ovi = 0; ovi < st.sessions.length; ovi++){
-        var ovs = st.sessions[ovi];
-        if(ovs.s < now && (!sub || ovs.sid === sub.id) && Math.min(ovs.e, per.to, now) > Math.max(ovs.s, per.from)) ovCnt++;
-      }
-      if(st.active && st.active.type === 'study' && (!sub || st.active.sid === sub.id) &&
-         Math.min(now, per.to) > Math.max(st.active.s, per.from)) ovCnt++;
+      var ovCnt = sub ? (cur.study.subjCount[sub.id] || 0) : cur.study.count;
       var avgSes = ovCnt > 0 ? Math.round(ms / ovCnt) : 0;
       if(avgSes) r.lines.push({ k: S('متوسط الجلسة', 'Average session'), v: S(dur2(avgSes, false), dur2(avgSes, true)) });
       // R3/C02: minutes from a session that started before the window are still
@@ -3204,7 +3188,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.13',
+    version: 'v24.8.14',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

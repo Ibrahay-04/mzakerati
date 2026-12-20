@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **The live build is v24.8.13** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
+- **The live build is v24.8.14** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so), served by GitHub Pages from `main`.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 160-case corpus.
-- **Four scripts and a service worker**: `index.html` (12,961 lines, 692 KB on disk), `assistant.js` (3,212), `storage.js` (580), `ui.js` (273), `sw.js` (186). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
+- **Four scripts and a service worker**: `index.html` (13,283 lines, 708 KB on disk), `assistant.js` (3,196), `storage.js` (581), `ui.js` (273), `sw.js` (186). No dependencies, no build step, no CI: the files in the repository are the files the site serves. The 620 KB target the v24 split was made against is no longer met: `index.html` passed it while the audit rounds were being fixed, and the honest number is above.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -187,10 +187,10 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 12,961 lines (692 KB) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
-| `storage.js` | 580 lines | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `index.html` | 13,283 lines (708 KB) | The shell, the CSS, every screen, the statistics, export and import, and the service worker registration. It owns the live app state. |
+| `storage.js` | 581 lines | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 273 lines | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 3,212 lines | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `assistant.js` | 3,196 lines | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 186 lines | The precache list, network-first navigation with a 2.5 second cap, stale-while-revalidate for assets, and the cache name. |
 | `manifest.webmanifest` | | Install metadata, the statistics shortcut, splash colours. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
@@ -308,7 +308,15 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.13**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.14**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.14: one definition per figure, on every screen
+
+- Cache `mzakerati-v24.8.14`: a statistics/screens round (S3). One count/average/longest semantics across the rollup, the direct scan, the statistics and sessions screens, and the assistant: minutes clipped to the window split at midnight, the session count a person reads is by start day, the average divides clipped minutes by sessions overlapping the window, and the longest is the longest clipped contribution. A 23:00–01:00 session plus 30 minutes today averages 45 minutes everywhere, and a week holding that session names 2 hours as its longest, rollup included — the boundary records are looked up at query time, so no rollup rebuild is needed.
+- The daily average divides by elapsed calendar days including today (the total includes today's minutes), and period comparison is wall-clock like-for-like across DST: noon on 24 April compares to 12:00 yesterday, not 11:00.
+- The subjects screen ticks its live total, a midnight repaint waits for an open sheet instead of painting behind it, the streak's current run never exceeds its best and crosses the threshold live, and the running timer carries a revision stamp so the newer edit — not the later start — wins a cross-tab merge.
+- Sessions headers, filters and search all sum the same clipped slices: a crossing session appears on both days with each day's part, day+subject totals name both, search counts distinct records, says it searches what is shown, and clearing it restores the exact filtered total.
+- Editing: a 45-second record saves, a nonexistent local time (spring-forward gap) is refused with an explanation instead of silently shifted, a repeated hour keeps the occurrence the record already had, an archived subject stays selectable with its pressed state, old records stay editable and deletable with no live subjects, ending a timer warns on overlap like any save, and the overlap report covers breaks and the running timer. The summary image waits for the chosen size, never delivers the previous picture, and its size buttons carry `aria-pressed`.
 
 ### v24.8.13: the assistant answers the question that was asked
 
