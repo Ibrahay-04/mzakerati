@@ -12344,9 +12344,10 @@
           try{
             var os = d.transaction(n, 'readonly').objectStore(n);
             var allReq = os.getAll(), keyReq = os.getAllKeys();
-            var vals = null, keys = null;
+            var vals = null, keys = null, counted = false;
             function maybe(){
-              if(vals === null || keys === null) return;
+              if(counted || vals === null || keys === null) return;
+              counted = true;
               var rows = [];
               for(var j = 0; j < keys.length; j++) rows.push([String(keys[j]), vals[j]]);
               rows.sort(function(a, b){ return a[0] < b[0] ? -1 : 1; });
@@ -12374,6 +12375,14 @@
     for(var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
     return text.length + ':' + h.toString(36);
   }
+  function dumpInfo(dump){
+    if(!dump) return 'no dump';
+    if(dump.__error) return 'error: ' + dump.__error;
+    if(dump.__absent) return 'absent';
+    var missing = [];
+    for(var k in dump) if(dump[k] && dump[k].__missing) missing.push(k);
+    return 'db v' + dump.__version + (missing.length ? ', missing ' + missing.join('+') : ', all stores present');
+  }
   function lsDump(){
     var o = {};
     try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i); o[k] = localStorage.getItem(k); } }catch(e){}
@@ -12383,7 +12392,7 @@
   function runDiagnostics(){
     if(diagRunning) return diagRunning;
     diagActive = true; diagPullWanted = false; diagSettingsWanted = false; diagLateWanted = false;
-    var lsBefore = null, restoreDb = null, globals0 = null, sigBefore = null, storeSigBefore = null;
+    var lsBefore = null, restoreDb = null, globals0 = null, sigBefore = null, storeSigBefore = null, dumpInfoBefore = '';
     // S1.1: a real pending edit lands first. Diagnostics never cancel it,
     // and every queued write drains before the scratch swap and again
     // before the real database is restored.
@@ -12394,6 +12403,7 @@
       return realDump();
     }).then(function(dump){
       sigBefore = dumpSig(dump);
+      dumpInfoBefore = dumpInfo(dump);
       return STORAGE.swapDb('mzakerati_diag');
     }).then(function(restore){
       restoreDb = restore;
@@ -12423,7 +12433,7 @@
         var lsAfter = lsDump(), lsSame = JSON.stringify(lsAfter) === JSON.stringify(lsBefore);
         var globalsSame = stateSig(store) === storeSigBefore;
         result.results.push({ name: 'diagnostics-pure', ok: !!sigBefore && sigBefore.indexOf('error:') !== 0 && sigBefore === sigAfter && lsSame && globalsSame,
-          detail: 'real store content ' + sigBefore + ' -> ' + sigAfter + ' · browser storage ' + (lsSame ? 'unchanged' : 'CHANGED') + ' · live globals ' + (globalsSame ? 'restored' : 'CHANGED') });
+          detail: 'real store content ' + sigBefore + ' -> ' + sigAfter + ' (' + dumpInfoBefore + ' -> ' + dumpInfo(after) + ') · browser storage ' + (lsSame ? 'unchanged' : 'CHANGED') + ' · live globals ' + (globalsSame ? 'restored' : 'CHANGED') });
         var p = 0;
         for(var i = 0; i < result.results.length; i++) if(result.results[i].ok) p++;
         diagRunning = null;
