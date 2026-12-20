@@ -1597,3 +1597,17 @@
   .lessonRow .lRev{color:var(--muted);font-size:var(--fs-sm);margin-top:6px}
   .lesBtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:var(--r-pill);background:var(--tile-strong);
     border:1px solid var(--line);color:var(--gold-ink);font-size:var(--fs-sm);font-weight:700;cursor:pointer;flex:none}
+  /* F1: exams — same row language as lessons/reviews, 44px actions,
+     countdown is text, never colour alone. */
+  .examRow{border:1px solid var(--line);border-radius:var(--r2);padding:12px;margin-top:10px;background:var(--tile)}
+  .examCard .examRow:first-of-type{margin-top:0}
+  .examRow .eTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .examRow .eTitle{flex:1 1 10rem;min-width:0;font-weight:650;overflow-wrap:anywhere}
+  .examRow .eWhen{color:var(--gold-ink);font-weight:700;font-size:var(--fs-sm)}
+  .examRow .eMeta{color:var(--muted);font-size:var(--fs-sm);margin-top:6px}
+  .examRow .eActs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .examRow .eActs button{min-height:44px;min-width:44px;padding:0 12px;border-radius:var(--r-pill);
+    background:var(--tile-strong);border:1px solid var(--line);color:var(--text);font-size:var(--fs-sm);font-weight:650;cursor:pointer}
+  .examRow .eActs button.danger{color:var(--red)}
+  .examPast{margin-top:14px}
+  .examPast summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:650;color:var(--muted)}

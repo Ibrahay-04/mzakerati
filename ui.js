@@ -29,7 +29,8 @@
           setTarget = app.setTarget, stopAll = app.stopAll, toggleBreak = app.toggleBreak, closeSheet = app.closeSheet,
           openStats = app.openStats, openSessions = app.openSessions, openSubjects = app.openSubjects,
           openGoalSheet = app.openGoalSheet, openSheet = app.openSheet, doExport = app.doExport,
-          openLessons = app.openLessons, startReview = app.startReview;   // F3
+          openLessons = app.openLessons, startReview = app.startReview,
+          openExams = app.openExams;   // F3/F1
       // the moved body reaches for deps.* in several places; the aliases above
       // are the same functions, so one name covers both spellings
       var deps = app;
@@ -221,6 +222,13 @@
         // F2: open the subject's lesson sheet; say so only if it opened.
         if(openLessons && c.sid){ openLessons(c.sid); return; }
         sayLang('مقدرتش أفتح الدروس دلوقتي.', 'I could not open the lessons just now.');
+        return;
+      }
+      if(c.op === 'exams'){
+        // F1: open the exams sheet (a subject's, or all); say so only if
+        // the door exists — the sheet itself is the announcement.
+        if(openExams){ openExams(c.sid || null); return; }
+        sayLang('مقدرتش أفتح الامتحانات دلوقتي.', 'I could not open exams just now.');
         return;
       }
       if(c.op === 'goal'){ deps.openGoalSheet(); return; }

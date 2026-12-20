@@ -1200,6 +1200,98 @@ window.MZK_ASSIST_FACTORY = function(deps){
 
   // one question in, one reasoned answer out, or null when the legacy path
   // already answers it correctly
+  // F1: exams, mirrored from the app's examPlan so the assistant and the
+  // sheet quote the same numbers. Defensive: a state without exams (an
+  // old fixture, a pre-F1 backup) reads as none saved.
+  function bExamDaysLeft(date, now){
+    var a = new Date(deps.midnight(now)), b = new Date(deps.midnight(date));
+    return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
+      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+  }
+  function bExamCountdown(daysLeft){
+    if(daysLeft <= 0) return 'النهاردة';
+    if(daysLeft === 1) return 'بكرة';
+    return 'فاضل ' + deps.dayCount(daysLeft);
+  }
+  function bUpcomingExams(st, now, sid){
+    var out = [];
+    ((st && st.exams) || []).forEach(function(e){
+      if(!e || e.sid === 'old-subject') return;
+      if(sid && e.sid !== sid) return;
+      var sub = (st.subjects || []).filter(function(x){ return x.id === e.sid; })[0];
+      if(!sub) return;
+      if(sub.archived && !sid) return;   // F1: archived only when asked by name
+      var dl = bExamDaysLeft(e.date, now);
+      if(dl < 0) return;
+      out.push({ exam: e, sub: sub, daysLeft: dl });
+    });
+    out.sort(function(a, b){
+      return a.exam.date - b.exam.date || a.exam.createdAt - b.exam.createdAt ||
+        (a.exam.id < b.exam.id ? -1 : 1);
+    });
+    return out;
+  }
+  function bExamPlan(st, e, now){
+    var daysLeft = bExamDaysLeft(e.date, now);
+    var plan = { daysLeft: daysLeft, kind: 'countdown', studiedMins: 0,
+      remainingMins: null, perDayMins: null, remainingLessons: null,
+      perDayLessons: null, status: null };
+    if(e.targetMins){
+      var to = Math.min(now, deps.addDays(e.date, 1));
+      var stats = deps.periodStats(st, e.planStart, to, now);
+      plan.kind = 'target';
+      plan.studiedMins = Math.floor(((stats.study.bySubj[e.sid] || 0)) / 60000);
+      plan.remainingMins = Math.max(0, e.targetMins - plan.studiedMins);
+      if(daysLeft > 0) plan.perDayMins = Math.ceil(plan.remainingMins / daysLeft);
+      var span = e.date - e.planStart, expected = 0;
+      if(span > 0) expected = e.targetMins * Math.max(0, Math.min(1, (now - e.planStart) / span));
+      if(expected <= 0) plan.status = plan.studiedMins > 0 ? 'ahead' : 'on';
+      else if(plan.studiedMins > expected * 1.1) plan.status = 'ahead';
+      else if(plan.studiedMins < expected * 0.9) plan.status = 'behind';
+      else plan.status = 'on';
+      return plan;
+    }
+    var sub = (st.subjects || []).filter(function(x){ return x.id === e.sid; })[0];
+    if(sub && sub.weeklyGoal){
+      plan.kind = 'weekly';
+      plan.remainingMins = Math.ceil(sub.weeklyGoal * daysLeft / 7);
+      if(daysLeft > 0) plan.perDayMins = Math.ceil(plan.remainingMins / daysLeft);
+      return plan;
+    }
+    var list = bLessonsOf(st, e.sid);
+    if(list.length){
+      var prog = bLessonProg(list);
+      plan.kind = 'lessons';
+      plan.remainingLessons = prog.total - prog.done;
+      if(daysLeft > 0) plan.perDayLessons = Math.ceil(plan.remainingLessons / daysLeft);
+    }
+    return plan;
+  }
+  function bExamStatusLabel(status){
+    return status === 'ahead' ? 'متقدم' : status === 'behind' ? 'متأخر شوية' : 'ماشي على الخطة';
+  }
+  // F1: word-for-word the app's examPlanLine, so both surfaces agree.
+  function bExamPlanLine(plan){
+    if(plan.kind === 'target'){
+      if(plan.daysLeft <= 0)
+        return plan.remainingMins > 0
+          ? 'فاضل ' + deps.fmtDur(plan.remainingMins * 60000) + ' من الهدف'
+          : 'وصلت لهدف الخطة';
+      if(plan.remainingMins <= 0) return 'وصلت لهدف الخطة · ' + bExamStatusLabel(plan.status);
+      return 'محتاج حوالي ' + deps.fmtDur(plan.perDayMins * 60000) + ' في اليوم · ' +
+        bExamStatusLabel(plan.status);
+    }
+    if(plan.kind === 'weekly' && plan.daysLeft > 0)
+      return 'محتاج حوالي ' + deps.fmtDur(plan.perDayMins * 60000) + ' في اليوم (من هدفك الأسبوعي)';
+    if(plan.kind === 'lessons'){
+      if(plan.remainingLessons <= 0) return 'خلصت دروس المادة';
+      if(plan.daysLeft <= 0) return 'فاضل ' + deps.lessonCount(plan.remainingLessons);
+      return 'فاضل ' + deps.lessonCount(plan.remainingLessons) + ' · حوالي ' +
+        deps.lessonCount(plan.perDayLessons) + ' في اليوم';
+    }
+    return '';
+  }
+
   function bNewAnswer(raw, st, now, ctx, knIn){
     var t = botNorm(raw + ' ' + botEn2Ar(raw));
     if(!t) return null;
@@ -1264,6 +1356,72 @@ window.MZK_ASSIST_FACTORY = function(deps){
         return amb2;
       }
       if(pm.partial.length === 1) sub = pm.partial[0].sub;
+    }
+
+    // ---- F1: exams ---------------------------------------------------------
+    // Before the untracked refusal (which lists «مواعيد الامتحانات»): an
+    // exam date/countdown is tracked now. The boundary stays narrow —
+    // grades, pages and sleep questions are NOT stolen, a method question
+    // («ازاي اذاكر للامتحان؟») stays a method question, and a plan question
+    // with no saved exam falls through to today's plan answer unchanged.
+    var examWord = bIn(t, ['امتحان', 'امتحانات', 'exam']);
+    var examRefusal = bIn(t, ['درجات', 'درجه', 'درجة', 'grade', 'grades',
+      'صفحه', 'صفحات', 'page', 'نوم', 'بنام', 'نمت', 'انام', 'sleep']);
+    var examPlanAsk = examWord && !examRefusal &&
+      bIn(t, ['اعمل ايه', 'اعمل إيه', 'خطه', 'خطة', 'اقترح', 'انظم', 'نظملي', 'plan']);
+    var examWhenAsk = examWord && !examRefusal && !examPlanAsk &&
+      bIn(t, ['امتى', 'امتي', 'اقرب', 'أقرب', 'فاضل', 'كام يوم', 'امتحاني', 'امتحاناتي', 'موعد', 'معاد']);
+    if(examWhenAsk || examPlanAsk){
+      var upExams = bUpcomingExams(st, now, sub ? sub.id : null);
+      // F1: a plan question with nothing saved keeps today's behaviour.
+      if(examPlanAsk && !upExams.length && !sub) upExams = bUpcomingExams(st, now, null);
+      if(!(examPlanAsk && !upExams.length)){
+        var r;
+        if(!upExams.length){
+          r = botReply('exams-none', 'stat');
+          var noneVal = sub ? 'لسه مسجلتش امتحان ل' + sub.name : 'لسه مسجلتش امتحانات';
+          r.head = { label: S('الامتحانات', 'Exams'), value: S(noneVal, 'No exams saved yet'), unit: null };
+          bNote(r, noneVal + '. ضيفه من «الامتحانات» في الشاشة الرئيسية وهتابع معاك العد والخطة.',
+            'No exams saved yet. Add one from Exams on the home screen.');
+          r.chips.push({ t: S('ضيف امتحان', 'Add an exam'), op: 'exams', sid: sub ? sub.id : null });
+          r.slots = { period: 'all', subject: sub ? sub.id : null };
+          return r;
+        }
+        var first = upExams[0];
+        var ties = upExams.filter(function(x){ return x.exam.date === first.exam.date; });
+        var intent = examPlanAsk ? 'exam-plan' : (sub ? 'exam-countdown' : 'exam-next');
+        r = botReply(intent, 'stat');
+        var firstName = first.sub.name + (first.exam.title ? ' · ' + first.exam.title : '');
+        r.head = { label: S(sub ? 'امتحان ' + sub.name : (ties.length > 1 ? 'اقرب امتحانات' : 'اقرب امتحان'),
+                            sub ? 'Exam: ' + sub.name : 'Next exam'),
+          value: S(bExamCountdown(first.daysLeft), first.daysLeft + ' day(s) left'),
+          unit: S(firstName, firstName) };
+        var shownEx = (sub || examPlanAsk ? upExams.slice(0, 3) : upExams.slice(0, 5));
+        for(var exi = 0; exi < shownEx.length; exi++){
+          var it = shownEx[exi];
+          var planLine = bExamPlanLine(bExamPlan(st, it.exam, now));
+          bRow(r, it.sub.name + (it.exam.title ? ' · ' + it.exam.title : ''),
+            it.sub.name + (it.exam.title ? ' · ' + it.exam.title : ''),
+            deps.fmtDayShort(it.exam.date) + ' · ' + bExamCountdown(it.daysLeft) +
+              (planLine ? ' · ' + planLine : ''),
+            enDate(it.exam.date) + ' · ' + it.daysLeft + ' day(s) left');
+        }
+        var firstPlan = bExamPlanLine(bExamPlan(st, first.exam, now));
+        var note = 'امتحان ' + firstName + ' يوم ' + deps.fmtDayLong(first.exam.date) +
+          '، ' + bExamCountdown(first.daysLeft) + '.' +
+          (firstPlan ? ' ' + firstPlan + '.' : '') +
+          (ties.length > 1 && !sub ? ' وفي ' + ties.length + ' امتحانات في نفس اليوم.' : '') +
+          (first.sub.archived ? ' المادة دي مؤرشفة، فالامتحان مش بيظهر في الشاشة الرئيسية.' : '');
+        bNote(r, note, 'Next exam: ' + firstName + ', ' + first.daysLeft + ' day(s) left.');
+        if(examPlanAsk && !first.sub.archived)
+          r.chips.push({ t: S('ابدأ ' + first.sub.name, 'Start ' + first.sub.name),
+            op: 'start', sid: first.sub.id });
+        r.chips.push({ t: S('افتح الامتحانات', 'Open exams'), op: 'exams',
+          sid: sub ? sub.id : null });
+        r.slots = { period: 'all',
+          subject: sub ? sub.id : (ties.length > 1 ? null : first.sub.id) };
+        return r;
+      }
     }
 
     // ---- F3: spaced reviews ----------------------------------------------
@@ -3143,7 +3301,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // F2: lesson progress is the new engine's, like the refusal it replaces.
     'lessons-progress': 'new', 'lessons-remaining': 'new', 'lessons-summary': 'new',
     // F3: the review queue and next-review answers are the new engine's.
-    'reviews-today': 'new', 'review-next': 'new'
+    'reviews-today': 'new', 'review-next': 'new',
+    // F1: exam countdown/plan answers are the new engine's, like the
+    // refusal they replace.
+    'exam-next': 'new', 'exam-countdown': 'new', 'exam-plan': 'new', 'exams-none': 'new'
   };
   // The key a reply is routed by: the intent, plus the period when the intent
   // itself is split between the engines.
@@ -3337,6 +3498,33 @@ window.MZK_ASSIST_FACTORY = function(deps){
           rles('r7', 'q9', 'الحضارة', 'done', 1024, 0, deps.addDays(t0, -5))
         ] };
     }
+    // F1: exams — a tie for nearest (physics target plan + chemistry
+    // lessons plan), a weekly-derived math exam, an archived history exam
+    // that stays out of «اقرب امتحان», and a past biology exam.
+    if(kind === 'F14'){
+      var A9d = { id: 'q9', name: 'تاريخ', color: '#999999', goal: null, weeklyGoal: null, archived: true };
+      var ex = function(id, sid, inDays, title, target, planBack){
+        return { id: id, sid: sid, date: deps.addDays(t0, inDays), title: title,
+          targetMins: target, planStart: deps.addDays(t0, -planBack),
+          createdAt: deps.addDays(t0, -planBack), upd: deps.addDays(t0, -planBack) };
+      };
+      var cles = function(id, title, status, ord){
+        return { id: id, sid: 'q3', title: title, status: status, ord: ord,
+          createdAt: t0, upd: t0, doneAt: status === 'done' ? t0 : null };
+      };
+      return { v: 5, subjects: [S1, S2, S3, S4, A9d], active: null, breaks: [],
+        sessions: [rec('e1', 'q2', [2, 10, 60]), rec('e2', 'q1', [0, 16, 60]),
+                   rec('e3', 'q2', [0, 18, 40])],
+        lessons: [cles('c1', 'الذرة', 'done', 1024), cles('c2', 'الروابط', 'doing', 2048),
+                  cles('c3', 'الأحماض', 'todo', 3072), cles('c4', 'القواعد', 'todo', 4096)],
+        exams: [
+          ex('x1', 'q2', 7, '', 600, 7),
+          ex('x2', 'q3', 7, 'نص السنة', null, 7),
+          ex('x3', 'q1', 20, '', null, 0),
+          ex('x4', 'q9', 3, '', 300, 4),
+          ex('x5', 'q4', -2, '', 120, 9)
+        ] };
+    }
     if(kind === 'F11') return { v: 2, subjects: [S1], active: null, breaks: [],
       sessions: [rec('s1', 'q1', [5, 10, 60]), rec('s2', 'q1', [4, 10, 60]), rec('s3', 'q1', [3, 10, 60])] };
     var out = { v: 2, subjects: [S1, S2, S3, S4], active: null,
@@ -3355,7 +3543,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     out.breaks.sort(function(a, b){ return a.s - b.s; });
     return out;
   }
-  // S2.5/F3: 175 cases. Every case (and every sequence turn) declares
+  // S2.5/F1: 184 cases. Every case (and every sequence turn) declares
   // intent, period (kind[:offset]) and subject (null asserts none), and the
   // exact chips as {op, sid, mins}. The diagnostics runner fails a case that
   // is missing any of those fields, an unknown fixture, or any xfail.
@@ -3421,7 +3609,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "my streak", "fx": "F1", "intent": "current-streak", "period": "all", "subject": null, "chips": [], "contains": ["السلسلة"]},
     {"q": "start math", "fx": "F1", "intent": "start", "period": "day", "subject": "q1", "chips": [{"op": "start", "sid": "q1", "mins": null}, {"op": "target", "sid": "q1", "mins": 25}], "contains": ["رياضيات"]},
     {"fx": "F1", "turns": [{"q": "ذاكرت رياضيات امبارح؟", "intent": "subject-total", "period": "day:-1", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "وكم الاسبوع ده؟", "intent": "subject-total", "period": "week", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}, {"q": "وامبارح؟", "intent": "subject-total", "period": "day:-1", "subject": "q1", "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}]}]},
-    {"q": "امتحان الرياضيات امتى؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["مواعيد الامتحانات"], "notContains": ["ساعة"]},
+    {"q": "امتحان الرياضيات امتى؟", "fx": "F1", "intent": "exams-none", "period": "all", "subject": "q1", "chips": [{"op": "exams", "sid": "q1", "mins": null}], "contains": ["لسه مسجلتش امتحان لرياضيات"], "notContains": ["مواعيد الامتحانات"]},
     {"q": "كام ساعه نمت امبارح؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["النوم"]},
     {"q": "قريت كام صفحه النهارده؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["عدد الصفحات"]},
     {"q": "درجاتي في الرياضيات؟", "fx": "F1", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}]},
@@ -3534,7 +3722,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "امتى مراجعة درس الكسور؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q1", "chips": [{"op": "lessons", "sid": "q1", "mins": null}], "contains": ["الكسور", "خلصت مراجعاته"]},
     {"q": "امتى مراجعة درس الذرة؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}], "contains": ["الذرة", "26 ديسمبر"], "notContains": ["مستحقة"]},
     {"q": "امتى مراجعة درس الروابط؟", "fx": "F13", "intent": "review-next", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}], "contains": ["الروابط", "واقفة"]},
-    {"q": "ايه التكرار المتباعد؟", "fx": "F13", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["راجع", "3 مراجعة مستحقة النهاردة", "الحركة"]}
+    {"q": "ايه التكرار المتباعد؟", "fx": "F13", "intent": "method", "period": "day", "subject": null, "chips": [{"op": "start", "sid": "q1", "mins": null}], "contains": ["راجع", "3 مراجعة مستحقة النهاردة", "الحركة"]},
+    {"q": "ايه اقرب امتحان؟", "fx": "F14", "intent": "exam-next", "period": "all", "subject": null, "chips": [{"op": "exams", "sid": null, "mins": null}], "contains": ["فيزياء", "كيميا", "فاضل 7 أيام", "2 امتحانات في نفس اليوم"], "notContains": ["تاريخ"]},
+    {"q": "فاضل قد ايه على امتحان فيزياء؟", "fx": "F14", "intent": "exam-countdown", "period": "all", "subject": "q2", "chips": [{"op": "exams", "sid": "q2", "mins": null}], "contains": ["فاضل 7 أيام", "محتاج حوالي 1س 12د في اليوم", "متأخر شوية"]},
+    {"q": "امتحاني امتى؟", "fx": "F6", "intent": "exams-none", "period": "all", "subject": null, "chips": [{"op": "exams", "sid": null, "mins": null}], "contains": ["لسه مسجلتش امتحانات"]},
+    {"q": "امتحان كيميا بعد اسبوع اعمل ايه؟", "fx": "F14", "intent": "exam-plan", "period": "all", "subject": "q3", "chips": [{"op": "start", "sid": "q3", "mins": null}, {"op": "exams", "sid": "q3", "mins": null}], "contains": ["كيميا", "فاضل 7 أيام", "فاضل 3 دروس", "نص السنة"]},
+    {"q": "درجاتي في امتحان فيزياء؟", "fx": "F14", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["الدرجات"], "notContains": ["فاضل 7 أيام"]},
+    {"q": "قريت كام صفحه قبل امتحان فيزياء؟", "fx": "F14", "intent": "honest", "period": "all", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null}], "contains": ["عدد الصفحات"], "notContains": ["فاضل 7 أيام"]},
+    {"q": "امتحان تاريخ امتى؟", "fx": "F14", "intent": "exam-countdown", "period": "all", "subject": "q9", "chips": [{"op": "exams", "sid": "q9", "mins": null}], "contains": ["تاريخ", "فاضل 3 أيام", "مؤرشفة"]},
+    {"q": "امتحان رياضيات امتى؟", "fx": "F14", "intent": "exam-countdown", "period": "all", "subject": "q1", "chips": [{"op": "exams", "sid": "q1", "mins": null}], "contains": ["فاضل 20 يوم", "محتاج حوالي", "هدفك الأسبوعي"]},
+    {"q": "امتحان فيزياء امتى؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null}, {"op": "ask", "sid": "p2", "mins": null}], "contains": ["تقصد أنهي مادة"]}
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -3558,7 +3755,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.18',
+    version: 'v24.8.19',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }
