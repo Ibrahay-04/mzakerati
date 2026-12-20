@@ -11989,12 +11989,20 @@
     (function(){
       var res = withScreen('stats', function(){
         var lbl = document.querySelector('.avgLine span');
+        var bars = document.querySelector('.bars');
         var cols = document.querySelectorAll('.bars .col');
-        if(!lbl) return { hit: -1, cols: cols.length };
-        var lr = lbl.getBoundingClientRect(), hits = 0;
+        if(!lbl || !bars) return { hit: -1, cols: cols.length };
+        var lr = lbl.getBoundingClientRect(), br = bars.getBoundingClientRect(), hits = 0;
         for(var i = 0; i < cols.length; i++){
           var cr = cols[i].getBoundingClientRect();
-          if(lr.left < cr.right - 1 && lr.right > cr.left + 1 && lr.top < cr.bottom - 1 && lr.bottom > cr.top + 1) hits++;
+          // Only the part of a column the scroll box actually paints can sit
+          // under the label: getBoundingClientRect reports the unclipped
+          // layout box, so an overflowing column "intersected" the gutter
+          // label on paper while being clipped away on screen.
+          var left = Math.max(cr.left, br.left), right = Math.min(cr.right, br.right);
+          var top = Math.max(cr.top, br.top), bottom = Math.min(cr.bottom, br.bottom);
+          if(right - left > 1 && bottom - top > 1 &&
+             lr.left < right - 1 && lr.right > left + 1 && lr.top < bottom - 1 && lr.bottom > top + 1) hits++;
         }
         return { hit: hits, cols: cols.length };
       });
