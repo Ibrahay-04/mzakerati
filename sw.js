@@ -22,7 +22,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.8.11';
+var CACHE = 'mzakerati-v24.8.12';
 var ASSETS = [
   './',
   './index.html',
@@ -59,12 +59,6 @@ function isShellNav(url){
   return p === scope || p === scope + 'index.html';
 }
 
-function putInCache(req, res){
-  if(!res) return Promise.resolve();
-  if(!(res.status === 200 || res.type === 'opaque')) return Promise.resolve();
-  var copy = res.clone();
-  return caches.open(CACHE).then(function(c){ return c.put(req, copy); }).catch(function(){});
-}
 
 self.addEventListener('install', function(e){
   // D-11: on a first visit nothing controls the page, so a worker that waits
@@ -156,11 +150,12 @@ self.addEventListener('fetch', function(e){
         // network is the only source, and a bad response is not the app.
         return fetch(req).then(function(res){
           if(res && res.status === 200 && res.type === 'basic') return res;
-          return caches.match('./index.html').then(function(shell){
-            return shell || res || Response.error();
-          });
+          return res || Response.error();
         }).catch(function(){
-          return caches.match('./index.html').then(function(shell){ return shell || Response.error(); });
+          // S1.6: never answer from another version's cache. A shell from a
+          // different release paired with this worker's scripts is exactly
+          // the mixed-version page the cache-first rule exists to prevent.
+          return Response.error();
         });
       })
     );
@@ -174,13 +169,17 @@ self.addEventListener('fetch', function(e){
     caches.open(CACHE).then(function(c){ return c.match(req, { ignoreSearch: true }); }).then(function(hit){
       if(hit) return hit;
       return fetch(req).then(function(res){
-        putInCache(req, res);
+        // Do not write a network answer into this version's cache: after a
+        // deploy it may belong to the next release, and caching it here
+        // would pair it with this shell on the next load.
         return res;
       }).catch(function(){
         // v24: a script request is never answered with the HTML shell. The
         // shell would parse as JavaScript and throw; Response.error() lets the
         // page's own guard deal with a module that did not arrive.
-        return req.destination === 'script' ? Response.error() : caches.match('./index.html');
+        if(req.destination && req.destination !== 'document') return Response.error();
+        return caches.open(CACHE).then(function(c){ return c.match('./index.html'); })
+          .then(function(shell){ return shell || Response.error(); });
       });
     })
   );
