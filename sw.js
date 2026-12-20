@@ -21,13 +21,17 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.8.15';
+var CACHE = 'mzakerati-v24.8.16';
 var ASSETS = [
   './',
   './index.html',
+  './styles.css',
   './storage.js',
   './assistant.js',
   './ui.js',
+  './app.js',
+  './pwa.js',
+  './lang.js',
   './manifest.webmanifest',
   './icon.svg',
   './icon-180.png',
@@ -47,7 +51,7 @@ var ASSETS = [
 
 // A13: the files without which there is no app. If one of them cannot be
 // cached, the install fails and the healthy old cache stays exactly where it is.
-var CORE = ['./index.html', './storage.js', './assistant.js', './ui.js', './manifest.webmanifest'];
+var CORE = ['./index.html', './styles.css', './storage.js', './assistant.js', './ui.js', './app.js', './pwa.js', './lang.js', './manifest.webmanifest'];
 // A13: the shell is only ever stored for the app's own navigation target. A 200
 // from some other page inside the scope used to overwrite ./index.html.
 // R1.8: the scope root and its index only. Any other path ending in a slash is
