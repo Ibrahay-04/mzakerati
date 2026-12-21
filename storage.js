@@ -607,6 +607,15 @@
             // session after a reload still advances the ladder. It means
             // nothing without its lesson link.
             if(at === 'study' && live.lid && a.rev === 1) live.rev = 1;
+            // ST-7: a break carries the interrupted sitting's context.
+            if(at === 'break'){
+              if(typeof a.rlid === 'string' && a.rlid && a.rlid.length <= 24)
+                live.rlid = renamedLid[a.rlid] || a.rlid;
+              if(typeof a.rnote === 'string' && a.rnote.trim()) live.rnote = a.rnote.trim().slice(0, 40);
+              var rtg2 = numOrNull(a.rtarget, 1, 600);
+              if(rtg2) live.rtarget = rtg2;
+              if(live.rlid && a.rrev === 1) live.rrev = 1;
+            }
             // DI-15: the timer instance id rides the active record so two
             // tabs closing the same timer mint the same closed-record id.
             if(typeof a.iid === 'string' && a.iid && a.iid.length <= 24) live.iid = a.iid;

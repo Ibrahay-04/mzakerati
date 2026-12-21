@@ -70,7 +70,7 @@ After the first load in which the service worker finishes installing, it works w
 ### Tracking
 
 - **One tap to start, one to save.** The subject you studied last is always one tap away, so the common case costs nothing.
-- **A session can carry a note and a target.** Notes have quick chips (review, problem solving, lecture, summary, practice). A target in minutes chimes once when it is reached and posts a notification if notifications are allowed. The screen is kept awake while a session runs.
+- **A session can carry a note and a target.** Notes have quick chips (review, problem solving, lecture, summary, practice). A target in minutes chimes once when it is reached and posts a notification if notifications are allowed; a one-shot timer is armed for the target instant, but if the phone is locked or the app is closed the alert can still be delayed until you return, depending on the device — no web app can promise otherwise. The screen is kept awake while a session runs. Taking a break does not end the sitting: resume restores the lesson, the note and the target (the target restarts per segment).
 - **Forgot to stop it?** Fix the end time afterwards from the end-time sheet, or log the whole session after the fact with its start and end. Nothing is lost, and nothing is guessed.
 - **A clash is caught before it is saved.** A manually entered or edited interval is checked against every record and the running timer, and saving over a clash takes a second, deliberate press. Imported overlaps are reported on the data card instead of being silently summed.
 - **Breaks are measured, not guessed.** Break minutes are tracked beside study time and reported as rest per hour of study, so a long day is not mistaken for a long day of work.
@@ -144,12 +144,14 @@ These are properties of the design, not settings: there is nothing to switch on,
 - **The record is per browser on that device.** A different browser, or a private window, starts empty.
 - **Arabic only, right to left.** English was removed completely in v20.
 - **The assistant answers only from the numbers it has.** With an empty store it says so instead of naming a figure.
+- **A target alert is not guaranteed in the background.** It is armed with a timer for the target instant; where the operating system suspends the page, it fires on return instead. Locking the phone for one minute on a real device is the test that decides what a given phone does.
+- **Clock jumps are corrected, sleep is not a jump.** The open timer slides with a wall-clock jump (and the correction is stamped so another tab cannot revert it); whether `performance.now()` pauses during sleep is device behaviour, re-anchored across every visibility edge.
 
 ## Where it stands now
 
-- **This build is v24.8.27** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.28** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 197-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,617 lines, 100,096 bytes), `app.js` (15,560 lines, 844,564 bytes), `assistant.js` (3,996 lines, 293,320 bytes), `storage.js` (792 lines, 42,497 bytes), `ui.js` (349 lines, 19,381 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (192 lines, 8,654 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (212 lines, 18,093 bytes on disk), `styles.css` (1,617 lines, 100,096 bytes), `app.js` (16,083 lines, 875,553 bytes), `assistant.js` (3,996 lines, 293,374 bytes), `storage.js` (801 lines, 43,015 bytes), `ui.js` (349 lines, 19,381 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (192 lines, 8,654 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -173,7 +175,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.27. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.28. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -187,18 +189,18 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 210 lines (17,824 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
+| `index.html` | 212 lines (18,093 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
 | `styles.css` | 1,617 lines (100,096 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 15,560 lines (844,564 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `app.js` | 16,083 lines (875,553 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
-| `storage.js` | 792 lines (42,497 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `storage.js` | 801 lines (43,015 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 349 lines (19,381 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 3,996 lines (293,320 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `assistant.js` | 3,996 lines (293,374 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 192 lines (8,654 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
-| `README.md` | 597 lines (83,981 bytes) | This page. |
+| `README.md` | 632 lines (98,701 bytes) | This page. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -248,7 +250,8 @@ The state, schema 4:
   exams:    [{ id, sid, date, title, targetMins: 1..100000|null,
                planStart, createdAt, upd }],
   active:   { type: 'study'|'break', sid, s,
-              target?: 1..600, targetHit?: bool, note?, lid?, rev?: 1 } | null,
+              target?: 1..600, targetHit?: bool, note?, lid?, rev?: 1,
+              rlid?, rnote?, rtarget?: 1..600, rrev?: 1 } | null,
   clearedAt: number
 }
 ```
@@ -322,7 +325,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.27**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.28**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.28: statistics, calendar, timer and live-UI batch (audit of v24.8.26, batch 2 of 6)
+
+- Cache `mzakerati-v24.8.28`: future records no longer leak into derived figures — the streak's best/days come from the same now-clipped day map as current (and the five-minute threshold cache bit reads clipped today, so crossing it live moves the streak even with a future record tonight); sessions rows, search totals and day headers cap slices at now, so a future-ending record shows only its elapsed part and a tomorrow-only record does not appear today; the overlap report clips every record at now and drops future-only ones (the pair list is capped at 500 and labelled, the minutes/records figures stay exact). Sessions count by start day like statistics (minutes still slice across midnight), the running row obeys the subject/day/overlap filter and search, and its minutes tick inside the screen total and day header. A break keeps the sitting: lesson link, note and target ride on the break timer (`rlid`/`rnote`/`rtarget`, inside canon 5 whenever present; the target restarts per segment, and the review marker crosses only when the segment was too short to have advanced the ladder) and resume restores them, including after a reload or a backup round-trip. The target alert is armed with a one-shot timeout for the target instant, with the background limitation stated in the sheet and above; the statistics hero ticks on الكل and on past periods the live session overlaps; fixed-clock callers (diagnostics, corpus) get live minutes as of their own `now`, and accumulator items carry `lid`. Target/goal numbers are strict integers with field-associated errors (`40.5`, `-5`, Arabic-Indic digits and `1e3` are refused and the existing value is untouched), an already-passed target announces itself, and fixing an end time refuses a future end and confirms a sub-15-second record explicitly. A clock-slide correction stamps `upd`; the wake lock is synced from every screen render and re-acquired after a system release; the live note flushes on pagehide/hidden. Eight `b2-*` diagnostics checks added. Statistics definitions, DB v4 and schema/canon 5 unchanged; old backups still import, and a backup carrying a resume stash is refused by older builds (the one-way door).
 
 ### v24.8.27: data-integrity batch (audit of v24.8.26, batch 1 of 6)
 
