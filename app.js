@@ -78,7 +78,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.29';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.30';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -879,8 +879,16 @@
   }
   function revPrevOf(l){
     return { revStep: revStepOf(l), revDue: revDueOf(l),
+      revDueDay: (l && typeof l.revDueDay === 'string') ? l.revDueDay : null,
       revLast: (l && typeof l.revLast === 'number' && l.revLast > 0) ? l.revLast : null,
       status: l.status, doneAt: l.doneAt || null };
+  }
+  // LE-3: every revDue write goes through here so the calendar day beside
+  // the epoch can never disagree with it in this timezone; after a move
+  // past 12h the day is what normalize trusts.
+  function setRevDue(l, ms){
+    l.revDue = ms;
+    l.revDueDay = ms ? dayKey(ms) : null;
   }
   // F3: entering done. A lesson with no ladder starts one (+1 day); a paused
   // ladder resumes at max(revDue, tomorrow) so it never lands overdue by
@@ -890,10 +898,10 @@
   function scheduleOnDone(l, now){
     var tomorrow = addDays(midnight(now), 1);
     var due = revDueOf(l), step = revStepOf(l);
-    if(due !== null) l.revDue = Math.max(due, tomorrow);
-    else if(step >= 5) l.revDue = null;
-    else if(step === 0 && !l.revLast){ l.revStep = 0; l.revDue = tomorrow; }
-    else l.revDue = tomorrow;
+    if(due !== null) setRevDue(l, Math.max(due, tomorrow));
+    else if(step >= 5) setRevDue(l, null);
+    else if(step === 0 && !l.revLast){ l.revStep = 0; setRevDue(l, tomorrow); }
+    else setRevDue(l, tomorrow);
   }
   // F3: the one door for a status change, so doneAt and the ladder can
   // never disagree. Leaving done pauses the ladder: the fields are kept,
@@ -911,14 +919,26 @@
   // nothing to advance.
   function reviewAdvance(l, now, real){
     if(!l) return null;
+    var step = revStepOf(l), neverDone = step === 0 && !l.revLast;
     if(l.status !== 'done'){ l.status = 'done'; if(!l.doneAt) l.doneAt = now; }
     if(real) l.revLast = now;
-    var step = revStepOf(l);
-    if(step >= 5){ l.revStep = 5; l.revDue = null; }
+    // LE-6: a flagged lesson with no ladder pending — never done (step 0,
+    // no revLast) or graduated (step 5) — (re)starts the ladder at +1
+    // day. Advancing from step 0 used to skip the +1 rung entirely, and
+    // a graduated lesson the user flagged again stayed «finished» while
+    // sitting in the queue. The flag means the ladder is open again,
+    // everywhere: queue, sheet line and assistant read the same state.
+    if(revDueOf(l) === null && (step >= 5 || neverDone)){
+      l.revStep = 0;
+      setRevDue(l, addDays(midnight(now), REV_LADDER[0]));
+      l.upd = STORAGE.updNow();
+      return 'اتسجلت المراجعة، اللي جاية بعد ' + dayCount(REV_LADDER[0]);
+    }
+    if(step >= 5){ l.revStep = 5; setRevDue(l, null); }
     else{
       step++;
       l.revStep = step;
-      l.revDue = step >= 5 ? null : addDays(midnight(now), REV_LADDER[step]);
+      setRevDue(l, step >= 5 ? null : addDays(midnight(now), REV_LADDER[step]));
     }
     l.upd = STORAGE.updNow();
     return l.revDue === null
@@ -929,11 +949,21 @@
   // back at the user. A flagged lesson snoozes into a due date tomorrow,
   // which is what takes it out of today's queue without pretending the
   // review happened.
+  // LE-6: snooze never moves a due day EARLIER — «أجّل لبكرة» on a lesson
+  // already due in four weeks used to accelerate it to tomorrow. A future
+  // due day is kept and named; a graduated flagged lesson re-opens at
+  // step 0 instead of resurrecting a due day at step 5.
   function reviewSnooze(l, now){
     if(!l) return null;
     if(l.status !== 'done'){ l.status = 'done'; if(!l.doneAt) l.doneAt = now; }
-    l.revDue = addDays(midnight(now), 1);
+    if(revStepOf(l) >= 5) l.revStep = 0;
+    var tomorrow = addDays(midnight(now), 1), due = revDueOf(l);
     l.upd = STORAGE.updNow();
+    if(due !== null && due > tomorrow){
+      setRevDue(l, due);
+      return 'المراجعة جاية ' + fmtDayShort(due) + ' أصلاً، سبتها زي ما هي';
+    }
+    setRevDue(l, tomorrow);
     return 'اتأجلت لبكرة';
   }
   // F3: queue membership, one definition for the home card, the sheet and
@@ -976,6 +1006,10 @@
   // there is nothing honest to say (no ladder yet).
   function lessonReviewLine(l, now){
     var step = revStepOf(l), due = revDueOf(l);
+    // LE-6: the flag wins over graduation — a graduated lesson flagged
+    // «محتاج مراجعة» is in today's queue, so the sheet must not say its
+    // reviews are finished while offering to start one.
+    if(l.status === 'review') return 'محتاج مراجعة';
     if(step >= 5 && due === null) return 'خلصت مراجعاته';
     if(due === null) return null;
     var today = midnight(now);
@@ -1480,6 +1514,10 @@
                 var au = STORAGE.numStamp(aa.upd, 0); if(au) cleanActive.upd = Math.min(au, nowMs);
                 if(aa.type === 'study' && typeof aa.lid === 'string' && aa.lid && aa.lid.length <= 24) cleanActive.lid = aa.lid;
                 if(aa.type === 'study' && cleanActive.lid && aa.rev === 1) cleanActive.rev = 1;   // F3: review marker survives reload
+                // LE-2: the marking instant survives reload with the marker.
+                if(cleanActive.rev === 1 && typeof aa.revAt === 'number' && isFinite(aa.revAt) &&
+                   Math.floor(aa.revAt) === aa.revAt && aa.revAt >= cleanActive.s && aa.revAt <= nowMs + 60000)
+                  cleanActive.revAt = Math.min(aa.revAt, nowMs);
                 // ST-7: a break carries the study context it interrupted, so
                 // resume after a reload restores lesson/note/target too.
                 if(aa.type === 'break'){
@@ -4360,8 +4398,9 @@
   function showToastWithReview(fallback){
     var p = takePendingReview();
     if(!p){ showToast(fallback); return; }
-    lastAction = { kind: 'undo-review', lid: p.lid, prev: p.prev };
-    showToast(fallback ? fallback + ' · ' + p.msg : p.msg, true);
+    // LE-2: prev null means the ladder did not move — no undo to offer.
+    lastAction = p.prev ? { kind: 'undo-review', lid: p.lid, prev: p.prev } : null;
+    showToast(fallback ? fallback + ' · ' + p.msg : p.msg, !!p.prev);
   }
 
   /* ---------- clock guard (v11) ---------- */
@@ -4448,12 +4487,24 @@
       // here, so the ladder advances exactly once. A junk-length session
       // never reaches here (the callers discard it first), and the guard
       // below keeps a fixed end time honest too.
+      // LE-2: a session marked as a review partway through measures the
+      // review from the marking (revAt), not from the session start —
+      // marking a 10-minute session and stopping 1s later used to advance
+      // the ladder on retroactive duration. Too short since marking: the
+      // session is saved, the ladder does not move, and the toast says so
+      // (prev: null — nothing to undo).
       if(a.rev === 1 && dur >= MIN_JUNK){
         var rl = lessonFor(state, a.sid, a.lid);
         if(rl){
-          var rprev = revPrevOf(rl);
-          var rmsg = reviewAdvance(rl, now, true);
-          if(rmsg) pendingReview = { lid: rl.id, prev: rprev, msg: rmsg };
+          var revDur = a.revAt ? (now - a.revAt) : dur;
+          if(revDur >= MIN_JUNK){
+            var rprev = revPrevOf(rl);
+            var rmsg = reviewAdvance(rl, now, true);
+            if(rmsg) pendingReview = { lid: rl.id, prev: rprev, msg: rmsg };
+          }else{
+            pendingReview = { lid: rl.id, prev: null,
+              msg: 'المراجعة ما اتحسبتش عشان علّمتها قبل ما توقف على طول' };
+          }
         }
       }
       pendingClosedAdd('study', rec);
@@ -4524,11 +4575,12 @@
       // running session as the review instead of restarting it.
       if(review && lid && state.active.rev !== 1){
         state.active.rev = 1;
+        state.active.revAt = now;   // LE-2: the review is measured from here
         if(!String(state.active.note || '').trim()) state.active.note = 'مراجعة';
         state.active.upd = STORAGE.updNow();
         save(state);
         render();
-        showToast('دي جلسة المراجعة شغالة أصلاً');
+        showToast('علّمت الجلسة دي مراجعة من دلوقتي');
         return;
       }
       showToast('المادة دي بتتسجل دلوقتي أصلاً');
@@ -4657,7 +4709,10 @@
     if(act.lid) stash.rlid = act.lid;
     if(act.note && String(act.note).trim()) stash.rnote = String(act.note).trim().slice(0, 40);
     if(act.target) stash.rtarget = act.target;
-    if(act.rev === 1 && act.lid && (now - act.s) < MIN_JUNK) stash.rrev = 1;
+    // LE-2: measured from the marking when there is one — a long session
+    // marked 5s ago has not advanced the ladder yet, so the marker still
+    // has to cross the break or the review is lost.
+    if(act.rev === 1 && act.lid && (now - (act.revAt || act.s)) < MIN_JUNK) stash.rrev = 1;
     return (stash.rlid || stash.rnote || stash.rtarget) ? stash : null;
   }
   function applyResumeStash(act, stash){
@@ -7032,11 +7087,26 @@
       ? lessonsOf(state, sesPickSid) : [];
     // L02: a dangling lid (lesson deleted) is not cleared by painting;
     // only an explicit pick or a subject change clears it.
-    if(sesPickLid && sesLidTouched && !list.some(function(l){ return l.id === sesPickLid; })) sesPickLid = null;
-    field.classList.toggle('hidden', !list.length);
-    if(!list.length){ box.innerHTML = ''; return; }
-    var html = '<button class="pick' + (sesPickLid ? '' : ' on') + '" type="button" data-lpick="" aria-pressed="' +
-      (sesPickLid ? 'false' : 'true') + '"><span class="nm">من غير درس</span></button>';
+    // LE-10: the picker must show the state save will keep. Untouched on
+    // the original subject, a dangling link is preserved — so it gets its
+    // own lit pick instead of «من غير درس» lit over a kept link. Changing
+    // subject clears the pick immediately (save would drop the link), so
+    // «من غير درس» relights at once instead of nothing being selected;
+    // changing back restores the untouched original pick.
+    var danglingKept = !!(sesOrigLid && !sesLidTouched && sesPickSid === sesOrigSid &&
+      sesMode === 'study' && !list.some(function(l){ return l.id === sesOrigLid; }));
+    if(!sesLidTouched && sesOrigLid){
+      sesPickLid = (sesPickSid === sesOrigSid &&
+        list.some(function(l){ return l.id === sesOrigLid; })) ? sesOrigLid : null;
+    }
+    if(sesPickLid && !list.some(function(l){ return l.id === sesPickLid; })) sesPickLid = null;
+    field.classList.toggle('hidden', !list.length && !danglingKept);
+    if(!list.length && !danglingKept){ box.innerHTML = ''; return; }
+    var html = '<button class="pick' + (!sesPickLid && !danglingKept ? ' on' : '') + '" type="button" data-lpick="" aria-pressed="' +
+      (!sesPickLid && !danglingKept ? 'true' : 'false') + '"><span class="nm">من غير درس</span></button>';
+    if(danglingKept)
+      html += '<button class="pick on" type="button" data-lpick="__dangling" aria-pressed="true">' +
+        '<span class="nm">درس محذوف (الرابط محفوظ)</span></button>';
     html += list.map(function(l){
       return '<button class="pick' + (l.id === sesPickLid ? ' on' : '') + '" type="button" data-lpick="' + esc(l.id) +
         '" aria-pressed="' + (l.id === sesPickLid ? 'true' : 'false') + '"><span class="nm">' + raw(esc(l.title)) + '</span></button>';
@@ -7045,7 +7115,9 @@
     var btns = box.querySelectorAll('[data-lpick]');
     for(var i = 0; i < btns.length; i++){
       btns[i].addEventListener('click', function(e){
-        sesPickLid = e.currentTarget.getAttribute('data-lpick') || null;
+        var pick = e.currentTarget.getAttribute('data-lpick');
+        if(pick === '__dangling') return;   // LE-10: already the kept state; «من غير درس» is how it clears
+        sesPickLid = pick || null;
         sesLidTouched = true;
         paintSesLessons();
         var cur = box.querySelector('[data-lpick="' + (sesPickLid || '') + '"]');
@@ -7333,6 +7405,10 @@
     }
     var rec = { id: uid(), sid: sid, s: got.s, e: got.e, upd: STORAGE.updNow() };
     if(note && sesMode === 'study') rec.note = note;
+    // LE-10, documented behaviour: a manually logged lesson session links
+    // its minutes to the lesson but does NOT move the lesson's status or
+    // review ladder — it may be backdated, and only a live review session
+    // (or «عملتها») advances the ladder. README states the same.
     if(sesMode === 'study' && sesPickLid && lessonFor(state, sid, sesPickLid)) rec.lid = sesPickLid;
     arr.push(rec);
     arr.sort(function(a, b){ return a.s - b.s; });
@@ -8062,6 +8138,15 @@
     state = load();
     var l = lessonById(state, lid);
     if(!l){ showToast('الدرس ده مش موجود'); return; }
+    // LE-2: the reviews card renders while a review timer runs. A manual
+    // «عملتها»/«تخطّي»/«أجّل» here advanced the ladder now AND again when
+    // the timer stopped (or the snooze was overwritten by the stop). The
+    // running session owns this review until it closes.
+    if(act !== 'start' && state.active && state.active.type === 'study' &&
+       state.active.lid === lid){
+      showToast('المراجعة شغالة دلوقتي — وقّف الجلسة الأول');
+      return;
+    }
     if(act === 'start'){
       if(sheetOpen()) closeSheet();
       startReview(l.sid, l.id);
@@ -8121,7 +8206,7 @@
     var now = Date.now();
     return { id: uid(), sid: sid, title: title, status: 'todo',
       ord: nextLessonOrd(st, sid), createdAt: now, upd: STORAGE.updNow(), doneAt: null,
-      revStep: 0, revDue: null, revLast: null };   // F3: no ladder until it is done
+      revStep: 0, revDue: null, revDueDay: null, revLast: null };   // F3: no ladder until it is done
   }
   function openLessons(sid){
     state = load();
@@ -8199,7 +8284,28 @@
     state = load();
     var l = lessonById(state, id);
     if(!l) return;
+    // LE-2: subject delete refuses while its timer runs; lesson delete
+    // did not, leaving a dangling lid whose review could never advance
+    // (even after undo, the close had already passed). Same refusal.
+    if(state.active && state.active.type === 'study' && state.active.lid === id){
+      showToast('جلسة الدرس ده شغالة دلوقتي — وقّفها الأول');
+      return;
+    }
     var sid0 = lessonsSid;
+    // LE-13: cancelling returns to the lessons sheet as it was — typed
+    // add/bulk text and an open inline rename survive. openLessons()
+    // clears all three, so it is not the way back from a cancel.
+    var editIn = document.getElementById('lessonEditIn');
+    var typedRename = (lessonEditId && editIn) ? editIn.value : null;
+    function backToLessons(){
+      lessonsSid = sid0;
+      renderLessons();
+      if(typedRename !== null){
+        var inp = document.getElementById('lessonEditIn');
+        if(inp) inp.value = typedRename;
+      }
+      if(sheetLessons) openSheet(sheetLessons);
+    }
     askConfirm({
       title: 'مسح الدرس',
       body: 'هيتشال درس «' + l.title + '». الجلسات اللي اتذاكرت عليه هتفضل موجودة.',
@@ -8209,6 +8315,11 @@
           state = load();
           var cur = lessonById(state, id);
           if(!cur){ showToast('الدرس ده مش موجود'); return; }
+          if(state.active && state.active.type === 'study' && state.active.lid === id){
+            showToast('جلسة الدرس ده شغالة دلوقتي — وقّفها الأول');
+            backToLessons();
+            return;
+          }
           var rec = JSON.parse(JSON.stringify(cur));
           markGone(id);
           state.lessons = (state.lessons || []).filter(function(x){ return x.id !== id; });
@@ -8219,9 +8330,9 @@
           closeSheet();
           refreshScreen();
           showToast('اتمسح الدرس', true);
-        }, function(){ openLessons(sid0); });
+        }, backToLessons);
       },
-      onNo: function(){ openLessons(sid0); }
+      onNo: backToLessons
     });
   }
   function bindLessons(box){
@@ -8236,6 +8347,12 @@
       state = load();
       var l = lessonById(state, id);
       if(!l || l.status === st) return;
+      // LE-2: same family — a status change while this lesson's timer
+      // runs fights the close path over the ladder. Refuse until it stops.
+      if(state.active && state.active.type === 'study' && state.active.lid === id){
+        showToast('جلسة الدرس ده شغالة دلوقتي — وقّفها الأول');
+        return;
+      }
       // F2/F3: doneAt and the review ladder move together through one
       // door — entering done schedules/resumes, leaving it pauses.
       setLessonStatus(l, st, Date.now());
@@ -8276,9 +8393,13 @@
       state = load();
       var l = lessonById(state, id);
       if(!l) return;
-      if(l.title !== title) bumpDirty();
-      l.title = title;
-      l.upd = STORAGE.updNow();
+      // LE-12: an unchanged rename is a no-op — no dirty bump, no upd
+      // stamp for a concurrent tab's real edit to lose against.
+      if(l.title !== title){
+        bumpDirty();
+        l.title = title;
+        l.upd = STORAGE.updNow();
+      }
       lessonEditId = null;
       lessonsErr('');
       save(state);
@@ -8292,12 +8413,26 @@
       var j = idx + dir;
       if(idx < 0 || j < 0 || j >= list.length) return;
       var a = list[idx], b = list[j];
-      if(Math.abs(a.ord - b.ord) < 0.001){
-        // F2: spacing collapsed — renormalise once, then swap.
-        for(i = 0; i < list.length; i++){ list[i].ord = (i + 1) * 1024; list[i].upd = STORAGE.updNow(); }
+      // LE-12: only the moved lesson is re-stamped. The old swap stamped
+      // both rows, and a spacing renormalise stamped EVERY lesson of the
+      // subject — a concurrent edit to any of them in another tab lost
+      // the merge against this tab's stale copy. The moved lesson takes
+      // the midpoint past its neighbour; renormalising is the last
+      // resort when the gap has halved away, and even then only rows
+      // whose ord actually changes are stamped.
+      var lo, hi;
+      if(dir > 0){ lo = b.ord; hi = (j + 1 < list.length) ? list[j + 1].ord : b.ord + 2048; }
+      else{ hi = b.ord; lo = (j - 1 >= 0) ? list[j - 1].ord : b.ord - 2048; }
+      if(hi - lo < 1e-9){
+        for(i = 0; i < list.length; i++){
+          var newOrd = (i + 1) * 1024;
+          if(list[i].ord !== newOrd){ list[i].ord = newOrd; list[i].upd = STORAGE.updNow(); }
+        }
+        lo = dir > 0 ? b.ord : ((j - 1 >= 0) ? list[j - 1].ord : b.ord - 2048);
+        hi = dir > 0 ? ((j + 1 < list.length) ? list[j + 1].ord : b.ord + 2048) : b.ord;
       }
-      var tmp = a.ord; a.ord = b.ord; b.ord = tmp;
-      a.upd = STORAGE.updNow(); b.upd = STORAGE.updNow();
+      a.ord = (lo + hi) / 2;
+      a.upd = STORAGE.updNow();
       bumpDirty();
       save(state);
       lessonsAnnounce('اتنقل درس «' + a.title + '» ' + (dir < 0 ? 'لفوق' : 'لتحت'));
@@ -8333,20 +8468,35 @@
     var lines = String(ta.value || '').split('\n');
     state = load();
     if(!state.lessons) state.lessons = [];
-    var added = 0, skipped = 0, truncated = 0;
-    var subjCount = lessonsOf(state, lessonsSid).length;   // L09: once, not per line
+    // LE-12: counts are disjoint — a line skipped by the cap is not also
+    // counted as truncated, and truncation is reported even when nothing
+    // was added. Duplicates (against the subject's lessons or earlier
+    // lines of the same paste) are still added — titles may legitimately
+    // repeat — but they are named, not silent. The whole paste is one
+    // undoable action, like a single delete already was.
+    var added = 0, skipped = 0, truncated = 0, duplicates = 0, longSkipped = 0, addedIds = [];
+    var existing = lessonsOf(state, lessonsSid);
+    var subjCount = existing.length;   // L09: once, not per line
+    var seenTitles = Object.create(null);
+    existing.forEach(function(l){ seenTitles[l.title] = 1; });
     for(var i = 0; i < lines.length; i++){
       var rawTitle = lines[i].trim();
       var title = rawTitle.slice(0, 60);
-      if(rawTitle.length > 60) truncated++;
       if(!title){ continue; }
-      if(state.lessons.length >= 2000 || subjCount >= 500){ skipped++; continue; }
-      state.lessons.push(makeLesson(state, lessonsSid, title));
+      if(state.lessons.length >= 2000 || subjCount >= 500){ skipped++; if(rawTitle.length > 60) longSkipped++; continue; }
+      if(rawTitle.length > 60) truncated++;
+      if(seenTitles[title]) duplicates++;
+      seenTitles[title] = 1;
+      var nl = makeLesson(state, lessonsSid, title);
+      state.lessons.push(nl);
+      addedIds.push(nl.id);
       subjCount++;
       added++;
     }
     if(!added){
-      lessonsErr(skipped ? 'وصلت للحد الأقصى للدروس.' : 'اكتب درس في كل سطر الأول.', 'lessonBulk');   // L10
+      lessonsErr(skipped
+        ? 'وصلت للحد الأقصى للدروس.' + (longSkipped ? ' وفيه ' + longSkipped + ' عنوان أطول من 60 حرف.' : '')
+        : 'اكتب درس في كل سطر الأول.', 'lessonBulk');   // L10
       return;
     }
     lessonsErr('');
@@ -8354,9 +8504,12 @@
     save(state);
     ta.value = '';
     renderLessons();
-    var msg = 'اتضاف ' + lessonCount(added) + (skipped ? ' واتخطى ' + skipped : '') + (truncated ? ' واتقص ' + truncated + ' عنوان طويل' : '');
+    var msg = 'اتضاف ' + lessonCount(added) + (skipped ? ' واتخطى ' + skipped : '') +
+      (truncated ? ' واتقص ' + truncated + ' عنوان طويل' : '') +
+      (duplicates ? ' وفيه ' + duplicates + ' عنوان مكرر' : '');
     lessonsAnnounce(msg);
-    showToast(msg);
+    lastAction = { kind: 'bulk-lessons', ids: addedIds };
+    showToast(msg, true);
   }
   (function(){
     var addBtn = document.getElementById('lessonAddBtn');
@@ -8561,6 +8714,7 @@
     if(editing){
       editing.sid = sub.id;
       editing.date = date;
+      editing.dateDay = key;   // LE-3: the calendar day travels with the epoch
       editing.title = title;
       editing.targetMins = target;
       // F1: editing keeps the plan window unless the user explicitly
@@ -8568,7 +8722,7 @@
       if(examRestartPlan) editing.planStart = now;
       editing.upd = STORAGE.updNow();
     }else{
-      state.exams.push({ id: uid(), sid: sub.id, date: date, title: title,
+      state.exams.push({ id: uid(), sid: sub.id, date: date, dateDay: key, title: title,
         targetMins: target, planStart: now, createdAt: now, upd: STORAGE.updNow() });
     }
     examsErr('');
@@ -8585,6 +8739,16 @@
     var e = examById(state, id);
     if(!e) return;
     var sub = subjectById(state, e.sid);
+    // LE-13: deleting from the edit sheet and cancelling returns to that
+    // sheet with its typed fields intact (they are still in the DOM);
+    // deleting from the list returns to the list.
+    var fromEdit = !!(sheetExamEdit && sheetExamEdit.classList.contains('on') && examEditId === id);
+    function backFromExamDelete(){
+      if(fromEdit){
+        if(sheetExamEdit) openSheet(sheetExamEdit);
+        sheetDirty = true;
+      }else openExams(examsSid);
+    }
     askConfirm({
       title: 'مسح الامتحان',
       body: 'هيتشال امتحان ' + (sub ? sub.name : '') + (e.title ? ' · ' + e.title : '') + ' يوم ' + fmtDayLong(e.date) + '.',
@@ -8604,9 +8768,9 @@
           closeSheet();
           refreshScreen();
           showToast('اتمسح الامتحان', true);
-        }, function(){ openExams(examsSid); });
+        }, backFromExamDelete);
       },
-      onNo: function(){ openExams(examsSid); }
+      onNo: backFromExamDelete
     });
   }
   // F1: the home card appears only when an exam is within 14 days —
@@ -8815,6 +8979,13 @@
             var cur = load();
             var t = subjectById(cur, subId);
             if(!t) return;
+            // LE-13: recheck at execution — a timer started on this
+            // subject in another tab since the confirm must not be
+            // archived under.
+            if(cur.active && cur.active.sid === subId){
+              showToast('وقّف الجلسة الشغالة على المادة دي الأول');
+              return;
+            }
             t.archived = true; t.upd = STORAGE.updNow();
             bumpDirty();
             save(cur);
@@ -8836,6 +9007,22 @@
         onYes: function(){
           // U-07: same ordering as the interval delete. A08: same gate.
           safetyGate('delete-subject', function(){
+            // LE-13: the warned counts came from the reload snapshot;
+            // another tab may have added sessions/lessons/exams (or
+            // started a timer) between confirm and this gate. Recount
+            // against what is stored NOW and re-warn with fresh numbers
+            // instead of cascading past what the user approved.
+            var nowSt = load();
+            var nowUsed = nowSt.sessions.filter(function(x){ return x.sid === subId; }).length +
+              nowSt.breaks.filter(function(x){ return x.sid === subId; }).length;
+            if((nowSt.active && nowSt.active.sid === subId) || nowUsed > 0 ||
+               lessonsOf(nowSt, subId).length !== subLessons.length ||
+               examsOf(nowSt, subId).length !== subExams.length){
+              showToast('حصل تغيير على المادة دي من تبويب تاني — راجع الأرقام من جديد');
+              subjEditId = subId;
+              deleteSubject();
+              return;
+            }
             markGone(subId);
             // F2: lessons go with their subject, tombstoned like any record.
             lessonsOf(load(), subId).forEach(function(l){ markGone(l.id); });
@@ -9331,6 +9518,11 @@
     // Stage-B file changes the canonical text and is refused.
     if(revStepOf(x)) o.revStep = revStepOf(x);
     if(revDueOf(x) !== null) o.revDue = revDueOf(x);
+    // LE-3: the calendar day joins the checksum when present, like the
+    // review fields above — a file written before it existed hashes
+    // byte-identically, and editing the day in a new file is refused.
+    if(revDueOf(x) !== null && typeof x.revDueDay === 'string' && x.revDueDay)
+      o.revDueDay = x.revDueDay;
     if(x.revLast) o.revLast = x.revLast;
     return o;
   }
@@ -9338,9 +9530,13 @@
   // when there is none and targetMins null when unset, exactly as
   // normalisation produces them, so export -> import -> export agrees.
   function canonExam(x){
-    return { id: x.id, sid: x.sid, date: x.date, title: x.title || '',
+    var o = { id: x.id, sid: x.sid, date: x.date, title: x.title || '',
       targetMins: (x.targetMins === undefined ? null : x.targetMins),
       planStart: x.planStart || 0, createdAt: x.createdAt || 0, upd: x.upd || 0 };
+    // LE-3: same rule as revDueDay — present means hashed, absent means
+    // the old canonical form, so every earlier canon-5 file still verifies.
+    if(typeof x.dateDay === 'string' && x.dateDay) o.dateDay = x.dateDay;
+    return o;
   }
   function canonActive5(a){
     var base = canonActive(a);
@@ -9355,6 +9551,10 @@
     // Files written before it existed hash exactly as they did; a file
     // carrying it is refused by older builds (the one-way door).
     if(a && a.upd) base.push(a.upd);
+    // LE-2: the review-marking instant joins the checksum only when
+    // present; a file carrying it is refused by older builds (the
+    // one-way door) rather than silently losing when the review began.
+    if(lid && a.rev === 1 && a.revAt) base.push(['revAt', STORAGE.numStamp(a.revAt, 0)]);
     // ST-7: the resume stash joins the checksum only when present, so every
     // earlier canon-5 file hashes byte-identically; a file carrying it is
     // refused by older builds rather than silently losing the sitting.
@@ -9488,6 +9688,16 @@
     if(!data || typeof data !== 'object') return Promise.resolve({ ok: false, why: 'bad' });
     if(typeof data.integrity === 'undefined') return Promise.resolve({ ok: true, legacy: true });
     if(typeof data.integrity !== 'string' || !/^sha256-[0-9a-f]{64}$/i.test(data.integrity)) return Promise.resolve({ ok: false, why: 'bad' });
+    // LE-18: array-length pre-caps BEFORE normalize loops over them. Every
+    // bound is far past what the app itself can produce (500 subjects,
+    // 250k records, 2,000 lessons, 200 exams), so a genuine file never
+    // trips one; a hostile 64 MiB file of millions of tiny lesson/exam
+    // objects is refused here instead of churning before the confirm.
+    var preCaps = { subjects: 10000, sessions: 400000, breaks: 400000, lessons: 20000, exams: 2000 };
+    for(var pk in preCaps){
+      if(Array.isArray(data[pk]) && data[pk].length > preCaps[pk])
+        return Promise.resolve({ ok: false, why: 'toobig' });
+    }
     var norm = STORAGE.normalizeState(data);
     if(!norm) return Promise.resolve({ ok: false, why: 'bad' });
     var want = data.integrity.replace(/^sha256-/, '').toLowerCase();
@@ -9531,6 +9741,7 @@
         });
       });
       if(data.active && (data.active.lid !== undefined || data.active.rev !== undefined ||
+         data.active.revAt !== undefined ||
          data.active.rlid !== undefined || data.active.rnote !== undefined ||
          data.active.rtarget !== undefined || data.active.rrev !== undefined)) injected = true;   // ST-7
       if(injected) return Promise.resolve({ ok: false, why: 'tampered' });
@@ -9600,6 +9811,11 @@
            (lr.revStep !== undefined && !intOk(lr.revStep, 0, 5)) ||
            (lr.revDue !== undefined && lr.revDue !== null &&
              !intOk(lr.revDue, 946684800000, Date.now() + 5 * 366 * 86400000)) ||
+           // LE-3: the calendar day, when present, is an exact padded
+           // YYYY-MM-DD real date riding with its epoch — never alone.
+           (lr.revDueDay !== undefined && lr.revDueDay !== null &&
+             !(validDayKey(lr.revDueDay) === lr.revDueDay &&
+               intOk(lr.revDue, 946684800000, Date.now() + 5 * 366 * 86400000))) ||
            (lr.revLast !== undefined && lr.revLast !== null && !intOk(lr.revLast, 1, stampBound)))
           return Promise.resolve({ ok: false, why: 'tampered' });
       }
@@ -9613,6 +9829,8 @@
         if(!er5 || typeof er5 !== 'object' || typeof er5.id !== 'string' || !er5.id || er5.id.length > 24 ||
            typeof er5.sid !== 'string' || !er5.sid ||
            !intOk(er5.date, 946684800000, Date.now() + 5 * 366 * 86400000) ||
+           (er5.dateDay !== undefined && er5.dateDay !== null &&
+             validDayKey(er5.dateDay) !== er5.dateDay) ||
            typeof er5.title !== 'string' || er5.title !== er5.title.trim() || er5.title.length > 60 ||
            !(er5.targetMins === null || intOk(er5.targetMins, 1, 100000)) ||
            !intOk(er5.planStart, 0, stampBound) ||
@@ -9631,6 +9849,13 @@
       // F3: the review marker is applied only as exactly 1 with its lesson.
       if(data.active && data.active.rev !== undefined &&
          !(data.active.rev === 1 && typeof data.active.lid === 'string' && data.active.lid))
+        return Promise.resolve({ ok: false, why: 'tampered' });
+      // LE-2: the marking instant is applied only as a real instant at or
+      // after the session start, riding with the marker it belongs to.
+      if(data.active && data.active.revAt !== undefined &&
+         !(data.active.rev === 1 && typeof data.active.lid === 'string' && data.active.lid &&
+           intOk(data.active.revAt, 946684800000, stampBound) &&
+           typeof data.active.s === 'number' && data.active.revAt >= data.active.s))
         return Promise.resolve({ ok: false, why: 'tampered' });
       // ST-7: resume stash, applied values already in range.
       if(data.active && (data.active.rlid !== undefined || data.active.rnote !== undefined ||
@@ -9657,8 +9882,8 @@
         { id: 1, name: 1, color: 1, goal: 1, weeklyGoal: 1, archived: 1, upd: 1 },
         { id: 1, sid: 1, s: 1, e: 1, note: 1, lid: 1, upd: 1 },
         { id: 1, sid: 1, s: 1, e: 1, note: 1, upd: 1 },
-        { id: 1, sid: 1, title: 1, status: 1, ord: 1, createdAt: 1, upd: 1, doneAt: 1, revStep: 1, revDue: 1, revLast: 1 },
-        { id: 1, sid: 1, date: 1, title: 1, targetMins: 1, planStart: 1, createdAt: 1, upd: 1 }
+        { id: 1, sid: 1, title: 1, status: 1, ord: 1, createdAt: 1, upd: 1, doneAt: 1, revStep: 1, revDue: 1, revDueDay: 1, revLast: 1 },
+        { id: 1, sid: 1, date: 1, dateDay: 1, title: 1, targetMins: 1, planStart: 1, createdAt: 1, upd: 1 }
       ];
       for(var lk = 0; lk < lists5.length; lk++){
         for(var rk = 0; rk < lists5[lk].length; rk++){
@@ -9683,7 +9908,7 @@
       });
       if(fracBad) return Promise.resolve({ ok: false, why: 'tampered' });
       if(data.active !== null && data.active !== undefined){
-        var aa5 = data.active, actKeys = { type: 1, sid: 1, s: 1, target: 1, targetHit: 1, note: 1, lid: 1, rev: 1, upd: 1, rlid: 1, rnote: 1, rtarget: 1, rrev: 1 };   // ST-7
+        var aa5 = data.active, actKeys = { type: 1, sid: 1, s: 1, target: 1, targetHit: 1, note: 1, lid: 1, rev: 1, revAt: 1, upd: 1, rlid: 1, rnote: 1, rtarget: 1, rrev: 1 };   // ST-7 + LE-2
         if(!aa5 || typeof aa5 !== 'object' ||
            (aa5.type !== 'study' && aa5.type !== 'break') ||
            !intOk(aa5.s, 946684800000, stampBound) ||
@@ -9738,21 +9963,25 @@
       [data.subjects, data.sessions, data.breaks, data.lessons || [], data.exams || []].forEach(function(list){
         if(Array.isArray(list)) list.forEach(function(r){ if(r && typeof r.id === 'string') raw[r.id] = r; });
       });
-      function cp(list, fields){
+      function cp(list, fields, dropAbsent){
         return (list || []).map(function(r){
           var src = raw[r.id];
           if(!src) return r;
           var c = {}, k;
           for(k in r) c[k] = r[k];
           fields.forEach(function(f){ if(src[f] !== undefined) c[f] = src[f]; });
+          // LE-3: normalize derives a calendar day for records that never
+          // carried one; the fingerprint must not invent it, or every
+          // pre-field canon-5 file would fail its own checksum.
+          (dropAbsent || []).forEach(function(f){ if(src[f] === undefined) delete c[f]; });
           return c;
         });
       }
       return { subjects: cp(norm.subjects, ['upd']),
         sessions: cp(norm.sessions, ['upd']),
         breaks: cp(norm.breaks, ['upd']),
-        lessons: cp(norm.lessons, ['createdAt', 'upd', 'doneAt', 'revLast', 'revDue']),
-        exams: cp(norm.exams, ['date', 'planStart', 'createdAt', 'upd']) };
+        lessons: cp(norm.lessons, ['createdAt', 'upd', 'doneAt', 'revLast', 'revDue', 'revDueDay'], ['revDueDay']),
+        exams: cp(norm.exams, ['date', 'dateDay', 'planStart', 'createdAt', 'upd'], ['dateDay']) };
     }
     if(declared === 5){
       // L08 + LE-4: raw declared dates/stamps are fingerprinted; the
@@ -9777,25 +10006,33 @@
     if(!hydrated){ showToast('التطبيق لسه بيقرأ بياناتك — استنى لحظة وجرّب تاني'); return; }
     state = load();
     if(!state) return;
+    // LE-14: the lesson rides along (a dangling link says so), overnight
+    // rows carry their end date, and the toast counts sessions and
+    // breaks separately instead of calling breaks «جلسات». Times are
+    // device-local; the toast states the scope.
+    var lessonTitles = Object.create(null);
+    (state.lessons || []).forEach(function(l){ lessonTitles[l.id] = l.title; });
     var rows = [];
     for(var i = 0; i < state.sessions.length; i++){
       var r1 = state.sessions[i];
-      rows.push({ s: r1.s, e: r1.e, kind: 'مذاكرة', name: r1.sid ? subjectName(state, r1.sid) : 'مادة قديمة', note: r1.note || '' });
+      rows.push({ s: r1.s, e: r1.e, kind: 'مذاكرة', name: r1.sid ? subjectName(state, r1.sid) : 'مادة قديمة',
+        lesson: r1.lid ? (lessonTitles[r1.lid] || 'درس محذوف') : '', note: r1.note || '' });
     }
     for(var j = 0; j < state.breaks.length; j++){
       var r2 = state.breaks[j];
-      rows.push({ s: r2.s, e: r2.e, kind: 'استراحة', name: r2.sid ? subjectName(state, r2.sid) : 'استراحة عامة', note: '' });
+      rows.push({ s: r2.s, e: r2.e, kind: 'استراحة', name: r2.sid ? subjectName(state, r2.sid) : 'استراحة عامة', lesson: '', note: '' });
     }
     rows.sort(function(x, y){ return x.s - y.s; });
-    var out = ['التاريخ,النوع,المادة,من,إلى,المدة بالدقائق,المدة المقروءة,ملاحظة'];
+    var out = ['التاريخ,النوع,المادة,الدرس,من,إلى,تاريخ النهاية,المدة بالدقائق,المدة المقروءة,ملاحظة'];
     for(var r = 0; r < rows.length; r++){
       var o = rows[r];
       var ms = o.e - o.s;
       out.push([
-        dayKey(o.s), o.kind, o.name, fmtTime(o.s), fmtTime(o.e),
-        // One decimal, so a 20-second session reads 0.3 instead of a bare 0,
-        // plus the same "12د" string the app shows on screen.
-        Math.floor((ms / 6000)) / 10, fmtDur(ms), o.note
+        dayKey(o.s), o.kind, o.name, o.lesson, fmtTime(o.s), fmtTime(o.e),
+        dayKey(o.e) !== dayKey(o.s) ? dayKey(o.e) : '',
+        // Two decimals, rounded: flooring to 0.1 undercounted every sum
+        // built on the column (20s read 0.3, not 0.33).
+        Math.round(ms / 600) / 100, fmtDur(ms), o.note
       ].map(csvCell).join(','));
     }
     var blob = new Blob(['\uFEFF' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -9806,7 +10043,9 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
-    showToast('اتصدّر ملف CSV بـ ' + sesCount(rows.length));
+    showToast('اتصدّر ملف CSV بـ ' + sesCount(state.sessions.length) +
+      (state.breaks.length ? ' و' + brkCount(state.breaks.length) : '') +
+      ' · المواعيد بتوقيت الجهاز');
   }
 
   // Signed with a SHA-256 checksum over the data (not over the file), so a
@@ -9864,7 +10103,7 @@
         counts: { subjects: st.subjects.length, sessions: st.sessions.length, breaks: st.breaks.length, lessons: (st.lessons || []).length, exams: (st.exams || []).length },
         subjects: st.subjects.map(copySubjOut), sessions: st.sessions.map(copyRecOut), breaks: st.breaks.map(copyRecOut),
         lessons: (st.lessons || []).map(canonLesson), exams: (st.exams || []).map(canonExam),
-        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid, rev: st.active.rev, upd: st.active.upd, rlid: st.active.rlid, rnote: st.active.rnote, rtarget: st.active.rtarget, rrev: st.active.rrev } : null,   // F3: rev rides inside canon 5; DI-12: upd too; ST-7: resume stash too
+        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid, rev: st.active.rev, revAt: st.active.revAt, upd: st.active.upd, rlid: st.active.rlid, rnote: st.active.rnote, rtarget: st.active.rtarget, rrev: st.active.rrev } : null,   // F3: rev rides inside canon 5; DI-12: upd too; ST-7: resume stash too
         // A08: the clear stamp travels with the file, so restoring a backup
         // cannot bring back a timer this build had already closed.
         clearedAt: STORAGE.numStamp(st.clearedAt, 0),
@@ -10030,7 +10269,9 @@
         verifyImport(data).then(function(v){
           if(!v.ok){
             fileIn.value = '';
-            showToast(v.why === 'nocrypto' ? 'المتصفح مش بيدعم التحقق من بصمة الملف — مش هيتستورد' : 'الملف متغيّر أو ناقص — مش هيتستورد');
+            showToast(v.why === 'nocrypto' ? 'المتصفح مش بيدعم التحقق من بصمة الملف — مش هيتستورد'
+              : v.why === 'toobig' ? 'الملف أكبر من اللي التطبيق يقدر يستورده — مش هيتستورد'
+              : 'الملف متغيّر أو ناقص — مش هيتستورد');
             return;
           }
           // LE-1: fields outside an old file's checksum are stripped,
@@ -10303,7 +10544,7 @@
       out.push(t(x + pillW - 24, base, K.pillPx, 500, muted, 'end', label));
       out.push(t(x + 24, base, K.pillPx + 2, 700, ink, 'start', value));
     }
-    pill(W - M - pillW, 'سلسلة الأيام', f.streakNow);
+    pill(W - M - pillW, f.streakLabel || 'سلسلة الأيام', f.streakNow);
     pill(M, 'أطول سلسلة', f.streakBest);
     y += pillH + K.pillGap;
 
@@ -10413,10 +10654,36 @@
     for(var k in cur.study.bySubj){ if(cur.study.bySubj[k] > 0) keys.push(k); }
     keys.sort(function(a, b){ return cur.study.bySubj[b] - cur.study.bySubj[a]; });
     var top = [];
+    // LE-15: truncation counts graphemes, not UTF-16 units — slicing at
+    // 17 units could split a surrogate pair (an emoji in a subject name)
+    // and draw a replacement box on the card.
+    function truncName(nm){
+      var parts = null;
+      try{
+        if(window.Intl && Intl.Segmenter){
+          parts = [];
+          var seg = new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(nm);
+          for(var it = seg[Symbol.iterator](), nx = it.next(); !nx.done; nx = it.next())
+            parts.push(nx.value.segment);
+        }
+      }catch(e){ parts = null; }
+      if(!parts){
+        parts = [];
+        for(var ci = 0; ci < nm.length; ci++){
+          var cu = nm.charCodeAt(ci);
+          if(cu >= 0xD800 && cu <= 0xDBFF && ci + 1 < nm.length){
+            var lo = nm.charCodeAt(ci + 1);
+            if(lo >= 0xDC00 && lo <= 0xDFFF){ parts.push(nm.slice(ci, ci + 2)); ci++; continue; }
+          }
+          parts.push(nm[ci]);
+        }
+      }
+      return parts.length > 18 ? parts.slice(0, 17).join('') + '…' : nm;
+    }
     for(var i = 0; i < keys.length && top.length < 3; i++){
       var v = cur.study.bySubj[keys[i]];
       top.push({
-        name: (function(nm){ return nm.length > 18 ? nm.slice(0, 17) + '…' : nm; })(keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i])),
+        name: truncName(keys[i] === '__none' ? 'مادة قديمة' : subjectName(st, keys[i])),
         dur: fmtDur(v), pct: Math.round((v / ms) * 100) + '%',
         w: ms > 0 ? v / ms : 0
       });
@@ -10433,12 +10700,21 @@
     var rng = kind === 'day'
       ? fmtDayLong(r.from)
       : fmtDayShort(parseDay(dayKey(r.from))) + ' – ' + fmtDayShort(parseDay(dayKey(clipEnd - 1)));
+    // LE-15: the label says what the bars are. A month/all series capped
+    // at 30 days is «آخر 30 يوم», not the whole period; a day period is
+    // one bar, named as the day's total; and the streak pills are
+    // as-of-now even on a past-period card, so they say «دلوقتي» there.
+    var capped = midnight(r.from) < addDays(end, -29);
+    var seriesLabel = kind === 'day' ? 'إجمالي اليوم'
+      : capped ? 'آخر 30 يوم من الفترة' : 'أيام الفترة';
+    var pastPeriod = clipEnd <= midnight(Date.now());
     return {
       label: r.label, range: rng,
       total: fmtDur(ms),
       sessionsLine: 'مذاكرة في ' + sesCount(cur.study.startedCount),
       streakNow: dayCount(stk.current), streakBest: dayCount(stk.best),
-      top: top, series: series, seriesLabel: 'أيام الفترة',
+      streakLabel: pastPeriod ? 'سلسلة الأيام دلوقتي' : 'سلسلة الأيام',
+      top: top, series: series, seriesLabel: seriesLabel,
       appName: 'مذاكرتي', tagline: 'mzakerati'
     };
   }
@@ -10456,7 +10732,17 @@
   // a generation, so a resize during a build cannot leave the old picture under
   // the new size's file name.
   var shotCanvasSize = 'story', shotGen = 0, shotCanvasKey = '';
-  function shotKey(size){ return size + '|' + statsKind + '|' + periodOffset + '|' + rev + '|' + dayKey(Date.now()); }
+  // LE-7: rev does not move while a live session accumulates, so a
+  // preview built at 1س was still the canvas saved an hour later. The
+  // live-minute bucket joins the key while a timer runs: waitShot()
+  // rebuilds when the bucket has moved since the preview.
+  function shotKey(size){
+    var st = load();
+    var live = (st && st.active)
+      ? '|live' + st.active.s + ':' + Math.floor((Date.now() - st.active.s) / 60000)
+      : '';
+    return size + '|' + statsKind + '|' + periodOffset + '|' + rev + '|' + dayKey(Date.now()) + live;
+  }
   async function buildShot(size){
     var key = shotKey(size);
     var now = Date.now(), st = state;
@@ -10509,7 +10795,7 @@
         a.href = url; a.download = shotName(capSize);
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
-        showToast('الصورة اتحفظت');
+        showToast('بدأ تنزيل الصورة');   // LE-15: a.click() is fire-and-forget; do not claim the save landed
       }catch(e){ showToast('مش قادر أحفظ الصورة هنا، جرّب من متصفح تاني'); }
     });
   }
@@ -10572,6 +10858,13 @@
     }
   }
   function copySummary(st, cmp, stk, kind){
+    // LE-7: the button's closure captured the render-time comparison; a
+    // running session kept accumulating behind it and the copied text
+    // quoted the stale total. Recompute at click time, like buildShot.
+    var now = Date.now();
+    st = load() || st;
+    cmp = periodCompare(st, kind, periodOffset, now);
+    stk = streaks(st, now);
     var txt = summaryText(st, cmp, stk, kind);
     var done = function(){ showToast('اتنسخ الملخص'); };
     var fallback = function(){
@@ -10708,16 +11001,25 @@
     if(lastAction.kind === 'undo-review'){
       // F3: the exact previous scheduling back. A session that really ran
       // stays recorded — undo un-advances the ladder, it does not un-study.
+      // LE-9: if the lesson is gone (deleted in another tab meanwhile),
+      // say so — the old code toasted success over nothing.
       var ul = lastAction;
       state = load();
       var l3 = lessonById(state, ul.lid);
-      if(l3){
-        l3.revStep = ul.prev.revStep; l3.revDue = ul.prev.revDue; l3.revLast = ul.prev.revLast;
-        l3.status = ul.prev.status; l3.doneAt = ul.prev.doneAt;
-        l3.upd = STORAGE.updNow();
-        bumpDirty(); save(state);
-      }
       hideToast();
+      if(!l3 || !ul.prev){
+        if(sheetReviews && sheetReviews.classList.contains('on')) renderReviews();
+        else refreshScreen();
+        showToast('الدرس ده مش موجود، فمفيش مراجعة أرجّعها');
+        return;
+      }
+      l3.revStep = ul.prev.revStep;
+      setRevDue(l3, ul.prev.revDue);
+      if(ul.prev.revDueDay) l3.revDueDay = ul.prev.revDueDay;
+      l3.revLast = ul.prev.revLast;
+      l3.status = ul.prev.status; l3.doneAt = ul.prev.doneAt;
+      l3.upd = STORAGE.updNow();
+      bumpDirty(); save(state);
       if(sheetReviews && sheetReviews.classList.contains('on')) renderReviews();
       else refreshScreen();
       showToast('رجعت المراجعة زي ما كانت');
@@ -10725,28 +11027,85 @@
     }
     if(lastAction.kind === 'restore-lesson'){
       // F2: exact record back, tombstone lifted — session lids re-link.
+      // LE-9: the restored copy carries a FRESH upd (session restore
+      // always did; lesson/exam restore kept the old stamp, so a newer
+      // stored copy from another tab could silently win over the undo),
+      // and cap/subject existence are rechecked before claiming success.
       var rl = lastAction.rec;
-      unmarkGone(rl.id);
       state = load();
       if(!state.lessons) state.lessons = [];
-      if(!lessonById(state, rl.id)) state.lessons.push(rl);
+      hideToast();
+      if(lessonById(state, rl.id)){
+        refreshScreen();
+        showToast('الدرس موجود أصلاً');
+        return;
+      }
+      if(!subjectById(state, rl.sid) || rl.sid === OLD_SID){
+        refreshScreen();
+        showToast('مادة الدرس ده مش موجودة، فمش هينفع أرجّعه');
+        return;
+      }
+      if(state.lessons.length >= 2000 || lessonsOf(state, rl.sid).length >= 500){
+        refreshScreen();
+        showToast('وصلت للحد الأقصى للدروس، فمش هينفع أرجّعه دلوقتي');
+        return;
+      }
+      unmarkGone(rl.id);
+      rl.upd = STORAGE.updNow();
+      state.lessons.push(rl);
       bumpDirty(); save(state);
       refreshScreen();
-      hideToast();
       showToast('رجع الدرس');
       return;
     }
     if(lastAction.kind === 'restore-exam'){
-      // F1: exact record back, tombstone lifted.
+      // F1: exact record back, tombstone lifted. LE-9: fresh upd and the
+      // same existence/cap honesty as the lesson restore above.
       var re = lastAction.rec;
-      unmarkGone(re.id);
       state = load();
       if(!state.exams) state.exams = [];
-      if(!examById(state, re.id)) state.exams.push(re);
+      hideToast();
+      if(examById(state, re.id)){
+        refreshScreen();
+        showToast('الامتحان موجود أصلاً');
+        return;
+      }
+      if(!subjectById(state, re.sid) || re.sid === OLD_SID){
+        refreshScreen();
+        showToast('مادة الامتحان ده مش موجودة، فمش هينفع أرجّعه');
+        return;
+      }
+      if(state.exams.length >= 200){
+        refreshScreen();
+        showToast('وصلت للحد الأقصى للامتحانات، فمش هينفع أرجّعه دلوقتي');
+        return;
+      }
+      unmarkGone(re.id);
+      re.upd = STORAGE.updNow();
+      state.exams.push(re);
       bumpDirty(); save(state);
       refreshScreen();
-      hideToast();
       showToast('رجع الامتحان');
+      return;
+    }
+    if(lastAction.kind === 'bulk-lessons'){
+      // LE-12: undo a bulk paste as one action. Only lessons still
+      // present are removed (another tab may have deleted some), each
+      // tombstoned so the removal itself merges; the toast counts what
+      // actually went.
+      var bulkIds = lastAction.ids || [];
+      state = load();
+      var idSet = Object.create(null);
+      bulkIds.forEach(function(id){ idSet[id] = 1; });
+      var before = (state.lessons || []).length;
+      state.lessons = (state.lessons || []).filter(function(l){ return !idSet[l.id]; });
+      var removed = before - state.lessons.length;
+      bulkIds.forEach(function(id){ markGone(id); });
+      hideToast();
+      if(removed){ bumpDirty(); save(state); }
+      if(sheetLessons && sheetLessons.classList.contains('on')) renderLessons();
+      else refreshScreen();
+      showToast(removed ? 'اتشال ' + lessonCount(removed) + ' اللي ضفتهم' : 'الدروس دي مش موجودة أصلاً');
       return;
     }
     if(lastAction.kind === 'restore'){
@@ -13083,7 +13442,7 @@
         counts: { subjects: 1, sessions: 0, breaks: 0, lessons: 1, exams: 0 },
         subjects: oneSubj(), sessions: [], breaks: [], exams: [], active: null,
         lessons: [{ id: 'R1', sid: 's1', title: 'درس', status: 'done', ord: 1024, createdAt: 1, upd: 2, doneAt: 2,
-          revStep: 2, revDue: addDays(today, 7), revLast: now - 1000 }],
+          revStep: 2, revDue: addDays(today, 7), revDueDay: dayKey(addDays(today, 7)), revLast: now - 1000 }],   // LE-3: export shape
         clearedAt: 0, dayGoal: null, weekGoal: null, settings: { v: 1 } };
       var norm = STORAGE.normalizeState(body);
       return sha256Hex(canonicalStateV5(norm, null, null, null, { v: 1 }, 0, body.counts, SCHEMA)).then(function(hex){
@@ -13093,7 +13452,7 @@
           tampered.lessons[0].revDue = addDays(today, 8);
           return verifyImport(tampered).then(function(bad){
             var stageA = JSON.parse(JSON.stringify(body));
-            delete stageA.lessons[0].revStep; delete stageA.lessons[0].revDue; delete stageA.lessons[0].revLast;
+            delete stageA.lessons[0].revStep; delete stageA.lessons[0].revDue; delete stageA.lessons[0].revDueDay; delete stageA.lessons[0].revLast;
             var normA = STORAGE.normalizeState(stageA);
             return sha256Hex(canonicalStateV5(normA, null, null, null, { v: 1 }, 0, body.counts, SCHEMA)).then(function(hexA){
               stageA.integrity = 'sha256-' + hexA;
@@ -13265,7 +13624,7 @@
       var now = Date.now(), today = midnight(now);
       var st = STORAGE.emptyState();
       st.subjects = oneSubj();
-      st.exams = [{ id: 'X1', sid: 's1', date: addDays(today, 7), title: 'نص السنة',
+      st.exams = [{ id: 'X1', sid: 's1', date: addDays(today, 7), dateDay: dayKey(addDays(today, 7)), title: 'نص السنة',   // LE-3: export shape
         targetMins: 600, planStart: now - 1000, createdAt: now - 1000, upd: now - 1000 }];
       var counts = { subjects: 1, sessions: 0, breaks: 0, lessons: 0, exams: 1 };
       var body = { app: 'mzakerati', v: 1, canon: 5, schema: SCHEMA, counts: counts,
@@ -14075,6 +14434,243 @@
         'week follow-up ' + wk.intent + ':' + wk.slots.offset + ', lessons ' + les.intent + ', exam ' + ex.intent);
     });
 
+    /* ---- Batch 4 (v24.8.30): lessons, review, exams, backup/export ---- */
+
+    // LE-2: manual review actions while the review timer runs are
+    // refused, so stop advances exactly once; marking a running session
+    // measures the review from the marking, not retroactively.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now(), today = midnight(now);
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.lessons = [{ id: 'L1', sid: 's1', title: 'الكسور', status: 'done', ord: 1024,
+          createdAt: 1, upd: 1, doneAt: addDays(today, -1), revStep: 0, revDue: today, revDueDay: dayKey(today), revLast: null }];
+        store = st; mem = st; state = st; hydrated = true;
+        startReview('s1', 'L1');
+        state.active.s = Date.now() - 60000;
+        applyReviewAction('L1', 'done');
+        applyReviewAction('L1', 'snooze');
+        var midStep = state.lessons[0].revStep, midDue = state.lessons[0].revDue;
+        stopAll();
+        var once = state.lessons[0].revStep === 1 && midStep === 0 && midDue === today;
+        // retroactive marking: 10-minute normal session, marked, stopped
+        state.lessons[0].revStep = 0; setRevDue(state.lessons[0], today);
+        state.lessons[0].status = 'done'; state.lessons[0].revLast = null;
+        startSubject('s1', 'L1');
+        state.active.s = Date.now() - 600000;
+        startReview('s1', 'L1');
+        stopAll();
+        var retro = state.lessons[0].revStep === 0;
+        add('b4-review-double-advance', once && retro,
+          'manual done/snooze while running refused, stop advanced once: ' + once +
+          ', marked-then-stopped did not advance: ' + retro);
+      });
+    });
+
+    // LE-6: snooze never accelerates, graduated+flagged is one consistent
+    // re-opened ladder, never-done flagged starts at +1.
+    step(function(){
+      var now = Date.now(), today = midnight(now);
+      var fut = { id: 'a', sid: 's1', title: 'a', status: 'review', ord: 1, createdAt: 1, upd: 1,
+        doneAt: 1, revStep: 2, revDue: addDays(today, 30), revLast: 1 };
+      var msg1 = reviewSnooze(fut, now);
+      var kept = fut.revDue === addDays(today, 30) && fut.status === 'done';
+      var grad = { id: 'b', sid: 's1', title: 'b', status: 'review', ord: 2, createdAt: 1, upd: 1,
+        doneAt: 1, revStep: 5, revDue: null, revLast: 1 };
+      var st = STORAGE.emptyState(); st.subjects = oneSubj(); st.lessons = [grad];
+      var gradLine = lessonReviewLine(grad, now);
+      var gradQueue = reviewQueue(st, now).length;
+      reviewSnooze(grad, now);
+      var gradOk = gradLine === 'محتاج مراجعة' && gradQueue === 1 &&
+        grad.revStep === 0 && grad.revDue === addDays(today, 1);
+      var never = { id: 'c', sid: 's1', title: 'c', status: 'review', ord: 3, createdAt: 1, upd: 1,
+        doneAt: null, revStep: 0, revDue: null, revLast: null };
+      reviewAdvance(never, now, true);
+      var neverOk = never.revStep === 0 && never.revDue === addDays(today, 1) && never.status === 'done';
+      add('b4-review-semantics', kept && gradOk && neverOk,
+        'future snooze kept (' + msg1 + '): ' + kept + ', graduated+flagged consistent: ' + gradOk +
+        ', never-done starts +1: ' + neverOk);
+    });
+
+    // LE-3: the calendar day wins over the epoch in normalize, rides
+    // inside canon 5, tampering with it is refused, and a pre-field
+    // canon-5 file still verifies against its own hash.
+    step(function(){
+      return scratch(function(){
+        var today = midnight(Date.now());
+        var day = dayKey(addDays(today, 30));
+        // epoch 14h before local midnight of `day`: nearest-midnight snap
+        // alone would land on the previous day (the Cairo->Honolulu case)
+        var shifted = parseDay(day) - 14 * HOUR;
+        var norm = STORAGE.normalizeState({ v: SCHEMA, subjects: oneSubj(), sessions: [], breaks: [],
+          lessons: [{ id: 'L1', sid: 's1', title: 'الكسور', status: 'done', ord: 1024, createdAt: 1, upd: 1,
+            doneAt: 1, revStep: 1, revDue: shifted, revDueDay: day, revLast: 1 }],
+          exams: [{ id: 'E1', sid: 's1', date: shifted, dateDay: day, title: '', targetMins: null,
+            planStart: 1, createdAt: 1, upd: 1 }],
+          active: null, clearedAt: 0 });
+        var dayWins = norm && dayKey(norm.exams[0].date) === day && dayKey(norm.lessons[0].revDue) === day;
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.lessons = norm.lessons; st.exams = norm.exams;
+        store = st; mem = st; state = st; hydrated = true;
+        var body = exportBody();
+        function sign(b, stripDay){
+          var cs = STORAGE.normalizeState(JSON.parse(JSON.stringify(b)));
+          if(stripDay){ delete cs.lessons[0].revDueDay; delete cs.exams[0].dateDay; }
+          return canonicalStateV5Chunked(cs, b.dayGoal, b.weekGoal, b.active, b.settings,
+            b.clearedAt, b.counts, SCHEMA).then(sha256Hex).then(function(hex){
+            b.integrity = 'sha256-' + hex; return b;
+          });
+        }
+        return sign(JSON.parse(JSON.stringify(body)), false).then(function(signed){
+          return verifyImport(JSON.parse(JSON.stringify(signed))).then(function(good){
+            var tampered = JSON.parse(JSON.stringify(signed));
+            tampered.exams[0].dateDay = dayKey(addDays(parseDay(day), 1));
+            return verifyImport(tampered).then(function(bad){
+              var oldShape = JSON.parse(JSON.stringify(body));
+              delete oldShape.lessons[0].revDueDay; delete oldShape.exams[0].dateDay;
+              return sign(oldShape, true).then(function(oldSigned){
+                return verifyImport(JSON.parse(JSON.stringify(oldSigned))).then(function(oldOk){
+                  add('b4-calendar-day-canon',
+                    dayWins && good.ok === true && bad.ok === false && oldOk.ok === true &&
+                    body.exams[0].dateDay === day && body.lessons[0].revDueDay === day,
+                    'day wins over shifted epoch: ' + dayWins + ', genuine verifies: ' + good.ok +
+                    ', tampered day refused: ' + !bad.ok + ', pre-field file verifies: ' + oldOk.ok);
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // LE-11: app and assistant exam plans agree on kind/status/line over
+    // upcoming, today, past and planStart>=date fixtures.
+    step(function(){
+      var now = Date.now(), today = midnight(now);
+      function mkSt(weekly, lessons){
+        var st = STORAGE.emptyState();
+        st.subjects = [{ id: 's1', name: 'رياضيات', color: '#d2ae62', goal: null,
+          weeklyGoal: weekly || null, archived: false, upd: 1 }];
+        st.lessons = lessons || [];
+        st.sessions = [{ id: 'x', sid: 's1', s: addDays(today, -3) + 10 * HOUR,
+          e: addDays(today, -3) + 12 * HOUR, upd: 1 }];
+        return st;
+      }
+      var les = [{ id: 'l1', sid: 's1', title: 'a', status: 'todo', ord: 1024, createdAt: 1, upd: 1, doneAt: null }];
+      function ex(date, target, planStart){
+        return { id: 'e1', sid: 's1', date: date, title: '', targetMins: target,
+          planStart: planStart, createdAt: 1, upd: 1 };
+      }
+      var cases = [
+        [mkSt(), ex(addDays(today, 7), 700, addDays(today, -7))],
+        [mkSt(), ex(today, 700, addDays(today, -7))],
+        [mkSt(), ex(addDays(today, -7), 700, addDays(today, -14))],
+        [mkSt(), ex(addDays(today, 7), 700, addDays(today, 7))],
+        [mkSt(), ex(addDays(today, 7), 100, addDays(today, -7))],
+        [mkSt(700), ex(addDays(today, 7), null, now)],
+        [mkSt(700), ex(addDays(today, -7), null, now)],
+        [mkSt(700), ex(today, null, now)],
+        [mkSt(null, les), ex(addDays(today, 2), null, now)],
+        [mkSt(null, les), ex(addDays(today, -2), null, now)],
+        [mkSt(), ex(addDays(today, 2), null, now)]
+      ];
+      var bad = [];
+      cases.forEach(function(c, i){
+        rev++; accCacheClear();
+        var app = examPlan(c[0], c[1], now);
+        var bot = BOT && BOT.examPlan ? BOT.examPlan(c[0], c[1], now) : null;
+        if(!bot){ bad.push(i + ':no-bot'); return; }
+        if(app.kind !== bot.kind || app.status !== bot.status ||
+           examPlanLine(app) !== bot.line ||
+           app.remaining !== bot.remainingMins ||
+           app.remainingLessons !== bot.remainingLessons)
+          bad.push(i + ':' + app.kind + '/' + app.status + '/"' + examPlanLine(app) +
+            '" vs ' + bot.kind + '/' + bot.status + '/"' + bot.line + '"');
+      });
+      add('b4-exam-plan-parity', bad.length === 0,
+        cases.length + ' fixtures identical kind/status/line' + (bad.length ? ' · ' + bad.join(' | ') : ''));
+    });
+
+    // LE-7/LE-15: the shot key moves with the live minute; series/streak
+    // labels name what they show; name truncation is grapheme-safe.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now(), today = midnight(now);
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.active = { type: 'study', sid: 's1', s: now - 3600000, upd: now, iid: 'b4shot' };
+        store = st; mem = st; state = st; hydrated = true;
+        var k1 = shotKey('story');
+        st.active.s = now - 3660000;
+        var k2 = shotKey('story');
+        st.active = null;
+        st.sessions = [{ id: 'old', sid: 's1', s: addDays(today, -90) + 10 * HOUR,
+          e: addDays(today, -90) + 12 * HOUR, upd: 1 },
+          { id: 'new', sid: 's1', s: today + 10 * HOUR, e: today + 11 * HOUR, upd: 1 }];
+        var factsAll = infographicFacts(st, periodCompare(st, 'all', 0, now), streaks(st, now), 'all');
+        var factsDay = infographicFacts(st, periodCompare(st, 'day', -1, now), streaks(st, now), 'day');
+        st.subjects[0].name = new Array(17).join('أ') + '\uD83D\uDE00' + new Array(6).join('ب');
+        var factsName = infographicFacts(st, periodCompare(st, 'all', 0, now), streaks(st, now), 'all');
+        var truncOk = !factsName.top.length ||
+          factsName.top[0].name.indexOf('\uFFFD') < 0 &&
+          !/[\uD800-\uDBFF]$/.test(factsName.top[0].name.replace(/…$/, ''));
+        add('b4-shot-live-and-labels',
+          k1 !== k2 && factsAll.seriesLabel === 'آخر 30 يوم من الفترة' &&
+          factsDay.seriesLabel === 'إجمالي اليوم' &&
+          factsDay.streakLabel === 'سلسلة الأيام دلوقتي' && truncOk,
+          'live bucket moves key: ' + (k1 !== k2) + ', all label "' + factsAll.seriesLabel +
+          '", day label "' + factsDay.seriesLabel + '", streak "' + factsDay.streakLabel +
+          '", grapheme-safe truncation: ' + truncOk);
+      });
+    });
+
+    // LE-18: oversized arrays are refused/capped before unbounded loops.
+    step(function(){
+      var big = { app: 'mzakerati', v: 1, canon: 5, schema: SCHEMA,
+        integrity: 'sha256-' + new Array(65).join('0'),
+        subjects: oneSubj(), sessions: [], breaks: [], exams: [],
+        lessons: [] };
+      for(var i = 0; i < 20001; i++) big.lessons.push({ id: 'l' + i });
+      return verifyImport(big).then(function(v){
+        var many = { v: SCHEMA, subjects: oneSubj(), sessions: [], breaks: [], lessons: [], active: null, exams: [] };
+        var today = midnight(Date.now());
+        for(var j = 0; j < 100000; j++)
+          many.exams.push({ id: 'e' + j, sid: 's1', date: addDays(today, 1), title: '',
+            targetMins: null, planStart: 1, createdAt: 1, upd: 1 });
+        var norm = STORAGE.normalize(many);
+        var capped = norm && norm.state.exams.length === 200 && norm.report.dropped.capped >= 98000;
+        add('b4-import-precaps', v.ok === false && v.why === 'toobig' && capped,
+          '20,001-lesson file refused pre-normalize: ' + v.why +
+          ', 100k-exam normalize kept 200 with capped report: ' + capped);
+      });
+    });
+
+    // LE-9: undo restore carries a fresh upd and never claims a success
+    // that did not happen (already present / lesson gone).
+    step(function(){
+      return scratch(function(){
+        var st = STORAGE.emptyState(); st.subjects = oneSubj(); st.lessons = [];
+        store = st; mem = st; state = st; hydrated = true;
+        lastAction = { kind: 'restore-lesson', sid: 's1',
+          rec: { id: 'L9', sid: 's1', title: 'الكسور', status: 'todo', ord: 1024,
+            createdAt: 1, upd: 1, doneAt: null, revStep: 0, revDue: null, revDueDay: null, revLast: null } };
+        document.getElementById('undo').click();
+        var restored = lessonById(state, 'L9');
+        var freshUpd = !!(restored && restored.upd > 1);
+        lastAction = { kind: 'restore-lesson', sid: 's1',
+          rec: { id: 'L9', sid: 's1', title: 'الكسور', status: 'todo', ord: 1024,
+            createdAt: 1, upd: 1, doneAt: null, revStep: 0, revDue: null, revDueDay: null, revLast: null } };
+        document.getElementById('undo').click();
+        var honest = document.getElementById('toastText').textContent.indexOf('موجود أصلاً') > -1 &&
+          state.lessons.filter(function(l){ return l.id === 'L9'; }).length === 1;
+        lastAction = { kind: 'undo-review', lid: 'gone', prev: revPrevOf(restored) };
+        document.getElementById('undo').click();
+        var goneHonest = document.getElementById('toastText').textContent.indexOf('مش موجود') > -1;
+        add('b4-undo-honesty', freshUpd && honest && goneHonest,
+          'restored with fresh upd: ' + freshUpd + ', already-present named: ' + honest +
+          ', undo-review on gone lesson named: ' + goneHonest);
+      });
+    });
+
     return chain;
   }
 
@@ -14461,8 +15057,10 @@
       for(var i = 0; i < cases.length; i++){
         var ms = cases[i];
         var read = fmtDur(ms);
-        var mins = Math.floor(ms / 6000) / 10;
-        if(mins > ms / 60000 + 0.0001) ok = false;
+        // LE-14: two decimals rounded, not floored to 0.1 — the column
+        // may round up by at most half a hundredth, never more.
+        var mins = Math.round(ms / 600) / 100;
+        if(mins > ms / 60000 + 0.0051) ok = false;
         txt.push(mins + '/' + read);
       }
       add('csv-agreement', ok && fmtDur(20000) === '20ث' && fmtDur(3599000) === '59د', txt.join(', '));
