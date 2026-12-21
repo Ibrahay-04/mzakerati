@@ -147,9 +147,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.26** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.27** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 197-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,617 lines, 100,096 bytes), `app.js` (14,494 lines, 784,697 bytes), `assistant.js` (3,996 lines, 293,320 bytes), `storage.js` (767 lines, 40,636 bytes), `ui.js` (349 lines, 19,381 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (192 lines, 8,654 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (210 lines, 17,824 bytes on disk), `styles.css` (1,617 lines, 100,096 bytes), `app.js` (15,560 lines, 844,564 bytes), `assistant.js` (3,996 lines, 293,320 bytes), `storage.js` (792 lines, 42,497 bytes), `ui.js` (349 lines, 19,381 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (192 lines, 8,654 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -173,7 +173,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.26. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.27. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -189,10 +189,10 @@ Read these in this order and the rest follows. The structure below is the one th
 | --- | --- | --- |
 | `index.html` | 210 lines (17,824 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
 | `styles.css` | 1,617 lines (100,096 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 14,494 lines (784,697 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `app.js` | 15,560 lines (844,564 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
-| `storage.js` | 767 lines (40,636 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
+| `storage.js` | 792 lines (42,497 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 349 lines (19,381 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
 | `assistant.js` | 3,996 lines (293,320 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 192 lines (8,654 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
@@ -322,7 +322,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.26**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.27**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.27: data-integrity batch (audit of v24.8.26, batch 1 of 6)
+
+- Cache `mzakerati-v24.8.27`: closed records carried in the boot mirror now merge into the hydrated state and are written (ack-dropped only after the confirming write), on boot, retry, late reopen and pull; edits made while IndexedDB was blocked (`study.v1` fallback) reconcile against IndexedDB when it answers — union by stamp with tombstone gates, epoch-ahead adopts, pre-replace payloads discarded — and the payload is consumed only after a confirming write. A stale tab can no longer overwrite a newer stored edit: `writeDelta` fetches every written record's stored stamp, skips older/equal-losing writes and deletes edited after their tombstone, makes same-id inserts idempotent in the rollup, gates the running-timer meta put by stamp, and pulls to reconcile. Replace is fenced (flush/persist refuse during it, the epoch guard is actually passed, another tab's edit is snapshotted from disk before a replace or the replace refuses) and replace intent is bound to one state object. Undo in another tab clears the local tombstone; the epoch gate applies to an empty disk too. Rollup v7 adds break by-hour/per-subject buckets so break all-time/window figures match a scan, a longest shrink recomputes from stored records inside the write transaction, and a delta never seals a rebuild that did not land. Prototype-named ids (`__proto__` etc.) survive every id map. Two tabs closing the same timer mint the same record id (timer instance id); a concurrent-start loser is preserved as a record. Diagnostics lock the UI, restore view/filter globals and null-prototype maps, and leave a kill-safety marker for the next boot. Import: old-canon files carrying lessons/exams/lid are refused as injection (unhashed old fields stripped and reported), clock-ahead files verify by fingerprinting raw stamps while applying capped ones, canon 5 is a closed shape (unknown keys, break lid, fractional instants refused; `exportedAt`/`appVersion` are validated unhashed metadata, never trusted), «مادة قديمة» is canonical and permanent, the import head names subjects/sessions/breaks/lessons/exams and what is being replaced, and the dirty counter moves by one per bump. Fifteen `b1-*` diagnostics checks added. DB v4, schema/canon 5 and statistics definitions unchanged; old backups still import, new backups are refused by older builds (the one-way door).
 
 ### v24.8.26: real-data diagnostics round (160 pass / 3 fail / 2 skip)
 
