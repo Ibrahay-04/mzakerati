@@ -250,6 +250,7 @@
       // not a record, and a subject or session with one of those ids corrupted
       // the map and hid minutes.
       var subjects = [], seenIds = Object.create(null);
+      var oldSubj = null;   // LE-5: the one canonical «مادة قديمة», if present/needed
       // A10: the ids the app keeps for itself, and the names a plain object
       // cannot hold. A file may not claim any of them.
       // Only the app's own sentinels are reserved. A name a plain object cannot
@@ -289,6 +290,17 @@
         if(!s || typeof s !== 'object'){ report.dropped.badShape++; continue; }
         var rawId = String(s.id === null || s.id === undefined ? '' : s.id);
         var id = rawId.slice(0, 24);
+        // LE-5: exactly one canonical «مادة قديمة» keeps its reserved id and
+        // canonical fields. Renaming it to a hash id made it a regular
+        // archived subject after import (unarchivable, lesson/exam-eligible)
+        // and a second orphan subject could then be created beside it.
+        if(rawId === OLD_SID){
+          if(oldSubj){ report.dropped.duplicate++; continue; }
+          oldSubj = { id: OLD_SID, name: 'مادة قديمة', color: '#8b8778', goal: null, weeklyGoal: null, archived: true, upd: 0 };
+          seenIds[OLD_SID] = 1;
+          subjects.push(oldSubj);
+          continue;
+        }
         // R1.7: a subject whose id is a built-in object name ("constructor",
         // "__proto__") was dropped whole, and every session that pointed at it
         // then landed on «مادة قديمة». It keeps its name, colour and goals and
@@ -333,6 +345,10 @@
       }
       function knownSid(sid){
         if(!sid) return null;
+        // LE-5: only the canonical row itself resolves OLD_SID (for sessions);
+        // lesson/exam callers drop lsid/esid === OLD_SID, so a lesson naming
+        // «مادة قديمة» can never attach to it, explicit row or not.
+        if(sid === OLD_SID) return seenIds[OLD_SID] ? OLD_SID : null;
         if(seenIds[sid]) return sid;
         // a subject whose id was repaired above keeps its sessions
         return renamedSid[sid] || null;
@@ -341,7 +357,6 @@
       // v15: a session whose subject no longer exists keeps its minutes. They land
       // on one archived subject called مادة قديمة, created on the spot. Deleting
       // minutes silently is never acceptable.
-      var oldSubj = null;
       function orphanSubject(){
         if(!oldSubj){
           // S1.6: the synthetic subject carries no stamp of its own. Stamping
@@ -496,10 +511,14 @@
         if(typeof L0.revDue === 'number' && isFinite(L0.revDue) && Math.floor(L0.revDue) === L0.revDue &&
            L0.revDue >= 946684800000 && L0.revDue <= now + 5 * 366 * 86400000){
           ldue = snapDay(L0.revDue);   // L08: timezone move snaps, never drops
+          // LE-17: recheck after the snap, like the exam date below. A due
+          // day at the +5y cap could snap past it and the file this app
+          // wrote then failed its own import.
+          if(ldue < 946684800000 || ldue > now + 5 * 366 * 86400000) ldue = null;
         }
         var llast = null;
         if(typeof L0.revLast === 'number' && isFinite(L0.revLast) && Math.floor(L0.revLast) === L0.revLast &&
-           L0.revLast > 0 && L0.revLast <= now) llast = L0.revLast;
+           L0.revLast > 0) llast = Math.min(L0.revLast, now);   // LE-4: clock-ahead stamp caps, never refuses
         perSubjLessons[lsid] = (perSubjLessons[lsid] || 0) + 1;
         lessons.push({ id: lid2, sid: lsid, title: ltitle, status: lstatus, ord: lord,
           createdAt: lcreated, upd: lupd, doneAt: ldone,
@@ -550,7 +569,7 @@
         if(!eupd) eupd = ecreated;
         var eplan = (typeof E0.planStart === 'number' && isFinite(E0.planStart) &&
           Math.floor(E0.planStart) === E0.planStart &&
-          E0.planStart > 0 && E0.planStart <= now) ? E0.planStart : ecreated;
+          E0.planStart > 0) ? Math.min(E0.planStart, now) : ecreated;   // LE-4: cap, like every other stamp
         exams.push({ id: eid, sid: esid, date: edate, title: etitle,
           targetMins: etarget, planStart: eplan, createdAt: ecreated, upd: eupd });
       }
@@ -588,6 +607,12 @@
             // session after a reload still advances the ladder. It means
             // nothing without its lesson link.
             if(at === 'study' && live.lid && a.rev === 1) live.rev = 1;
+            // DI-15: the timer instance id rides the active record so two
+            // tabs closing the same timer mint the same closed-record id.
+            if(typeof a.iid === 'string' && a.iid && a.iid.length <= 24) live.iid = a.iid;
+            // DI-15: a legacy timer with no instance id derives one from its
+            // start, so two tabs closing it still mint the same record id.
+            else live.iid = ('l' + Math.round(a.s).toString(36) + (a.sid || '')).slice(0, 24);
             active = live;
           }
         }
