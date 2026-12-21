@@ -21,7 +21,7 @@
    - install does not call skipWaiting(): a fresh worker parks in the waiting
      state so the page can offer the update bar and swap only on a tap;
    - activate drops every older cache by name. */
-var CACHE = 'mzakerati-v24.8.30';
+var CACHE = 'mzakerati-v24.8.31';
 var ASSETS = [
   './',
   './index.html',
@@ -75,7 +75,11 @@ self.addEventListener('install', function(e){
       // single icon leaves that icon to be filled in later instead of killing
       // the worker install and leaving the app with no offline shell at all
       return Promise.all(ASSETS.map(function(url){
-        return c.add(url).catch(function(){
+        // UI-17: bypass the HTTP cache. GitHub Pages serves max-age=600, so
+        // a plain c.add() within ~10 minutes of a deploy could precache the
+        // PREVIOUS release's app.js/styles.css under the new cache name and
+        // cache-first would pin that mix until the next bump.
+        return c.add(new Request(url, { cache: 'reload' })).catch(function(){
           if(CORE.indexOf(url) >= 0) throw new Error('install: ' + url);
           return null;
         });
@@ -183,7 +187,10 @@ self.addEventListener('fetch', function(e){
         // v24: a script request is never answered with the HTML shell. The
         // shell would parse as JavaScript and throw; Response.error() lets the
         // page's own guard deal with a module that did not arrive.
-        if(req.destination && req.destination !== 'document') return Response.error();
+        // UI-18: fetch() has destination '' — it must not get the shell
+        // either (an evicted font received 200 HTML and was embedded as a
+        // "font"). Only a document request may fall back to the shell.
+        if(req.destination !== 'document') return Response.error();
         return caches.open(CACHE).then(function(c){ return c.match('./index.html'); })
           .then(function(shell){ return shell || Response.error(); });
       });

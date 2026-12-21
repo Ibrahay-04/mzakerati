@@ -22,7 +22,7 @@
      it means reworking generated styles. Everything else is locked down:
      default-src 'self', object-src 'none', base-uri 'self',
      form-action 'none', no inline event handlers. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'">
 <meta name="description" content="مذاكرتي — سجّل وقت مذاكرة كل مادة، والراحات، وشوف إحصائياتك بالتفصيل.">
 <meta property="og:title" content="مذاكرتي">
 <meta property="og:description" content="سجّل وقت مذاكرة كل مادة والراحات، وشوف إحصائياتك بالتفصيل — بيشتغل من غير نت.">
@@ -51,7 +51,17 @@
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<div id="app"></div>
+<div id="app" role="main"><!-- UI-20: static fallback, replaced by the first render. If app.js
+     (or a module it needs) never arrives, this legible Arabic explanation
+     with inline styles is what shows instead of a blank page and a dead
+     assistant button. Never advise clearing site data: it erases history. -->
+<div role="alert" style="max-width:32rem;margin:18vh auto;padding:0 1.4rem;background:#0F1114;color:#f4efe6;text-align:center;line-height:1.9;font-family:sans-serif">
+<h1 style="font-size:1.15rem;margin:0 0 .7rem">مذاكرتي بيفتح…</h1>
+<p style="margin:0">لو الشاشة دي فضلت موجودة، يبقى ملف من ملفات التطبيق موصلش. اتأكد إن النت شغال وحدّث الصفحة.</p>
+<p style="margin:.8rem 0 0;font-weight:700">متامسحش بيانات الموقع ولا بيانات التصفح: ده هيمسح تاريخ مذاكرتك المحفوظ على الجهاز.</p>
+<p style="margin:1rem 0 0"><a href="./" style="color:#F3E3B4;font-weight:700">حدّث الصفحة</a></p>
+</div></div>
+<noscript><div role="alert" style="max-width:32rem;margin:2rem auto;padding:0 1.4rem;background:#0F1114;color:#f4efe6;text-align:center;line-height:1.9;font-family:sans-serif">مذاكرتي محتاج JavaScript عشان يشتغل. فعّله من إعدادات المتصفح وحدّث الصفحة. متامسحش بيانات الموقع: ده هيمسح تاريخ مذاكرتك.</div></noscript>
 <div class="scrim" id="scrim"></div>
 
 <!-- v24.4: the assistant's one trigger. It lives outside #app so a screen
@@ -171,12 +181,13 @@
 
 <div class="sheet" id="shBot" role="dialog" aria-modal="true" aria-labelledby="botTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="botTitle">مساعد مذاكرتي</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
-  <div class="botMsgs" id="botMsgs" aria-live="polite"></div>
+  <div class="botMsgs" id="botMsgs"></div>
+  <div class="srLive" id="botLive" aria-live="polite"></div>
   <div class="botChips" id="botChips" role="group" aria-label="اقتراحات المساعد"></div>
   <div class="botRow"><input id="botIn" aria-label="اسأل مساعد مذاكرتي" type="text" maxlength="80" autocomplete="off" placeholder="اسأل عن مذاكرتك..."><button type="button" id="botSend">ابعت</button></div>
 </div>
 
-<div class="sheet" id="shConfirm" role="dialog" aria-modal="true" aria-labelledby="cfTitle" aria-hidden="true" inert>
+<div class="sheet" id="shConfirm" role="dialog" aria-modal="true" aria-labelledby="cfTitle" aria-describedby="cfBody" aria-hidden="true" inert>
   <div class="top"><h2 id="cfTitle">تأكيد</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <div class="cfBody" id="cfBody"></div>
   <ul class="cfList" id="cfList"></ul>
