@@ -383,7 +383,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
   // and every question paid it twice: bNewAnswer built the snapshot and then
   // botAnswer built it again for provenance. The cache is keyed on the store's
   // revision and the minute, which is what makes it safe: a write bumps rev.
-  var knCache = { key: '', kn: null }, knBuilds = 0;
+  var knCache = { key: '', cheap: '', kn: null, st: null }, knBuilds = 0;
   function botKnowledge(st, now){
     // A state snapshot may carry its own general goals/last-export (the corpus
     // fixtures do, explicitly zero). Only a live snapshot without those fields
@@ -394,9 +394,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
       return st && typeof st[k] === 'number' && isFinite(st[k]) ? Math.max(0, st[k]) : null;
     };
     var dayGoal = ownNum('dayGoal'), weekGoal = ownNum('weekGoal'), lastExport = ownNum('lastExport');
+    var dirty = ownNum('dirtyCount');   // PF-16: a fixture carries its own, never the live counter
     if(dayGoal === null) dayGoal = deps.dayGoal ? deps.dayGoal() : 0;
     if(weekGoal === null) weekGoal = deps.weekGoal ? deps.weekGoal() : 0;
     if(lastExport === null) lastExport = deps.lastExport ? deps.lastExport() : 0;
+    if(dirty === null) dirty = deps.dirtyCount ? deps.dirtyCount() : 0;
     // B11: the goals are part of the answer and are not in the store's revision,
     // so changing the day goal used to leave the old one in the cache for up to
     // a minute. They are in the key now. The boundary records are too: a
@@ -409,9 +411,27 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var a = list[0], b = list[list.length - 1];
       return a.id + ':' + a.s + ':' + a.e + '..' + b.id + ':' + b.s + ':' + b.e;
     };
+    // PF-4: a cache HIT used to pay a full-history hash first (542 ms
+    // desktop at 250k, ~0.9 s on the audit VM, per question). The live
+    // store is one object mutated only through save(), which bumps the
+    // revision in the key — so identity + revision + minute + counts +
+    // goals is a sound hit test for it, with no scan. A different object
+    // (corpus fixture, comparison) still pays the content hash below,
+    // because two fixtures can share revision, minute and counts.
+    var cheapKey = (deps.getRev ? deps.getRev() : '?') + '|' + Math.floor(now / 60000) + '|' +
+      ses.length + '|' + brk.length + '|' + sub.length + '|' +
+      ((st && st.lessons) || []).length + '|' + ((st && st.exams) || []).length + '|' +
+      dayGoal + '|' + weekGoal + '|' + lastExport + '|' + dirty + '|' + ((st && st.clearedAt) || 0) + '|' +
+      (st && st.active ? [st.active.type, st.active.sid, st.active.s, st.active.target || 0,
+        st.active.targetHit ? 1 : 0, st.active.lid || '', st.active.rev || 0, st.active.note || ''].join(':') : '-');
+    var isLive = false;
+    try{ isLive = !!(deps.load && deps.load() === st); }catch(e){}
+    if(isLive && knCache.kn && knCache.st === st && knCache.cheap === cheapKey) return knCache.kn;
     // A20: edge records alone let two different middles share a snapshot.
     // A cheap rolling hash over every record/subject/lesson/exam identity
     // field makes the key content-addressed without serialising the store.
+    // PF-5: the field lists cover what answers read — break notes, subject
+    // colours, lesson doneAt/revLast/createdAt, exam upd, active targetHit.
     var hash = 2166136261;
     var mix = function(v){
       var str = String(v === null || v === undefined ? '' : v);
@@ -421,15 +441,13 @@ window.MZK_ASSIST_FACTORY = function(deps){
     var mixRecs = function(list, fields){
       for(var ri = 0; ri < list.length; ri++) for(var fi = 0; fi < fields.length; fi++) mix(list[ri] && list[ri][fields[fi]]);
     };
-    mixRecs(sub, ['id', 'name', 'goal', 'weeklyGoal', 'archived']);
+    mixRecs(sub, ['id', 'name', 'color', 'goal', 'weeklyGoal', 'archived']);
     mixRecs(ses, ['id', 'sid', 's', 'e', 'lid', 'note']);
-    mixRecs(brk, ['id', 'sid', 's', 'e']);
-    mixRecs((st && st.lessons) || [], ['id', 'sid', 'title', 'status', 'ord', 'revStep', 'revDue']);
-    mixRecs((st && st.exams) || [], ['id', 'sid', 'date', 'title', 'targetMins', 'planStart', 'createdAt']);
-    if(st && st.active) mixRecs([st.active], ['type', 'sid', 's', 'lid', 'rev', 'target', 'note']);
-    var key = (deps.getRev ? deps.getRev() : '?') + '|' + Math.floor(now / 60000) + '|' +
-      ses.length + '|' + brk.length + '|' + sub.length + '|' +
-      dayGoal + '|' + weekGoal + '|' + lastExport + '|' + hash + '|' + edge(ses) + '|' + edge(brk);
+    mixRecs(brk, ['id', 'sid', 's', 'e', 'note']);
+    mixRecs((st && st.lessons) || [], ['id', 'sid', 'title', 'status', 'ord', 'revStep', 'revDue', 'doneAt', 'revLast', 'createdAt']);
+    mixRecs((st && st.exams) || [], ['id', 'sid', 'date', 'title', 'targetMins', 'planStart', 'createdAt', 'upd']);
+    if(st && st.active) mixRecs([st.active], ['type', 'sid', 's', 'lid', 'rev', 'target', 'targetHit', 'note']);
+    var key = cheapKey + '|' + hash + '|' + edge(ses) + '|' + edge(brk);
     if(knCache.key === key && knCache.kn) return knCache.kn;
     knBuilds++;
     var t0 = deps.midnight(now), ws = deps.startOfWeek(now);
@@ -492,11 +510,11 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // aggregate asked for items in this one call.
       acts: deps.activityBreakdown(weekItems.study.ms ? weekItems : { study: deps.accAll(st, 'study', now, true), brk: breaksAll }),
       dayGoal: dayGoal, weekGoal: weekGoal, subs: subs,
-      lastExport: lastExport, overlaps: deps.findOverlaps(st, now),   // ST-6/ST-10: clipped at the snapshot's clock
+      lastExport: lastExport, dirtyCount: dirty, overlaps: deps.findOverlaps(st, now),   // ST-6/ST-10: clipped at the snapshot's clock
       sessions: st.sessions.length, breaks: st.breaks.length, subjects: st.subjects.length,
       restPerHour: deps.restPerHourMs(week.study.ms ? week : { study: all, brk: breaksAll })
     };
-    knCache = { key: key, kn: out };
+    knCache = { key: key, cheap: cheapKey, kn: out, st: st };
     return out;
   }
 
@@ -3761,7 +3779,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var le = kn.lastExport;
       r.head = { label: S('آخر نسخة احتياطية', 'Last backup'),
         value: S(le ? deps.fmtDayShort(le) : 'لسه', le ? enDate(le) : 'not yet'), unit: le ? S(deps.fmtTime(le), '') : null };
-      r.lines.push({ k: S('تغييرات من آخر نسخة', 'Changes since then'), v: S(deps.chgCount(deps.dirtyCount()), deps.dirtyCount() + ' changes') });
+      r.lines.push({ k: S('تغييرات من آخر نسخة', 'Changes since then'), v: S(deps.chgCount(kn.dirtyCount), kn.dirtyCount + ' changes') });
       r.lines.push({ k: S('سجلات متداخلة', 'Overlapping records'), v: S(deps.sesCount(kn.overlaps.recs) + (kn.overlaps.recs ? ' · ' + deps.fmtDur(kn.overlaps.ms) : ''), kn.overlaps.recs + ' · ' + enDur(kn.overlaps.ms)) });
       r.chips.push({ t: S('اعمل نسخة', 'Back up now'), op: 'export' });
       r.slots = { period: 'all', subject: null };
@@ -4700,7 +4718,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.31',
+    version: 'v24.8.32',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     // LE-11: the mirrored exam plan, exposed so a diagnostic can lock it
