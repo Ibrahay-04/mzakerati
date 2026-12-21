@@ -109,7 +109,7 @@ After the first load in which the service worker finishes installing, it works w
 - **Responsive, CSS only**: phone, tablet and desktop layouts from the same markup.
 - **Installable and offline**: a service worker precaches the shell and serves navigation cache-first from the current version's cache, so a page is never assembled from two releases; the network is used only when the shell is not cached yet.
 - **Updates never happen under your hands**: a new version parks in the waiting state and the page offers a bar that swaps it when you tap.
-- **Every control is at least 44×44** — chart columns and heatmap cells included, in rows that scroll sideways on a narrow phone — with haptics and reduced-motion support.
+- **Every control is at least 44×44** — chart columns and heatmap cells included, in rows that scroll sideways on a narrow phone — with haptics, reduced-motion and forced-colors support. The diagnostics hit-test controls in every sheet (lessons, exams, reviews included) with `elementFromPoint`, not just pseudo-element arithmetic; device hit areas at 320/360/390px are still to be confirmed on a phone.
 
 ## Privacy, security and offline guarantees
 
@@ -118,13 +118,14 @@ These are properties of the design, not settings: there is nothing to switch on,
 **Nothing leaves the device.**
 
 - The history lives in the browser's own database on the phone. There is no account, no sync, no server, no analytics, and no request to any other site.
-- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`. `script-src` is `'self'` only since v24.8.16 moved every script block out of `index.html`; `style-src` still carries `'unsafe-inline'` because rows carry generated style attributes. There are no inline event handlers, and no other origin is allowed anywhere in the app.
+- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`, `frame-src 'none'`, `worker-src 'self'` (the service worker itself; `'none'` would block its registration), `manifest-src 'self'`. `script-src` is `'self'` only since v24.8.16 moved every script block out of `index.html`; `style-src` still carries `'unsafe-inline'` because rows carry generated style attributes. There are no inline event handlers, and no other origin is allowed anywhere in the app.
 - The fonts are eight `woff2` files (weights 400, 500, 600 and 700, Arabic and Latin subsets) served from the app's own origin, so a page load fetches nothing from a font CDN.
 - The backup file is the only way data leaves the phone, and it leaves because you exported it.
 
 **It works with no internet.**
 
-- The service worker precaches the shell on the first visit; once that install completes, the app opens offline. Navigation is cache-first from the current version's cache — an update parks in the waiting state and swaps only on a tap, so the shell and its scripts always come from one release.
+- The service worker precaches the shell on the first visit, bypassing the HTTP cache so a deploy visited inside the host's cache window cannot precache the previous release under the new name; once that install completes, the app opens offline. The core files (shell, stylesheet, scripts, manifest) must all cache or the install fails and the old cache stays; a non-core icon or font that fails is tolerated and filled in later, so the shell is guaranteed, not every asset. Navigation is cache-first from the current version's cache — an update parks in the waiting state and swaps only on a tap, the reload happens only when the new worker actually takes control, and a long visible session re-checks every 30 minutes. A first install claims the page immediately (there is no old worker to protect); an update never does.
+- Navigation is one history entry per layer: home is the base entry, a sub-screen replaces the screen entry, and a sheet replaces the sheet entry — switching sheets or opening a confirm over a form never stacks dead entries, the in-app back arrow paints home itself, and Forward restores the screen or sheet Back left. Android Chrome and iOS Safari walks are still to be confirmed on devices.
 - Every path is relative (`./...`), so the app runs unchanged from a subpath.
 
 **The data can be checked and undone.**
@@ -149,9 +150,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.30** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.31** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 270-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (212 lines, 18,093 bytes on disk), `styles.css` (1,617 lines, 100,096 bytes), `app.js` (16,747 lines, 912,953 bytes), `assistant.js` (4,717 lines, 358,860 bytes), `storage.js` (871 lines, 46,889 bytes), `ui.js` (373 lines, 21,116 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (192 lines, 8,654 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (223 lines, 19,686 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,180 lines, 936,031 bytes), `assistant.js` (4,717 lines, 358,860 bytes), `storage.js` (871 lines, 46,889 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -175,7 +176,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.30. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.31. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -189,18 +190,18 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 212 lines (18,093 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
-| `styles.css` | 1,617 lines (100,096 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 16,747 lines (912,953 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
-| `pwa.js` | 72 lines (2,885 bytes) | Service-worker registration and the update bar. |
+| `index.html` | 223 lines (19,686 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
+| `styles.css` | 1,646 lines (102,595 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
+| `app.js` | 17,180 lines (936,031 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `pwa.js` | 106 lines (4,374 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
 | `storage.js` | 871 lines (46,889 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
-| `ui.js` | 373 lines (21,116 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
+| `ui.js` | 390 lines (21,958 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
 | `assistant.js` | 4,717 lines (358,860 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
-| `sw.js` | 192 lines (8,654 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
+| `sw.js` | 199 lines (9,185 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
-| `README.md` | 640 lines (107,060 bytes) | This page. |
+| `README.md` | 645 lines (112,367 bytes) | This page. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -325,7 +326,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.30**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.31**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.31: UI, navigation, accessibility and PWA batch (audit of v24.8.26, batch 5 of 6)
+
+- Cache `mzakerati-v24.8.31`: history is one entry per UI layer — the in-app back arrows paint home themselves instead of relying on a swallowed popstate (they were dead), switching sheets/screens and confirm-over-form replace the layer's entry instead of stacking dead ones, close-then-open in one tick reuses the vacated entry instead of racing a queued `history.back()` against a push, and Forward restores the screen (or the sheet a user Back closed) instead of desyncing. Dismissing a confirm by scrim/×/swipe is its «رجوع» answer, exactly like Escape/Back, so typed input survives. Dirty means unsaved form state: shot size, bot text and applied-immediately sheets never prompt, note chips/exam subject/target presets/exam-restart now do, and a successful lesson add clears it. Focus survives subjects re-renders, sheet close refreshes before restoring focus (by key if the trigger was replaced), screen changes land on the back control or brand heading, bot chips hand focus to the first new chip or the input, and stop/discard/deleted rows have successors. The undo toast is in the sheet focus trap (and lives 8s above a sheet), expiry no longer yanks focus, and a plain toast clears a pending undo. Subject rows have one edit control with the metadata in its accessible name. The update bar hides while a sheet is open and the toast stacks clear of it and the FAB; interactive boundaries, selected fills, bars and tracks are strengthened toward 3:1 and disabled lesson-move buttons look disabled; the header height derives safe-top once and sheets/toast/update bar/FAB carry inline safe areas; install dismissal keeps the row, prompt rejection is caught, and the iOS hint distinguishes Safari from other iOS browsers; reduced motion drops active scale transforms and a forced-colors block keeps bars/heat/selected states non-colour-only; error toasts are rate-limited (once a minute, five a session) instead of once-ever, and boot/module failures and assistant version mismatch toast honestly. The service worker precaches with `cache: 'reload'`, answers only document requests with the shell (a `fetch()` for an evicted font now errors instead of embedding HTML), reloads only on `controllerchange` (no timed safety reload), re-checks in long visible sessions, and names a cross-tab claim instead of silently mixing releases. A static Arabic fallback inside `#app` (plus `noscript`) covers a missing module, and the storage-failure screen carries its own background, heading and reload button. Tap targets are real 44px (chip/filter rows, snapshot buttons, landscape note input, no-target pill) with overlapping pseudo areas removed; font sizes are rem and text controls use min-height so 200% text grows instead of clipping. ARIA: ring legend `aria-pressed` initialised, bot chips are plain actions, confirm is described by its body, labelled SVGs/bars are `role="img"`, home has an `h1`, card titles are `h2`, the tools footer is a `nav`, the sessions total announces debounced, only assistant replies are live-announced, `examsLive` is written, chart/heat/ring are one Tab stop each with arrow-key roving, and Enter saves from every sheet field. CSP gains explicit `frame-src 'none'`, `manifest-src 'self'` and `worker-src 'self'` (not `'none'`, which would block the service worker's own registration). Seven `b5-*` diagnostics checks added; `history-depth` now asserts the painted screen and `tap-targets-all` covers lessons/exams/exam-edit/reviews sheets. Corpus unchanged at 270. Honest limits: no browser, device, screen-reader or real-data diagnostics run for this batch — Android/iOS history walks, 320/360/390 hit areas, 200% text, notched safe areas, forced-colors emulation, update-race timing and request-blocking are implemented in code and asserted where diagnostics can reach, but not device-proven. DB v4, schema/canon 5 and statistics definitions unchanged; old backups still import.
 
 ### v24.8.30: lessons, spaced review, exams and backup/export batch (audit of v24.8.26, batch 4 of 6)
 

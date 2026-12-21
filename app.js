@@ -61,9 +61,16 @@
       return fallbackHtml === undefined ? '' : fallbackHtml;
     }
   }
+  var errToastLast = 0, errToastCount = 0;
   function firstErrorToast(){
-    if(errToastShown) return;
+    // UI-24: not once-ever. The first error toasts; later ones toast again
+    // at most once a minute and five times a session, so a repeated throw
+    // is not silent forever and a throw loop cannot spam.
+    var now = Date.now();
+    if(errToastShown && (now - errToastLast < 60000 || errToastCount >= 5)) return;
     errToastShown = true;
+    errToastLast = now;
+    errToastCount++;
     try{ showToast('حصلت مشكلة، جرّب تاني'); }catch(e){}
   }
   if(window.addEventListener){
@@ -78,7 +85,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.30';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.31';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -549,12 +556,16 @@
   // when ./storage.js did not arrive.
   if(!window.MZK_STORAGE){
     try{
-      document.body.innerHTML = '<div style="max-width:32rem;margin:18vh auto;padding:0 1.4rem;font-family:inherit;color:#f4efe6;text-align:center;line-height:1.9">' +
-        '<div style="font-size:1.15rem;font-weight:700;margin-bottom:.7rem">التطبيق مش قادر يفتح</div>' +
+      document.body.setAttribute('style', 'background:#0F1114;margin:0');
+      document.body.innerHTML = '<main role="alert" style="max-width:32rem;margin:18vh auto;padding:0 1.4rem;font-family:inherit;background:#0F1114;color:#f4efe6;text-align:center;line-height:1.9">' +
+        '<h1 style="font-size:1.15rem;font-weight:700;margin:0 0 .7rem">التطبيق مش قادر يفتح</h1>' +
         '<div>ملف البيانات الأساسي (<code dir="ltr">storage.js</code>) موصلش. التطبيق مش بيقدر يقرأ أو يحفظ من غيره.</div>' +
         '<div style="margin-top:1rem">اتأكد إن النت شغال، واقفل التطبيق وافتحه تاني. لو لسه بتظهر الشاشة دي، جرّب تفتح اللينك من تاب جديد في المتصفح.</div>' +
         '<div style="margin-top:1rem;font-weight:700">متامسحش بيانات الموقع ولا بيانات التصفح: ده هيمسح تاريخ مذاكرتك المحفوظ على الجهاز.</div>' +
-        '<div style="margin-top:1rem;opacity:.75;font-size:.9rem">تاريخك محفوظ على الجهاز ده، والشاشة دي مش بتتمسح بيه حاجة.</div></div>';
+        '<div style="margin-top:1rem;opacity:.75;font-size:.9rem">تاريخك محفوظ على الجهاز ده، والشاشة دي مش بتتمسح بيه حاجة.</div>' +
+        '<button type="button" id="bootReload" style="margin-top:1.2rem;min-height:44px;padding:0 22px;border-radius:999px;border:1px solid #D2AE62;background:transparent;color:#F3E3B4;font:inherit;font-weight:700;cursor:pointer">حدّث الصفحة</button></main>';
+      var br = document.getElementById('bootReload');
+      if(br) br.addEventListener('click', function(){ try{ location.reload(); }catch(e2){} });
     }catch(e){}
     return;
   }
@@ -4373,11 +4384,17 @@
     lastAction = null;
     var b = toastFocusBack;
     toastFocusBack = null;
-    if(b && b.focus && document.contains(b) && !sheetOpen()){
+    // UI-7: expiry must not yank focus back from wherever the user tabbed
+    // to; restore only when focus is still sitting on the undo button.
+    if(b && b.focus && document.contains(b) && !sheetOpen() &&
+       document.activeElement === undoBtn){
       try{ b.focus({ preventScroll: true }); }catch(e){}
     }
   }
   function showToast(text, undoable){
+    // UI-7: a plain toast replaces a pending undo toast; the hidden undo
+    // must not stay armed behind it.
+    if(!undoable) lastAction = null;
     setAr(toastText, text);
     if(undoBtn) undoBtn.setAttribute('aria-label', L('تراجع'));
     undoBtn.style.display = undoable ? '' : 'none';
@@ -4389,7 +4406,7 @@
         undoBtn.focus({ preventScroll: true });
       }catch(e){}
     }
-    toastTimer = setTimeout(closeToast, undoable ? 5000 : 2600);
+    toastTimer = setTimeout(closeToast, undoable ? (sheetOpen() ? 8000 : 5000) : 2600);   // UI-7: reachable above a sheet, so give it time
   }
   function hideToast(){ closeToast(); }
   // F3: report a review advance a close just made, with its undo, folded
@@ -5257,7 +5274,7 @@
     if(goalPct !== null) pill += (pill ? '<span class="sep">·</span>' : '') + '<span id="hPct" class="hPct" dir="ltr">' + pctHtml(goalPct) + '</span>';
 
     var html = '<div class="wrap' + (act ? ' running' : '') + '">' +
-      '<header><span class="brand">مذاكرتي</span>' +
+      '<header><h1 class="brand">مذاكرتي</h1>' +
         '<span class="hdrEnd"><span class="today">' + fmtDayLong(now) + '</span>' +
         (pill ? '<span class="streak" id="hPill">' + pill + '</span>' : '') +
         hdrTools() +
@@ -5282,7 +5299,7 @@
         // dial below is not drawn while a session runs.
         '<div class="liveTop">' +
         '<div class="dial liveDial">' +
-          '<svg width="150" height="150" viewBox="0 0 236 236" aria-label="' + (isBrk ? 'استراحة' : 'جلسة مذاكرة') + '">' +
+          '<svg width="150" height="150" viewBox="0 0 236 236" role="img" aria-label="' + (isBrk ? 'استراحة' : 'جلسة مذاكرة') + '">' +
             '<defs><linearGradient id="goldRingGrad" x1="0" y1="0" x2="1" y2="1">' +
               '<stop offset="0%" stop-color="var(--gold-bright)"/><stop offset="55%" stop-color="var(--accent)"/><stop offset="100%" stop-color="var(--gold-deep)"/>' +
             '</linearGradient></defs>' +
@@ -5350,7 +5367,7 @@
     // three numbers are the compact row inside the live card.
     var heroBlock = act ? '' : '<section class="hero">' +
       '<div class="dial" id="heroDial">' +
-        '<svg width="216" height="216" viewBox="0 0 216 216" aria-label="مذاكرة النهاردة">' +
+        '<svg width="216" height="216" viewBox="0 0 216 216" role="img" aria-label="مذاكرة النهاردة">' +
           '<defs><linearGradient id="goldHeroGrad" x1="0" y1="0" x2="1" y2="1">' +
             '<stop offset="0%" stop-color="var(--gold-bright)"/><stop offset="55%" stop-color="var(--accent)"/><stop offset="100%" stop-color="var(--gold-deep)"/>' +
           '</linearGradient></defs>' +
@@ -5432,7 +5449,7 @@
     var goalsUnset = !dg && !wgk && !goals.length && !wgoals.length;
     if(live.length || dg || wgk || wgoals.length){
       html += '<div class="card' + (goalsUnset ? ' goalsEmpty' : '') + '"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
-        '<span>' + (goalTab === 'week' ? 'هدف الأسبوع' : 'هدف النهاردة') + '</span>' +
+        '<h2 class="cardTitleText">' + (goalTab === 'week' ? 'هدف الأسبوع' : 'هدف النهاردة') + '</h2>' +
         '<span class="seg" id="goalTabSeg" role="group" aria-label="يومي أو أسبوعي">' +
           '<button type="button" data-gtab="day" aria-pressed="' + (goalTab === 'day' ? 'true' : 'false') + '" class="' + (goalTab === 'day' ? 'on' : '') + '">يومي</button>' +
           '<button type="button" data-gtab="week" aria-pressed="' + (goalTab === 'week' ? 'true' : 'false') + '" class="' + (goalTab === 'week' ? 'on' : '') + '">أسبوعي</button>' +
@@ -5499,13 +5516,13 @@
     }
 
     html += '<button class="reportBtn" type="button" id="btnStats"><span class="btnIco">' + ICO.chart + '</span><span>إحصائياتي التفصيلية</span></button>' +
-    '<footer class="tools">' +
+    '<nav class="tools" aria-label="أقسام التطبيق">' +
       '<button type="button" id="btnSessions">الجلسات</button>' +
       '<button type="button" id="btnSubjects">المواد</button>' +
       '<button type="button" id="btnExams">الامتحانات</button>' +
       '<button type="button" id="btnExport">تصدير نسخة</button>' +
       '<button type="button" id="btnImport">استيراد</button>' +
-    '</footer>' +
+    '</nav>' +
     '</div>';
 
     innerHTMLWrites++;
@@ -6021,7 +6038,7 @@
   }
 
   /* ---------- stats screen ---------- */
-  function openStats(){ screen = 'stats'; periodOffset = 0; pushSheetHistory('screen:stats'); renderStats(); }
+  function openStats(){ screen = 'stats'; periodOffset = 0; pushSheetHistory('screen:stats'); renderStats(); focusScreenStart(); }
 
   // The Health-style trend pill: an arrow and the change, nothing to read twice.
   function trendPill(nowMs, prevMs){
@@ -6173,7 +6190,7 @@
         '<h1 class="navTitle">الإحصائيات</h1>' + hdrTools() +
       '</header>' +
       '<div class="body">' +
-      '<div class="tabs">' +
+      '<div class="tabs" role="group" aria-label="مدة الإحصائيات">' +
         ['day', 'week', 'month', 'all'].map(function(k){
           return '<button type="button" data-kind="' + k + '" aria-pressed="' + (statsKind === k ? 'true' : 'false') + '" class="' + (statsKind === k ? 'on' : '') + '">' + tabName[k] + '</button>';
         }).join('') +
@@ -6187,13 +6204,13 @@
 
       /* hero infographic: total + trend pill + focus/break stacked bar */
       '<div class="card heroCard">' +
-        '<div class="cardTitle">إجمالي المذاكرة · <b>' + r.label + '</b></div>' +
+        '<h2 class="cardTitle">إجمالي المذاكرة · <b>' + r.label + '</b></h2>' +
         '<div class="big"><div class="bigL">' +
           '<div class="pct" id="statHeroPct">' + fmtDur(cur.study.ms) + '</div>' +
           '<div class="sublbl">' + (prev ? (cmp.partial ? 'نفس الوقت من ' + prevName[statsKind] : prevName[statsKind]) + ': ' + fmtDur(prev.study.ms) : 'من أول جلسة سجلتها') + '</div>' +
         '</div>' + trendPill(cur.study.ms, prev ? prev.study.ms : null) + '</div>' +
         '<div class="fvb">' +
-          '<div class="fvbBar" aria-label="نسبة المذاكرة ' + focusPct + '% والراحة ' + restPct + '%">' +
+          '<div class="fvbBar" role="img" aria-label="نسبة المذاكرة ' + focusPct + '% والراحة ' + restPct + '%">' +
             '<i class="f" style="width:' + focusPct + '%"></i><i class="b" style="width:' + restPct + '%"></i>' +
           '</div>' +
           '<div class="fvbKey">' +
@@ -6218,7 +6235,7 @@
       ? '<span class="lvlPill">المستوى ' + (Math.floor((stk.current - 1) / 7) + 1) + ' · ' + dayCount(stk.current) + '</span>'
       : '';
     html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
-      '<span>سلسلة الأيام</span>' + lvlPill + '</div>' +
+      '<h2 class="cardTitleText">سلسلة الأيام</h2>' + lvlPill + '</div>' +
       '<div class="smeter">' +
         '<div class="sTop"><span>دورة الأسبوع</span><span>' + dayCount(7) + '</span></div>' +
         '<div class="sBars">' + pills + '</div>' +
@@ -6251,7 +6268,7 @@
           'transform="rotate(-90 ' + CX + ' ' + CY + ')"/>';
         off += len;
         var pc = Math.round((v / total) * 100);
-        legend += '<div class="insRow" data-ring-sid="' + esc(keys[i]) + '" data-ring-idx="' + i + '" role="button" tabindex="0" aria-label="' +
+        legend += '<div class="insRow" data-ring-sid="' + esc(keys[i]) + '" data-ring-idx="' + i + '" role="button" tabindex="' + (i === 0 ? '0' : '-1') + '" aria-pressed="false" aria-label="' +
           esc(subjectName(state, keys[i]) + ' — ' + pc + '%') + '">' +
           '<span class="dot" style="background:' + col + '"></span>' +
           '<div class="insBody">' +
@@ -6262,15 +6279,15 @@
           '<span class="amt">' + fmtDur(v) + '</span>' +
         '</div>';
       }
-      html += '<div class="card"><div class="cardTitle">نصيب كل مادة</div>' +
-        '<div class="ringWrap"><svg width="132" height="132" viewBox="0 0 132 132" aria-label="توزيع المذاكرة على المواد">' +
+      html += '<div class="card"><h2 class="cardTitle">نصيب كل مادة</h2>' +
+        '<div class="ringWrap"><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="توزيع المذاكرة على المواد">' +
         '<circle cx="66" cy="66" r="52" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="17"/>' + segs +
         '<text id="ringMain" x="66" y="62" text-anchor="middle">' + fmtDur(total) + '</text>' +
         '<text id="ringSub" x="66" y="80" text-anchor="middle">إجمالي المذاكرة</text>' +
         '<text id="ringSub2" x="66" y="96" text-anchor="middle"></text></svg></div>' +
         '<div class="inset">' + legend + '</div></div>';
     }else{
-      html += '<div class="card"><div class="cardTitle">نصيب كل مادة</div><div class="empty plain" style="margin-top:0">مفيش مذاكرة متسجلة في الفترة دي.</div></div>';
+      html += '<div class="card"><h2 class="cardTitle">نصيب كل مادة</h2><div class="empty plain" style="margin-top:0">مفيش مذاكرة متسجلة في الفترة دي.</div></div>';
     }
 
     /* v12: activity-type breakdown, in the same inset pattern as the subjects */
@@ -6288,7 +6305,7 @@
           '<span class="amt">' + fmtDur(ar.ms) + '</span>' +
         '</div>';
       }
-      html += '<div class="card"><div class="cardTitle">توزيع وقت الأنشطة</div><div class="inset">' + arows + '</div></div>';
+      html += '<div class="card"><h2 class="cardTitle">توزيع وقت الأنشطة</h2><div class="inset">' + arows + '</div></div>';
     }
 
     // The donut centre follows the isolated slice: the subject's name, its
@@ -6323,7 +6340,7 @@
     }
 
     /* the numbers: Apple Health style summary tiles */
-    html += '<div class="card"><div class="cardTitle">الأرقام</div><div class="kv">' +
+    html += '<div class="card"><h2 class="cardTitle">الأرقام</h2><div class="kv">' +
       kv('عدد الجلسات', sesCount(cur.study.startedCount), '', 'list', 'purple') +
       kv('متوسط الجلسة', fmtDur(cur.avg), '', 'clock', 'purple') +
       kv('أطول جلسة', fmtDur(cur.study.longest), '', 'bolt', 'cyan', 'أطول مدة متصلة في الفترة') +
@@ -6352,14 +6369,14 @@
     for(var b = 0; b < vals.length; b++){
       var h = Math.round((vals[b].ms / maxV) * 100);
       var cls = vals[b].ms <= 0 ? 'zero' : (vals[b].ms === maxV ? 'hi' : '');
-      barsHtml += '<div class="col" role="button" tabindex="0" aria-pressed="false" data-mark="1" data-bar="' + b + '" style="--bi:' + b + '" aria-label="' +
+      barsHtml += '<div class="col" role="button" tabindex="' + (b === vals.length - 1 ? '0' : '-1') + '" aria-pressed="false" data-mark="1" data-bar="' + b + '" style="--bi:' + b + '" aria-label="' +
           esc(fmtDayShort(parseDay(vals[b].key)) + ' — ' + fmtDur(vals[b].ms)) + '">' +
         '<i class="' + cls + '" style="height:' + (vals[b].ms > 0 ? Math.max(4, h) : 3) + '%"></i></div>';
     }
     var bestTxt = (function(){ var m = 0, mk = null; for(var z = 0; z < vals.length; z++){ if(vals[z].ms > m){ m = vals[z].ms; mk = vals[z].key; } }
       return mk ? fmtDayShort(parseDay(mk)) + ' · ' + fmtDur(m) : '—'; })();
     html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:22px">' +
-      '<span>آخر ' + chartSpan + ' يوم</span>' +
+      '<h2 class="cardTitleText">آخر ' + chartSpan + ' يوم</h2>' +
       '<span class="seg" role="group" aria-label="مدى الرسم بالأيام"><button type="button" data-span="14" aria-pressed="' + (chartSpan === 14 ? 'true' : 'false') + '" class="' + (chartSpan === 14 ? 'on' : '') + '">14</button>' +
       '<button type="button" data-span="30" aria-pressed="' + (chartSpan === 30 ? 'true' : 'false') + '" class="' + (chartSpan === 30 ? 'on' : '') + '">30</button></span></div>' +
       '<div class="chartWrap">' +
@@ -6398,7 +6415,7 @@
         var alpha = val <= 0 ? 0 : (ratio <= 0.5 ? (0.18 + ratio * 0.6) : (0.66 + (ratio - 0.5) * 0.68));
         var ink = ratio > 0.5 ? 'color:var(--accent-ink);' : 'color:var(--text);';
         var isPeak = val > 0 && c === peak;
-        out += '<div class="h' + (val > 0 ? ' on' : '') + (isPeak ? ' peak' : '') + '" data-hour="' + c + '" role="button" tabindex="0" aria-pressed="false" style="' +
+        out += '<div class="h' + (val > 0 ? ' on' : '') + (isPeak ? ' peak' : '') + '" data-hour="' + c + '" role="button" tabindex="' + (c === (peak >= 0 ? peak : 0) ? '0' : '-1') + '" aria-pressed="false" style="' +
           (val > 0 ? 'background:rgba(210,174,98,' + alpha.toFixed(2) + ');' + ink : '') + '" aria-label="' +
           esc(hourLabel(c) + ' — ' + fmtDur(val)) + '">' + hourNum(c) + '</div>';
       }
@@ -6406,7 +6423,7 @@
     }
     var peakMs = peak >= 0 ? hourRange.byHour[peak] : 0;
     html += '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
-      '<span>خريطة الساعات<span class="heatLegend" aria-hidden="true">أقل<i></i><i></i><i></i><i></i>أكثر</span></span>' +
+      '<h2 class="cardTitleText">خريطة الساعات<span class="heatLegend" aria-hidden="true">أقل<i></i><i></i><i></i><i></i>أكثر</span></h2>' +
       '<span class="seg" role="group" aria-label="نطاق خريطة الساعات"><button type="button" data-heat="period" aria-pressed="' + (heatScope === 'period' ? 'true' : 'false') + '" class="' + (heatScope === 'period' ? 'on' : '') + '">الفترة</button>' +
       '<button type="button" data-heat="all" aria-pressed="' + (heatScope === 'all' ? 'true' : 'false') + '" class="' + (heatScope === 'all' ? 'on' : '') + '">كل الوقت</button></span></div>' +
       '<div class="heat">' + heatRow(0) + '</div>' +
@@ -6442,7 +6459,7 @@
           '<div class="dur">' + fmtDur(ms) + '</div>' +
         '</div>';
       }
-      html += '<div class="card"><div class="cardTitle">تفاصيل المواد في الفترة</div>' + rows + '</div>';
+      html += '<div class="card"><h2 class="cardTitle">تفاصيل المواد في الفترة</h2>' + rows + '</div>';
     }
 
     html += '<button class="bigBtn withIco" type="button" id="stCopy"><span class="btnIco">' + ICO.copy + '</span><span>نسخ ملخص الأرقام</span></button>' +
@@ -6589,7 +6606,7 @@
   // they want instead of inheriting it.
   function openSessions(keepFilter){
     if(!keepFilter){ sesDay = null; sesOverlap = false; }
-    screen = 'sessions'; pushSheetHistory('screen:sessions'); renderSessions();
+    screen = 'sessions'; pushSheetHistory('screen:sessions'); renderSessions(); focusScreenStart();
   }
 
   // D01: a re-render replaces the element the user was standing on. Its
@@ -6620,8 +6637,15 @@
   }
   function restoreFocus(key){
     if(!key || sheetOpen()) return;
-    var map = { '#btnStats': '#stBack', '#stBack': '#btnStats', '#stBack2': '#btnStats' };
+    // UI-6: stop/discard/break replace the focused button; land on the
+    // stats door instead of <body>. A deleted subject row lands on add.
+    var map = { '#btnStats': '#stBack', '#stBack': '#btnStats', '#stBack2': '#btnStats',
+      '#btnStop': '#btnStats', '#btnDiscard': '#btnStats', '#btnBreak': '#btnStats',
+      '#sesBack': '#btnSessions', '#subjBack': '#btnSubjects' };
     var el = document.querySelector(key) || (map[key] ? document.querySelector(map[key]) : null);
+    if(!el && key.indexOf('[data-sub=') === 0) el = document.querySelector('#addSubj');
+    if(!el && key.indexOf('[data-open=') === 0)
+      el = document.querySelector('[data-open]') || document.querySelector('#sesSearch');
     if(el && el.disabled) el = document.querySelector('#stPrev');
     if(el && el.focus){ try{ el.focus({ preventScroll: true }); }catch(e){} }
   }
@@ -6913,7 +6937,7 @@
       '</div>' +
       '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في المعروض بالفلتر الحالي (مواد/ملاحظات/وقت/تاريخ)..." aria-label="بحث في الجلسات المعروضة"></div>' +
       '<div class="sesFilters">' + pillHtml + '</div>' +
-      '<div class="sesTot" id="sesTot" aria-live="polite">' + totHtml + '</div>';
+      '<div class="sesTot" id="sesTot">' + totHtml + '</div><div class="srLive" id="sesTotLive" aria-live="polite"></div>';
     // ST-5: the running interval is the first row ONLY when it passes the
     // same filter/day/overlap scope as the completed rows, and it carries
     // data-q/data-ms/data-head so search treats it like any other row.
@@ -6969,6 +6993,10 @@
     if(focusKey){
       try{
         var backEl = document.querySelector(focusKey);
+        // UI-6: the focused row was deleted — successor is the next row,
+        // or the search box when the list is empty, never <body>.
+        if(!backEl && focusKey.indexOf('[data-open=') === 0)
+          backEl = document.querySelector('[data-open]') || document.getElementById('sesSearch');
         if(backEl && backEl.focus && backEl !== document.activeElement) backEl.focus({ preventScroll: true });
       }catch(e){}
     }
@@ -7027,7 +7055,16 @@
           }
         }
       };
-      searchEl.addEventListener('input', applySearch);
+      // UI-10: the total is announced debounced, not per keystroke.
+      var sesAnnT = null;
+      searchEl.addEventListener('input', function(){
+        applySearch();
+        clearTimeout(sesAnnT);
+        sesAnnT = setTimeout(function(){
+          var live = document.getElementById('sesTotLive');
+          if(live && totEl) live.textContent = totEl.textContent;
+        }, 700);
+      });
     }
     var csvBtn = document.getElementById('sesCsv');
     if(csvBtn) csvBtn.addEventListener('click', doExportCsv);
@@ -7760,6 +7797,14 @@
     }
     return out;
   }
+  // UI-7: the trap order of an open sheet, including a visible undo toast
+  // above it (z 60) so «تراجع» is keyboard-reachable before it expires.
+  function sheetFocusablesWithToast(open){
+    var f = focusablesIn(open);
+    if(undoBtn && toastEl && toastEl.classList.contains('on') &&
+       undoBtn.style.display !== 'none') f.push(undoBtn);
+    return f;
+  }
   // v15: the page behind a sheet must not scroll (iOS before 16 ignores
   // overscroll-behavior), and the Android back button must close the sheet
   // instead of the app. One history entry per sheet, one for each sub-screen.
@@ -7777,42 +7822,114 @@
     try{ window.scrollTo(0, scrollLockY); }catch(e){}
   }
   var histDepth = 0;             // entries this page pushed and has not popped
-  // D03: every entry carries a generation and the stack is tracked, so a
-  // close-then-reopen before history.back() lands cannot dedupe against the
-  // dying entry, and two self-pops cannot be mistaken for a user Back.
+  // B5 (UI-1/2/3): one history entry per UI LAYER. The screen layer is a
+  // single entry (home is the base entry, no push); the sheet layer is a
+  // single entry on top of it. Switching inside a layer — subject sheet to
+  // lessons sheet, a form to its confirm, stats to sessions — REPLACES the
+  // layer's entry instead of pushing another, so Back closes the layer and
+  // never lands on a dead entry for a sheet that is already gone. Closing a
+  // layer defers the physical traversal one tick: a close immediately
+  // followed by an open in the same tick (confirm «رجوع» reopening its form,
+  // a bot chip closing the sheet and opening a screen) reuses the entry being
+  // vacated via replaceState instead of racing a queued history.back()
+  // against a synchronous pushState, which desynced histStack from the
+  // browser's current entry. Forward restores the screen (or the sheet a
+  // user Back closed) instead of desyncing.
   var histGen = 0, histStack = [], selfPopGens = [];
+  var curGen = 0;                // gen of the entry the browser is sitting on (0 = base)
+  var pendingPop = null;         // {count, expect, timer} deferred self-traversal
+  var forwardSheet = null;       // {id, gen} sheet a user Back closed, restorable by Forward
+  function histKind(id){ return id.indexOf('screen:') === 0 ? 'screen' : 'sheet'; }
+  function histTop(){ return histStack[histStack.length - 1] || null; }
   function pushSheetHistory(id){
     try{
       if(!window.history || !history.pushState) return;
-      var cur = history.state;
-      var top = histStack[histStack.length - 1];
-      if(cur && cur.mzk === id && top && top.id === id && cur.gen === top.gen &&
-         selfPopGens.indexOf(top.gen) < 0) return;
+      if(pendingPop){
+        // close-then-open in one tick: reuse the vacated entry (UI-3)
+        clearTimeout(pendingPop.timer); pendingPop = null;
+        var gen0 = ++histGen;
+        histStack.push({ id: id, gen: gen0, kind: histKind(id) });
+        histDepth = histStack.length;
+        history.replaceState({ mzk: id, gen: gen0 }, '');
+        curGen = gen0; forwardSheet = null;
+        return;
+      }
+      var top = histTop(), cur = history.state;
+      if(top && top.id === id && cur && cur.mzk === id && cur.gen === top.gen) return;
+      if(top && cur && cur.mzk === top.id &&
+         (top.kind === histKind(id) || histKind(id) === 'screen')){
+        // switch inside the layer: replace, never push (UI-2)
+        var gen1 = ++histGen;
+        if(histKind(id) === 'screen' && top.kind === 'sheet'){
+          histStack.pop();
+          histStack.push({ id: id, gen: gen1, kind: 'screen' });
+        }else{ top.id = id; top.gen = gen1; }
+        histDepth = histStack.length;
+        history.replaceState({ mzk: id, gen: gen1 }, '');
+        curGen = gen1; forwardSheet = null;
+        return;
+      }
       var gen = ++histGen;
-      histStack.push({ id: id, gen: gen });
+      histStack.push({ id: id, gen: gen, kind: histKind(id) });
       histDepth = histStack.length;
       history.pushState({ mzk: id, gen: gen }, '');
+      curGen = gen; forwardSheet = null;
     }catch(e){}
+  }
+  function flushPendingPop(){
+    var pp = pendingPop; pendingPop = null;
+    if(!pp) return;
+    selfPopGens.push(pp.expect);
+    try{ history.go(-pp.count); }
+    catch(e){ try{ history.back(); }catch(e2){} }
   }
   function popOwnHistory(){
     var top = histStack.pop();
+    if(!top) return false;
     histDepth = histStack.length;
-    // U04: popstate lands on the PREVIOUS entry, so record the gen we
-    // expect to land on (or -1 for the base entry), not the popped gen.
-    if(top) selfPopGens.push(histStack.length ? histStack[histStack.length - 1].gen : -1);
-    try{ history.back(); return true; }
-    catch(e){
-      if(top){ histStack.push(top); histDepth = histStack.length; selfPopGens.pop(); }
-      return false;
+    var expect = histStack.length ? histStack[histStack.length - 1].gen : 0;
+    if(pendingPop){
+      pendingPop.count++; pendingPop.expect = expect;
+      clearTimeout(pendingPop.timer);
+      pendingPop.timer = setTimeout(flushPendingPop, 0);
+    }else{
+      pendingPop = { count: 1, expect: expect, timer: setTimeout(flushPendingPop, 0) };
     }
+    return true;
   }
-  // The in-app back arrow consumes the entry it came from instead of painting
-  // over it, so Home -> Sessions -> back leaves no depth behind.
-  function backToHome(){
+  // UI-6: a screen change must not drop focus on <body>. If the render's
+  // focus restore already landed somewhere real, keep it; otherwise focus
+  // the back control (sub-screens) or the brand heading (home), which is
+  // also what a screen reader announces as the new screen.
+  function focusScreenStart(){
     try{
-      if(histDepth > 0 && popOwnHistory()) return;
+      var ae = document.activeElement;
+      if(ae && ae !== document.body && document.contains(ae)) return;
+      var el = document.querySelector('.navBack') || document.querySelector('.brand');
+      if(el){
+        if(!el.hasAttribute('tabindex') && el.tagName !== 'BUTTON') el.setAttribute('tabindex', '-1');
+        el.focus({ preventScroll: true });
+      }
     }catch(e){}
+  }
+  function paintScreenById(id){
+    if(id === 'screen:stats'){ screen = 'stats'; renderStats(); }
+    else if(id === 'screen:sessions'){ screen = 'sessions'; renderSessions(); }
+    else if(id === 'screen:subjects'){ screen = 'subjects'; renderSubjects(); }
+    else render();
+    focusScreenStart();
+  }
+  // UI-1: the in-app back arrow paints home ITSELF, then consumes the screen
+  // entry. The old code only popped and relied on popstate to render, but
+  // the self-pop recognition swallowed that popstate — the arrow was dead.
+  function backToHome(){
     render();
+    focusScreenStart();
+    var top = histTop();
+    if(top && top.kind === 'screen'){
+      if(topIsOurs()) popOwnHistory();
+      else { histStack.pop(); histDepth = histStack.length; }
+    }
   }
   function topIsOurs(){
     try{ var st = history.state; return !!(st && st.mzk); }catch(e){ return false; }
@@ -7834,6 +7951,16 @@
   function requestClose(){
     var open = document.querySelector('.sheet.on');
     if(!open){ closeSheet(); return; }
+    // UI-4: dismissing the confirm itself (scrim, ×, swipe) is its «رجوع»
+    // answer, exactly like Escape and Android Back. The old path saw
+    // sheetDirty=false and just closed, throwing the form under it away.
+    if(open.id === 'shConfirm' && cfOnNo){
+      var noFn = cfOnNo;
+      cfOnYes = null; cfOnNo = null; cfOnAlt = null; cfGen++;
+      closeSheet();
+      try{ noFn(); }catch(err){ pushError('confirm', err && err.message, 'requestClose'); }
+      return;
+    }
     if(!sheetDirty){ closeSheet(); return; }   // U05: clearing/date/button edits count too
     // v18 (I9): the flag was cleared before the question was asked, so one
     // "رجوع" left the sheet marked clean and the next stray tap threw the
@@ -7851,7 +7978,8 @@
       onNo: function(){ if(form){ openSheet(form); sheetDirty = true; } }
     });
   }
-  function openSheet(el){
+  var sheetFocusBackKey = null;
+  function openSheet(el, opts){
     var all = document.querySelectorAll('.sheet');
     for(var i = 0; i < all.length; i++){
       if(all[i] !== el){ all[i].classList.remove('on'); all[i].setAttribute('aria-hidden', 'true'); all[i].inert = true; }
@@ -7871,18 +7999,23 @@
     var fabEl = document.getElementById('botFab');
     if(fabEl){ fabEl.inert = true; fabEl.setAttribute('aria-hidden', 'true'); }
     var updEl = document.getElementById('upd');
-    // L05: toast (undo) stays reachable above the sheet (z 60 > 50).
+    // L05: toast (undo) stays reachable above the sheet (z 60 > 50). UI-8:
+    // the update bar is hidden while a sheet is open (CSS), so it is inert
+    // here too and never a visible-but-dead control over the sheet.
     if(updEl){ updEl.inert = true; updEl.setAttribute('aria-hidden', 'true'); }
     // D01: capture the invoking element BEFORE focus moves to the sheet
     // container; keep the original outside trigger when switching sheets.
     try{
       var prev = document.activeElement;
-      if(prev && prev !== document.body && !(prev.closest && prev.closest('.sheet'))) sheetFocusBack = prev;
+      if(prev && prev !== document.body && !(prev.closest && prev.closest('.sheet'))){
+        sheetFocusBack = prev;
+        sheetFocusBackKey = focusKeyOf(prev);
+      }
     }catch(e){}
     if(!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     try{ el.focus({ preventScroll: true }); }catch(e){}
     translateNow(el);
-    pushSheetHistory(el.id || 'sheet');
+    if(!(opts && opts.noHistory)) pushSheetHistory(el.id || 'sheet');
   }
   function closeSheet(fromPop){
     scrim.classList.remove('on');
@@ -7905,43 +8038,87 @@
     // sheet. requestClose() opens #shConfirm, and answering «رجوع» closed that
     // sheet through this function — which cleaned the form the question was
     // protecting. openSheet() resets it when a sheet opens instead.
-    if(wasOpen){
+    if(wasOpen && !fromPop){
       unlockScroll();
-      if(!fromPop && topIsOurs() && histDepth > 0){
-        popOwnHistory();
+      var top = histTop();
+      if(top && top.kind === 'sheet'){
+        if(topIsOurs()) popOwnHistory();
+        else { histStack.pop(); histDepth = histStack.length; }
       }
+    }else if(wasOpen) unlockScroll();
+    // UI-6: refresh FIRST, then restore focus — the refresh replaces the
+    // element focus was returning to, so restoring before it landed on a
+    // detached node and then on <body>. A replaced trigger is found again
+    // by its focus key.
+    if(pendingRemoteRefresh){ pendingRemoteRefresh = false; refreshScreen(); }
+    else if(wasId === 'shLessons' || wasId === 'shExams' || wasId === 'shReviews') refreshScreen();   // L06
+    var back = sheetFocusBack, backKey = sheetFocusBackKey;
+    sheetFocusBack = null; sheetFocusBackKey = null;
+    if(back && !(document.contains && document.contains(back)) && backKey){
+      try{ back = document.querySelector(backKey); }catch(e){ back = null; }
     }
-    var back = sheetFocusBack;
-    sheetFocusBack = null;
     if(back && back.focus && document.contains(back)){
       try{ back.focus({ preventScroll: true }); }catch(e){ try{ back.focus(); }catch(e2){} }
     }
-    // The data moved while this sheet was open; catch the screen up now that
-    // the user is done with the form.
-    if(pendingRemoteRefresh){ pendingRemoteRefresh = false; refreshScreen(); }
-    else if(wasId === 'shLessons' || wasId === 'shExams' || wasId === 'shReviews') refreshScreen();   // L06
   }
   // The Android back button: a sheet first, then a sub-screen, then the app.
   // Without this, back on a sheet exited the whole app, which is the most
   // common complaint about a web app installed on a home screen.
   window.addEventListener('popstate', function(e){
-    var gen = e && e.state && typeof e.state.gen === 'number' ? e.state.gen : null;
-    // Our own history.back(): the landed gen matches the expectation.
-    var expect = gen === null ? -1 : gen;
-    if(selfPopGens.indexOf(expect) >= 0){
-      selfPopGens.splice(selfPopGens.indexOf(expect), 1);
+    var st = e && e.state;
+    var gen = st && typeof st.gen === 'number' ? st.gen : 0;
+    var landedId = st && st.mzk ? st.mzk : null;
+    // The user pressed Back before our deferred self-traversal fired: that
+    // press IS the traversal for one pending pop. Consume it, don't pop twice.
+    if(pendingPop && gen === pendingPop.expect){
+      pendingPop.count--;
+      curGen = gen;
+      if(pendingPop.count <= 0){ clearTimeout(pendingPop.timer); pendingPop = null; }
+      else{
+        pendingPop.expect = histStack.length ? histStack[histStack.length - 1].gen : 0;
+        clearTimeout(pendingPop.timer);
+        pendingPop.timer = setTimeout(flushPendingPop, 0);
+      }
       return;
     }
-    if(popSelf){ popSelf = false; return; }
-    // A user Back pops the top entry; if the landed state is one of ours
-    // below the top, trim the stack to it.
-    if(gen !== null){
-      for(var i = histStack.length - 1; i >= 0; i--){
-        if(histStack[i].gen === gen){ histStack.length = i + 1; break; }
-      }
-      if(histStack.length && histStack[histStack.length - 1].gen > gen) histStack.pop();
-    }else if(histStack.length) histStack.pop();
+    // Our own history.go(): the landed gen matches the expectation and the
+    // UI was already painted by whoever closed the layer.
+    if(selfPopGens.indexOf(gen) >= 0){
+      selfPopGens.splice(selfPopGens.indexOf(gen), 1);
+      curGen = gen;
+      return;
+    }
+    if(popSelf){ popSelf = false; curGen = gen; return; }
+    var forward = gen > curGen;
+    var prevGen = curGen;
+    curGen = gen;
+    // Reconcile the stack with where the browser actually landed.
+    var idx = -1;
+    for(var i = histStack.length - 1; i >= 0; i--){
+      if(histStack[i].gen === gen){ idx = i; break; }
+    }
+    if(idx >= 0) histStack.length = idx + 1;
+    else if(forward && landedId)
+      histStack.push({ id: landedId, gen: gen, kind: histKind(landedId) });
+    else histStack = histStack.filter(function(en){ return en.gen < gen; });
     histDepth = histStack.length;
+    if(forward){
+      // UI-2: Forward restores what Back left instead of desyncing.
+      if(landedId && histKind(landedId) === 'screen'){ paintScreenById(landedId); return; }
+      if(landedId && forwardSheet && forwardSheet.gen === gen){
+        var sh = document.getElementById(forwardSheet.id);
+        forwardSheet = null;
+        if(sh){ openSheet(sh, { noHistory: true }); return; }
+      }
+      // A forward entry for a sheet closed in-app: step back off it so the
+      // next Back is not a dead press.
+      if(landedId){
+        histStack.pop(); histDepth = histStack.length;
+        selfPopGens.push(prevGen);
+        try{ history.back(); }catch(err){}
+      }
+      return;
+    }
     var open = document.querySelector('.sheet.on');
     if(open){
       // U06: Back must not bypass the discard question. Re-push the
@@ -7958,22 +8135,32 @@
         try{ noFn2(); }catch(err){}
         return;
       }
+      forwardSheet = { id: open.id, gen: prevGen };
       closeSheet(true); return;
     }
-    if(screen !== 'home'){ render(); return; }
+    paintScreenById(landedId);
   });
 
   // Any typing inside an open sheet marks it dirty; the flag drives the
   // "تسيبه من غير ما تحفظ؟" confirm above.
+  // UI-5: dirty means "unsaved form state a dismiss would throw away".
+  // Sheets whose controls apply immediately (shot size, bot, reviews list,
+  // exams list) are never dirty; typed-but-unsent bot text is kept in the
+  // sheet, not discarded, so it does not prompt either. Note chips, exam
+  // subject picks, target presets and the exam-restart toggle ARE unsaved
+  // choices and now mark dirty like every other pick.
+  var APPLIED_SHEETS = { shShot: 1, shBot: 1, shReviews: 1, shExams: 1 };
   document.addEventListener('input', function(e){
     if(!e || !e.target) return;
     var sh = e.target.closest ? e.target.closest('.sheet.on') : null;
-    if(sh) sheetDirty = true;
+    if(sh && !APPLIED_SHEETS[sh.id]) sheetDirty = true;
   }, true);
   document.addEventListener('click', function(e){
     if(!e || !e.target || !e.target.closest) return;
-    var pick = e.target.closest('[data-pick],[data-lpick],[data-col],.seg button,.sw');
-    if(pick && pick.closest('.sheet.on')) sheetDirty = true;   // U05
+    var pick = e.target.closest('[data-pick],[data-lpick],[data-col],[data-chip],[data-exam-sid],[data-t],#examRestart,.seg button,.sw');
+    if(!pick) return;
+    var sh2 = pick.closest('.sheet.on');
+    if(sh2 && !APPLIED_SHEETS[sh2.id]) sheetDirty = true;   // U05 + UI-5
   }, true);
   // Tab and Shift+Tab stay inside the open sheet; focus that escaped the sheet
   // is pulled back to its first control.
@@ -7982,12 +8169,30 @@
     var open = null, all = document.querySelectorAll('.sheet');
     for(var i = 0; i < all.length; i++){ if(all[i].classList.contains('on')){ open = all[i]; break; } }
     if(!open) return;
-    var f = focusablesIn(open);
+    var f = sheetFocusablesWithToast(open);
     if(!f.length){ e.preventDefault(); return; }
     var first = f[0], last = f[f.length - 1], cur = document.activeElement;
-    if(cur === open || !open.contains(cur)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+    if(cur === open || (!open.contains(cur) && cur !== undoBtn)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
     if(e.shiftKey && cur === first){ e.preventDefault(); last.focus(); return; }
     if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
+  });
+  // UI-11: chart bars, heat cells and ring rows are ONE Tab stop each
+  // (roving tabindex); arrows move inside the widget. RTL: ArrowLeft moves
+  // to the next item in reading order, ArrowRight back.
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    var t = e.target && e.target.closest ? e.target.closest('[data-bar],[data-hour],[data-ring-sid]') : null;
+    if(!t) return;
+    var sel = t.hasAttribute('data-bar') ? '[data-bar]' : (t.hasAttribute('data-hour') ? '[data-hour]' : '[data-ring-sid]');
+    var list = app.querySelectorAll(sel), idx = -1;
+    for(var i = 0; i < list.length; i++) if(list[i] === t) idx = i;
+    if(idx < 0 || list.length < 2) return;
+    var next = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1
+      : idx + (e.key === 'ArrowLeft' ? 1 : -1);
+    if(next < 0 || next >= list.length) return;
+    e.preventDefault();
+    for(var j = 0; j < list.length; j++) list[j].setAttribute('tabindex', j === next ? '0' : '-1');
+    list[next].focus();
   });
   scrim.addEventListener('click', requestClose);
   document.addEventListener('keydown', function(e){
@@ -8098,7 +8303,7 @@
     var q = reviewQueue(st, now);
     if(!q.length) return '';
     var shown = q.slice(0, 5), html = '<section class="card revCard" aria-label="مراجعات النهاردة">' +
-      '<div class="cardTitle">مراجعات النهاردة · ' + q.length + '</div>';
+      '<h2 class="cardTitle">مراجعات النهاردة · ' + q.length + '</h2>';
     for(var i = 0; i < shown.length; i++) html += reviewRowHtml(shown[i]);
     if(q.length > shown.length)
       html += '<button class="bigBtn" type="button" id="btnAllReviews">و' + (q.length - shown.length) + ' كمان</button>';
@@ -8458,6 +8663,8 @@
     bumpDirty();
     save(state);
     inp.value = '';
+    // UI-5: the add applied; only text still sitting in the bulk box is unsaved.
+    sheetDirty = !!String((document.getElementById('lessonBulk') || {}).value || '').trim();
     renderLessons();
     inp.focus();   // F2: Enter/add keeps focus for the next lesson
     lessonsAnnounce('اتضاف درس «' + title + '»');
@@ -8503,6 +8710,7 @@
     bumpDirty();
     save(state);
     ta.value = '';
+    sheetDirty = !!String((document.getElementById('lessonAdd') || {}).value || '').trim();   // UI-5
     renderLessons();
     var msg = 'اتضاف ' + lessonCount(added) + (skipped ? ' واتخطى ' + skipped : '') +
       (truncated ? ' واتقص ' + truncated + ' عنوان طويل' : '') +
@@ -8585,6 +8793,11 @@
     var box = document.getElementById('examsList');
     box.innerHTML = L(html);
     bindExams(box);
+    // UI-10: examsLive existed but was never written.
+    var elive = document.getElementById('examsLive');
+    if(elive) elive.textContent = up.length
+      ? 'الامتحانات الجاية: ' + up.length + '، أقرب واحد بعد ' + up[0].daysLeft + ' يوم'
+      : 'مفيش امتحانات جاية متسجلة';
   }
   function bindExams(box){
     function on(sel, fn){
@@ -8782,7 +8995,7 @@
     var first = up[0], e = first.exam;
     var line = examPlanLine(examPlan(st, e, now));
     var html = '<section class="card examCard" aria-label="الامتحانات">' +
-      '<div class="cardTitle">الامتحانات</div>' +
+      '<h2 class="cardTitle">الامتحانات</h2>' +
       '<div class="examRow"><div class="eTop">' +
       '<span class="dot" style="background:' + subjectColor(st, e.sid) + '"></span>' +
       '<span class="eTitle">' + raw(esc(first.sub.name)) +
@@ -9042,7 +9255,7 @@
     }).catch(function(){ showToast('حصلت مشكلة، جرّب تاني'); });
   }
 
-  function openSubjects(){ screen = 'subjects'; pushSheetHistory('screen:subjects'); renderSubjects(); }
+  function openSubjects(){ screen = 'subjects'; pushSheetHistory('screen:subjects'); renderSubjects(); focusScreenStart(); }
 
   /* ---------- v15: the data card (D-01, D-02, M-01, M-05) ---------- */
   // Where the app answers the three questions it could never answer before:
@@ -9063,7 +9276,17 @@
           btn.type = 'button'; btn.className = 'pri'; btn.id = 'dInstallBtn'; btn.textContent = 'ثبّت';
           btn.addEventListener('click', function(){
             if(!installEvt) return;
-            try{ installEvt.prompt(); installEvt.userChoice.then(function(){ installEvt = null; row.classList.add('hidden'); }); }catch(err){}
+            // UI-21: dismissal keeps the row (the event may be offered
+            // again); only an accepted install or appinstalled hides it.
+            try{
+              var pr = installEvt.prompt();
+              if(pr && pr.catch) pr.catch(function(){});
+              installEvt.userChoice.then(function(choice){
+                if(choice && choice.outcome === 'accepted'){ installEvt = null; row.classList.add('hidden'); }
+                else { var h2 = document.getElementById('dInstallHint');
+                  if(h2) setAr(h2, 'مفيش مشكلة — تقدر تثبته في أي وقت من هنا.'); }
+              }).catch(function(){});
+            }catch(err){}
           });
           wrap.appendChild(btn); row.appendChild(wrap);
         }
@@ -9081,6 +9304,10 @@
       if(navigator.standalone === true) return true;
     }catch(e){}
     return false;
+  }
+  function isSafariIOS(){
+    try{ return isiOS() && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent); }
+    catch(e){ return false; }
   }
   function isiOS(){
     try{ return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }catch(e){ return false; }
@@ -9109,12 +9336,14 @@
       '<div class="dRow' + (installEvt || ios ? '' : ' hidden') + '" id="dInstall">' +
         '<div class="dBody"><div class="dK">ثبّت التطبيق</div>' +
         '<div class="dV" id="dInstallHint">' + (installEvt ? 'دوس «ثبّت» واختار «تثبيت».'
-          : (ios ? 'من Safari: زرار المشاركة ⤴ وبعدين «إضافة إلى الشاشة الرئيسية».'
+          : (ios ? (isSafariIOS()
+              ? 'من Safari: زرار المشاركة ⤴ وبعدين «إضافة إلى الشاشة الرئيسية».'
+              : 'التثبيت على آيفون بيتم من Safari: افتح اللينك فيه، وبعدين زرار المشاركة ⤴ و«إضافة إلى الشاشة الرئيسية».')
             : 'المتصفح ده مش بيعرض زرار التثبيت. جرّب من Chrome.')) + '</div></div>' +
         (installEvt ? '<div class="dA"><button type="button" class="pri" id="dInstallBtn">ثبّت</button></div>' : '') +
       '</div>';
     return '<div class="card dataCard" id="dCard">' +
-      '<div class="cardTitle">البيانات</div>' +
+      '<h2 class="cardTitle">البيانات</h2>' +
       '<div class="dRow first"><div class="dBody"><div class="dK">الإصدار</div><div class="dV">' + APP_VERSION + ' · بناء ' + APP_VERSION + '</div></div></div>' +
       '<div class="dRow"><div class="dBody"><div class="dK">حالة الحفظ</div><div class="dV" id="dPersist">بيتحسب…</div></div></div>' +
       '<div class="dRow"><div class="dBody"><div class="dK">المساحة</div><div class="dV" id="dSpace">—</div></div></div>' +
@@ -9226,8 +9455,14 @@
     if(ib) ib.addEventListener('click', function(){
       if(!installEvt) return;
       try{
-        installEvt.prompt();
-        installEvt.userChoice.then(function(){ installEvt = null; var row = document.getElementById('dInstall'); if(row) row.classList.add('hidden'); });
+        var pr2 = installEvt.prompt();
+        if(pr2 && pr2.catch) pr2.catch(function(){});
+        installEvt.userChoice.then(function(choice){
+          var row = document.getElementById('dInstall');
+          if(choice && choice.outcome === 'accepted'){ installEvt = null; if(row) row.classList.add('hidden'); }
+          else { var h3 = document.getElementById('dInstallHint');
+            if(h3) setAr(h3, 'مفيش مشكلة — تقدر تثبته في أي وقت من هنا.'); }
+        }).catch(function(){});
       }catch(e){}
     });
     paintDataCard();
@@ -9235,6 +9470,7 @@
 
   function renderSubjects(){
     syncWakeLock();   // ST-12
+    var fkSubj = captureFocus();   // UI-6: a re-render must not drop focus on <body>
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
     var live = state.subjects.filter(function(s){ return !s.archived; });
@@ -9263,7 +9499,11 @@
         var s = live[i], t = totalsFor(s.id);
         var liveBase = t.ms - (state.active && state.active.type === 'study' && state.active.sid === s.id ? Math.max(0, Date.now() - state.active.s) : 0);
         html += '<div class="sesRow">' +
-          '<button type="button" class="subMain" data-sub="' + esc(s.id) + '" aria-label="تعديل المادة ' + esc(s.name) + '">' +
+          // UI-9: ONE edit control per row. No aria-label override, so the
+          // name, sessions, total, goal and exam line are all announced;
+          // the chevron is decorative. The old row had three tab stops,
+          // two doing the same thing with identical names.
+          '<button type="button" class="subMain" data-sub="' + esc(s.id) + '">' +
           '<span class="dot" style="background:' + subjectColor(state, s.id) + '"></span>' +
           '<span class="meta"><span class="nm">' + raw(esc(s.name)) + '</span><span class="sub">' +
             (t.n || liveBase > 0 || (state.active && state.active.type === 'study' && state.active.sid === s.id) ? sesCount(t.n) + ' · <span id="subjAll_' + esc(s.id) + '" data-base="' + liveBase + '">' + fmtDur(t.ms) + '</span>' : 'لسه مفيش جلسات') +
@@ -9271,10 +9511,11 @@
             (examNextSub[s.id] && examNextSub[s.id].daysLeft <= 30
               ? ' · ' + (examNextSub[s.id].daysLeft === 0 ? 'امتحان النهاردة'
                 : examNextSub[s.id].daysLeft === 1 ? 'امتحان بكرة'
-                : 'امتحان بعد ' + examNextSub[s.id].daysLeft + ' يوم') : '') + '</span></span></button>' +
+                : 'امتحان بعد ' + examNextSub[s.id].daysLeft + ' يوم') : '') +
+            '</span></span><span class="subChev" aria-hidden="true">‹</span></button>' +
           '<button class="lesBtn" type="button" data-lessons="' + esc(s.id) + '" aria-label="دروس ' + esc(s.name) + '">' +
             (lesAggSub[s.id] && lesAggSub[s.id].total ? 'الدروس ' + lesAggSub[s.id].done + '/' + lesAggSub[s.id].total : 'الدروس') +
-          '</button><button type="button" class="dur" data-sub-edit="' + esc(s.id) + '" style="font-size:12.5px;color:var(--accent);background:none;border:0">تعديل ‹</button>' +
+          '</button>' +
         '</div>';
       }
     }
@@ -9285,10 +9526,11 @@
         // LE-5: «مادة قديمة» is a permanent archive bucket, never unarchived.
         var isOld = ar.id === OLD_SID;
         html += '<div class="sesRow" style="opacity:.88">' +
-          '<button type="button" class="subMain" data-sub="' + esc(ar.id) + '" aria-label="' + (isOld ? esc(ar.name) : 'رجّع المادة ' + esc(ar.name)) + '">' +
+          '<button type="button" class="subMain" data-sub="' + esc(ar.id) + '"' + (isOld ? ' aria-disabled="true"' : '') + '>' +
           '<span class="dot" style="background:' + subjectColor(state, ar.id) + '"></span>' +
-          '<span class="meta"><span class="nm">' + esc(ar.name) + '</span><span class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') + '</span></span></button>' +
-          (isOld ? '' : '<button type="button" class="dur" data-sub-edit="' + esc(ar.id) + '" style="font-size:12.5px;color:var(--accent);background:none;border:0">رجّع ‹</button>') +
+          '<span class="meta"><span class="nm">' + esc(ar.name) + '</span><span class="sub">' + (at.n ? sesCount(at.n) + ' · ' + fmtDur(at.ms) : 'بدون جلسات') +
+            (isOld ? '' : ' · دوس عشان ترجّعها') + '</span></span>' +
+          (isOld ? '' : '<span class="subChev" aria-hidden="true">رجّع ‹</span>') + '</button>' +
         '</div>';
       }
     }
@@ -9331,6 +9573,7 @@
         openLessons(e.currentTarget.getAttribute('data-lessons'));
       });
     }
+    restoreFocus(fkSubj);   // UI-6
     startTick();
   }
 
@@ -10909,6 +11152,15 @@
   document.getElementById('goalMin').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('goalSave').click(); }
   });
+  // UI-11: Enter saves from every sheet field, not just some of them.
+  [['subjWeeklyGoal', 'subjSave'], ['weekGoalMin', 'goalSave'],
+   ['examTitle', 'examSave'], ['examTarget', 'examSave'], ['examDate', 'examSave'],
+   ['sesDate', 'sesSave'], ['endTime', 'endSave'], ['endDate', 'endSave']].forEach(function(pair){
+    var f = document.getElementById(pair[0]);
+    if(f) f.addEventListener('keydown', function(e){
+      if(e.key === 'Enter'){ e.preventDefault(); document.getElementById(pair[1]).click(); }
+    });
+  });
   (function(){
     var f = ['sesDate', 'sesFrom', 'sesTo'];
     for(var i = 0; i < f.length; i++){
@@ -12244,7 +12496,7 @@
         screen = screens[i]; refreshScreen();
         measure(document);
       }
-      var ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm', 'shShot'];
+      var ids = ['shSubj', 'shSes', 'shEnd', 'shTarget', 'shGoal', 'shBot', 'shConfirm', 'shShot', 'shLessons', 'shExams', 'shExamEdit', 'shReviews'];   // UI-12/PF-20
       for(var j = 0; j < ids.length; j++){
         var sh = document.getElementById(ids[j]);
         if(!sh) continue;
@@ -12390,15 +12642,21 @@
     step(function(){
       var h0 = history.length;
       screen = 'home'; refreshScreen();
+      var painted = [];
       function cycle(){
         openSessions();
+        painted.push(screen === 'sessions' && !!document.getElementById('sesBack'));
         backToHome();
+        // UI-1: assert the PAINTED screen, not just the length — the dead
+        // back arrow passed the old length-only check.
+        painted.push(screen === 'home' && !!document.querySelector('.brand'));
         return new Promise(function(res){ setTimeout(res, 150); });
       }
       return cycle().then(cycle).then(function(){
         var h2 = history.length;
-        add('history-depth', h2 <= h0 + 1,
-          'history.length ' + h0 + ' -> ' + h2 + ' across two Home->Sessions->back cycles');
+        add('history-depth', h2 <= h0 + 1 && painted.every(function(x){ return x; }),
+          'history.length ' + h0 + ' -> ' + h2 + ' across two Home->Sessions->back cycles, painted ' +
+          painted.join('/'));
         screen = 'home'; refreshScreen();
       });
     });
@@ -14671,6 +14929,175 @@
       });
     });
 
+    /* ---- Batch 5 (v24.8.31): UI, navigation, accessibility, PWA ---- */
+
+    // UI-1/2/3: one entry per layer, painted screen asserted (not just
+    // depth), confirm-over-form replaces, close-then-reopen reuses.
+    step(function(){
+      function wait(ms){ return new Promise(function(res){ setTimeout(res, ms); }); }
+      screen = 'home'; refreshScreen();
+      var d0 = histDepth;
+      openSessions();
+      var paintedSes = screen === 'sessions' && !!document.getElementById('sesBack');
+      var dSes = histDepth;
+      backToHome();
+      var paintedHome = screen === 'home' && !!document.querySelector('.brand');
+      var dHome = histDepth;
+      return wait(250).then(function(){
+        openGoalSheet();
+        var dGoal = histDepth;
+        var reopened = false;
+        askConfirm({ title: 'تأكيد', body: 'اختبار', onNo: function(){ reopened = true; openGoalSheet(); } });
+        var dConfirm = histDepth;
+        document.getElementById('cfNo').click();
+        var goalBack = document.getElementById('shGoal').classList.contains('on');
+        var dReopen = histDepth;
+        closeSheet();
+        return wait(250).then(function(){
+          add('b5-history-layers',
+            paintedSes && paintedHome && dSes === d0 + 1 && dHome === d0 &&
+            dConfirm === dGoal && reopened && goalBack && dReopen === dGoal &&
+            histDepth === d0 && !document.querySelector('.sheet.on'),
+            'sessions painted ' + paintedSes + ' depth ' + d0 + '->' + dSes +
+            ', back arrow painted home ' + paintedHome + ' depth ' + dHome +
+            ', confirm over form depth ' + dGoal + '->' + dConfirm +
+            ', reopen depth ' + dReopen + ', settled depth ' + histDepth);
+          screen = 'home'; refreshScreen();
+        });
+      });
+    });
+
+    // UI-4: scrim on the confirm is its «رجوع» answer.
+    step(function(){
+      var noFired = false;
+      askConfirm({ title: 'تأكيد', body: 'اختبار', onNo: function(){ noFired = true; } });
+      document.getElementById('scrim').click();
+      var closed = !document.getElementById('shConfirm').classList.contains('on');
+      return new Promise(function(res){ setTimeout(res, 200); }).then(function(){
+        add('b5-confirm-scrim-is-no', noFired && closed,
+          'scrim fired onNo: ' + noFired + ', confirm closed: ' + closed);
+      });
+    });
+
+    // UI-5: applied-immediately sheets never dirty; note chips do.
+    step(function(){
+      openSheet(document.getElementById('shShot'));
+      var segBtn = document.querySelector('#shotSizes [data-shot="square"]');
+      if(segBtn) segBtn.click();
+      var shotClean = sheetDirty === false;
+      openSheet(document.getElementById('shSes'));
+      var chip = document.querySelector('#sesChips [data-chip]');
+      if(chip) chip.click();
+      var chipDirty = sheetDirty === true;
+      openSheet(document.getElementById('shBot'));
+      var botIn = document.getElementById('botIn');
+      botIn.value = 'سؤال لسه';
+      botIn.dispatchEvent(new Event('input', { bubbles: true }));
+      var botClean = sheetDirty === false;
+      botIn.value = '';
+      closeSheet();
+      return new Promise(function(res){ setTimeout(res, 200); }).then(function(){
+        add('b5-dirty-semantics', shotClean && chipDirty && botClean,
+          'shot size clean: ' + shotClean + ', note chip dirty: ' + chipDirty +
+          ', unsent bot text clean: ' + botClean);
+      });
+    });
+
+    // UI-9: one edit control per subject row, metadata in its name.
+    step(function(){
+      return scratch(function(){
+        var st = STORAGE.emptyState();
+        st.subjects = oneSubj().concat([{ id: 's2', name: 'كيميا', color: '#5fd0a8', goal: null, weeklyGoal: null, archived: true, upd: 1 }]);
+        store = st; mem = st; state = st; hydrated = true;
+        screen = 'subjects'; renderSubjects();
+        var mains = app.querySelectorAll('.subMain');
+        var dupEdit = app.querySelectorAll('[data-sub-edit]').length;
+        var metaNamed = mains.length === 2 &&
+          mains[0].textContent.indexOf('رياضيات') > -1 &&
+          !mains[0].getAttribute('aria-label');
+        add('b5-subject-rows', mains.length === 2 && dupEdit === 0 && metaNamed,
+          mains.length + ' subject controls, duplicate edit buttons: ' + dupEdit +
+          ', metadata readable (no overriding label): ' + metaNamed);
+        screen = 'home'; refreshScreen();
+      });
+    });
+
+    // UI-10/11: roving tabindex on stats widgets, ring pressed initialised,
+    // headings/landmarks present, confirm described by its body.
+    step(function(){
+      screen = 'stats'; renderStats();
+      var bars = app.querySelectorAll('[data-bar]');
+      var tabbableBars = 0;
+      for(var i = 0; i < bars.length; i++) if(bars[i].getAttribute('tabindex') === '0') tabbableBars++;
+      var ring = app.querySelectorAll('[data-ring-sid]');
+      var ringPressed = true;
+      for(var j = 0; j < ring.length; j++)
+        if(ring[j].getAttribute('aria-pressed') === null) ringPressed = false;
+      var h1 = app.querySelector('h1');
+      var described = document.getElementById('shConfirm').getAttribute('aria-describedby') === 'cfBody';
+      add('b5-aria-roving-headings',
+        tabbableBars === (bars.length ? 1 : 0) && ringPressed && !!h1 && described,
+        bars.length + ' bars, tabbable: ' + tabbableBars + ', ring rows pressed-initialised: ' +
+        ringPressed + ', h1: ' + (h1 ? h1.textContent : 'none') + ', confirm describedby: ' + described);
+      screen = 'home'; refreshScreen();
+    });
+
+    // UI-12 (PF-20): hit-test, not ::after arithmetic — the centre and the
+    // edges of controls in the lessons/exams/reviews sheets resolve to the
+    // control itself via elementFromPoint.
+    step(function(){
+      var ids = ['shLessons', 'shExams', 'shExamEdit', 'shReviews'];
+      var checked = 0, bad = [];
+      for(var i = 0; i < ids.length; i++){
+        var sh = document.getElementById(ids[i]);
+        if(!sh) continue;
+        openSheet(sh);
+        var list = sh.querySelectorAll('button,input,textarea');
+        for(var j = 0; j < list.length; j++){
+          var el = list[j];
+          if(!el.getClientRects().length || el.disabled) continue;
+          var r = el.getBoundingClientRect();
+          if(r.width < 43.5 || r.height < 43.5){
+            // a pseudo hit area may still cover it: hit-test the 44 box
+            var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            var hit = document.elementFromPoint(cx, Math.max(0, cy - 21));
+            var hit2 = document.elementFromPoint(cx, cy + 21);
+            checked++;
+            if(!(hit === el || el.contains(hit)) && !(hit2 === el || el.contains(hit2)))
+              bad.push(ids[i] + ' ' + (el.id || el.className) + ' ' +
+                Math.round(r.width) + 'x' + Math.round(r.height));
+          }else checked++;
+        }
+        closeSheet(true);
+      }
+      if(histTop() && histTop().kind === 'sheet') popOwnHistory();
+      return new Promise(function(res){ setTimeout(res, 200); }).then(function(){
+        add('b5-hit-areas-sheets', checked > 0 && bad.length === 0,
+          checked + ' controls in lessons/exams/exam-edit/reviews sheets, unhit: ' +
+          (bad.length ? bad.slice(0, 4).join(' / ') : 'none'));
+        screen = 'home'; refreshScreen();
+      });
+    });
+
+    // UI-7: undo toast is in the sheet trap order and expiry does not yank
+    // focus from where the user tabbed.
+    step(function(){
+      openSheet(document.getElementById('shReviews'));
+      lastAction = { kind: 'undo-review', lid: 'x', prev: null };
+      showToast('اتعملت', true);
+      var inTrap = sheetFocusablesWithToast(document.getElementById('shReviews')).indexOf(undoBtn) > -1;
+      var undo = document.getElementById('undo');
+      var closeBtn = document.querySelector('#shReviews [data-close]');
+      if(closeBtn) closeBtn.focus();
+      closeToast();
+      var notYanked = document.activeElement === closeBtn;
+      add('b5-toast-trap-focus', inTrap && notYanked,
+        'undo in trap order while sheet open: ' + inTrap +
+        ', expiry kept focus where user put it: ' + notYanked);
+      closeSheet();
+      return new Promise(function(res){ setTimeout(res, 200); });
+    });
+
     return chain;
   }
 
@@ -16547,7 +16974,12 @@
   // U-19: the shell and the assistant are cached and refreshed independently,
   // so one load can pair an old page with a new assistant. Record it where it
   // survives a reload; the diagnostics check is the gate, not a toast.
-  if(BOT && BOT.version !== APP_VERSION) pushError('version', 'assistant ' + BOT.version + ' != app ' + APP_VERSION, 'boot');
+  if(BOT && BOT.version !== APP_VERSION){
+    pushError('version', 'assistant ' + BOT.version + ' != app ' + APP_VERSION, 'boot');
+    // UI-17: a mixed-version page says so instead of only logging to a ring
+    // nobody sees; the fix is the update bar / a reload.
+    try{ showToast('فيه تحديث نصه وصل — حدّث الصفحة عشان تكمل'); }catch(e){}
+  }
   // U-18: the assistant sheet's DOM wiring lives in ui.js now. It runs once,
   // here, with the assistant's surface and the app helpers it reaches for.
   if(BOT && window.MZK_UI_FACTORY){
@@ -16571,6 +17003,7 @@
     // nothing. It is disabled, labelled, and the failure is recorded once;
     // tapping it (keyboard/AT may still reach it) explains instead of silence.
     pushError('boot', 'assistant unavailable', 'boot');
+    try{ showToast('المساعد مش متاح دلوقتي — باقي التطبيق شغال'); }catch(e){}   // UI-24
     var fabOff = document.getElementById('botFab');
     if(fabOff){
       fabOff.setAttribute('aria-disabled', 'true');

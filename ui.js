@@ -56,11 +56,19 @@
     // switching back to Arabic left an English conversation inside an Arabic
     // sheet. Every bubble is now recorded and replayed on a language change.
     var botLog = [], botChipsLast = [];
+    // UI-10: only the assistant's replies are announced (botLive); the
+    // user's own bubble is not read back at them. The transcript itself is
+    // not a live region any more.
+    function announceBot(t){
+      var live = document.getElementById('botLive');
+      if(live) live.textContent = String(t || '');
+    }
     function sayTextRaw(t, who){
       var d = document.createElement('div');
       d.className = 'bm ' + (who || 'bot');
       d.textContent = t;
       msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+      if(who !== 'me') announceBot(t);
       return d;
     }
     function sayHtmlRaw(html){
@@ -68,6 +76,7 @@
       d.className = 'bm bot rich';
       d.innerHTML = html;
       msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+      announceBot(d.textContent);
       return d;
     }
     // B11: the transcript used to grow for the life of the page — every bubble
@@ -114,6 +123,10 @@
     function setChips(list){
       list = list || [];
       botChipsLast = list;
+      // UI-6: chips replace themselves; if focus was on a chip, it must
+      // land on the first new chip (or the input), not fall out of the dialog.
+      var hadChipFocus = !!(document.activeElement && chips.contains &&
+        chips.contains(document.activeElement));
       chips.textContent = '';
       var names = [];
       try{ names = (deps.load().subjects || []).map(function(x){ return x.name; }); }catch(e){}
@@ -123,10 +136,14 @@
           var b = document.createElement('button');
           b.type = 'button';
           b.innerHTML = botMarkNames(en() ? c.t.en : c.t.ar, names);
-          b.setAttribute('aria-pressed', 'false');
-          b.onclick = function(){ b.setAttribute('aria-pressed', 'true'); doChip(c); };
+          // UI-10: chips are actions, not toggles — no aria-pressed.
+          b.onclick = function(){ doChip(c); };
           chips.appendChild(b);
         })(list[i]);
+      }
+      if(hadChipFocus){
+        var firstChip = chips.querySelector ? chips.querySelector('button') : null;
+        try{ (firstChip || inp).focus({ preventScroll: true }); }catch(e){}
       }
     }
     // AS-17: a chip that displaces a running session announces it —
