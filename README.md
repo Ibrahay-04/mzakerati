@@ -93,6 +93,12 @@ After the first load in which the service worker finishes installing, it works w
 - An **activity breakdown** built from your own notes, so "review" and "problem solving" can be compared.
 - Every chart is tappable: tap a bar or a cell to see the records behind it.
 
+### Lessons, spaced review and exams
+
+- **Lessons per subject**, in order, each `todo` / `doing` / `done` / needs-review. A session can be linked to a lesson; the link rides breaks and resumes, and a dangling link (lesson deleted) is shown as kept, not silently dropped.
+- **Spaced review** on a done lesson: +1/+3/+7/+14/+30 calendar days. The reviews card appears only when something is due — a missed review is a number, not a nag. Snoozing never moves a due day earlier, and a manually logged lesson session links its minutes without moving the ladder.
+- **Exams** with a countdown and a plan (target minutes, weekly-goal-derived, or lessons-left), several per subject, past exams kept as history. Exam and review days carry their calendar day beside the epoch, so a timezone move past 12 hours does not shift the day.
+
 ### The offline assistant
 
 <p align="center"><img src="docs/assistant.png" width="330" alt="The assistant answering from the device's own numbers"></p>
@@ -118,7 +124,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 **Nothing leaves the device.**
 
 - The history lives in the browser's own database on the phone. There is no account, no sync, no server, no analytics, and no request to any other site.
-- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`, `frame-src 'none'`, `worker-src 'self'` (the service worker itself; `'none'` would block its registration), `manifest-src 'self'`. `script-src` is `'self'` only since v24.8.16 moved every script block out of `index.html`; `style-src` still carries `'unsafe-inline'` because rows carry generated style attributes. There are no inline event handlers, and no other origin is allowed anywhere in the app.
+- The content security policy says the same thing in code: `default-src 'self'`, `font-src 'self'`, `connect-src 'self'`, `img-src 'self' data: blob:` (the summary image and its embedded font), `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`, `frame-src 'none'`, `worker-src 'self'` (the service worker itself; `'none'` would block its registration), `manifest-src 'self'`. `script-src` is `'self'` only since v24.8.16 moved every script block out of `index.html`; `style-src` still carries `'unsafe-inline'` because rows carry generated style attributes. There are no inline event handlers, and no other origin is allowed anywhere in the app.
 - The fonts are eight `woff2` files (weights 400, 500, 600 and 700, Arabic and Latin subsets) served from the app's own origin, so a page load fetches nothing from a font CDN.
 - The backup file is the only way data leaves the phone, and it leaves because you exported it.
 
@@ -132,7 +138,7 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 - **A backup file you can check.** JSON with a SHA-256 checksum (`sha256-<hex>`) over a canonical form of the data, not over the file bytes, so export, import and export again always agree. It catches a truncated or edited file, not a deliberate forgery; a file with no `integrity` field still imports.
 - **Import refuses a newer build** and verifies the checksum before touching anything, then replaces rather than merges.
-- **Snapshots before anything destructive.** A whole-state copy is taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once the store passes 20,000 records, and they restore from the data card without reloading the page.
+- **Snapshots before anything destructive.** A whole-state copy is taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `delete-lesson`, `delete-exam`, `import` and `pre-restore`. Six are kept, or two once the store passes 20,000 records, and they restore from the data card without reloading the page.
 - **CSV export** of sessions and breaks, guarded against spreadsheet formula injection: a cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
 - **An overlap check.** The data card says when two records share minutes, because that is the one way to inflate your own history without noticing.
 - **Save health is visible.** It is tracked as `ok`, `degraded` or `failed`; a failed write is retried with backoff and reported instead of failing silently while the timer keeps running.
@@ -150,9 +156,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.31** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
-- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 270-case corpus.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (223 lines, 19,686 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,180 lines, 936,031 bytes), `assistant.js` (4,717 lines, 358,860 bytes), `storage.js` (871 lines, 46,889 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **This build is v24.8.32** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which proves purity by hashing the real stores' content before and after (snapshot bodies are compared by key plus their metadata rows, not re-read whole); the same run puts the assistant through its 270-case corpus. Checks that cannot assert on the current device report **skip**, never a vacuous pass.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (223 lines, 19,686 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,735 lines, 967,733 bytes), `assistant.js` (4,735 lines, 360,391 bytes), `storage.js` (871 lines, 46,889 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -176,7 +182,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.31. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.32. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -192,16 +198,16 @@ Read these in this order and the rest follows. The structure below is the one th
 | --- | --- | --- |
 | `index.html` | 223 lines (19,686 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
 | `styles.css` | 1,646 lines (102,595 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 17,180 lines (936,031 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `app.js` | 17,735 lines (967,733 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 106 lines (4,374 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
 | `storage.js` | 871 lines (46,889 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 390 lines (21,958 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 4,717 lines (358,860 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `assistant.js` | 4,735 lines (360,391 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 199 lines (9,185 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
-| `README.md` | 645 lines (112,367 bytes) | This page. |
+| `README.md` | — | This page. Its own size is deliberately not stated: it changes with this table. |
 | `ibm-plex-arabic-*.woff2` | 8 files | Weights 400, 500, 600 and 700, Arabic and Latin subsets, served from this origin. |
 | `icon*.svg`, `icon-*.png` | 6 files | Icons, including maskable ones. |
 | `docs/` | 5 images | The screen images this page uses, taken from a development build with demo data. |
@@ -229,14 +235,14 @@ Object stores:
 - `subjects`: keyPath `id`.
 - `sessions`: keyPath `id`, index `byStart` on `s`.
 - `breaks`: keyPath `id`, index `byStart` on `s`.
-- `meta`: six out-of-line keys. `main` holds `{v, active, clearedAt}`. `rollup` holds the rollup's own `{v, updatedAt}`. `settings` holds the two goals, mute, snooze, last export, the change counter, the backup-banner flags and the persisted flag. `tomb` holds the ids deleted on this device (`{v, ids}`), so a second tab cannot bring one back. `epoch` holds the replace counter (`{v, n}`), which only ever moves forward and makes a tab that knows an older value replace instead of merging its history back. `lessons` holds the lesson list (`{v: 1, items}`), written in the same transaction as the records it travels with and diffed by signature, so no database version bump was needed for it.
-- `rollup`: keyPath `k`, one record per local day: `{k, studyMs, brkMs, byHour[24], bySubj{sid: ms}, sessBySubj{sid: count}, sessions, breaks, startedSessions, startedBreaks, longest, longestFull, longestBreak, longestBreakFull}`. `sessions`/`breaks` count a record's slices on that day, so a session that crosses midnight is one slice on each; `startedSessions`/`startedBreaks` count the records that began on it, which is the number a person reads as "how many sessions". The shape version is `ROLLUP_V = 5`.
+- `meta`: seven out-of-line keys. `main` holds `{v, active, clearedAt}`. `rollup` holds the rollup's own `{v, updatedAt}`. `settings` holds the two goals, mute, snooze, last export, the change counter, the backup-banner flags and the persisted flag. `tomb` holds the ids deleted on this device (`{v, ids}`), so a second tab cannot bring one back. `epoch` holds the replace counter (`{v, n}`), which only ever moves forward and makes a tab that knows an older value replace instead of merging its history back. `lessons` holds the lesson list (`{v: 1, items}`) and `exams` the exam list (`{v: 1, items}`), each written in the same transaction as the records it travels with and diffed by signature, so no database version bump was needed for either.
+- `rollup`: keyPath `k`, one record per local day: `{k, studyMs, brkMs, byHour[24], brkByHour[24], bySubj{sid: ms}, sessBySubj{sid: count}, brkBySubj{sid: ms}, brkSessBySubj{sid: count}, sessions, breaks, startedSessions, startedBreaks, longest, longestFull, longestBreak, longestBreakFull}`. `sessions`/`breaks` count a record's slices on that day, so a session that crosses midnight is one slice on each; `startedSessions`/`startedBreaks` count the records that began on it, which is the number a person reads as "how many sessions". The shape version is `ROLLUP_V = 7` (7 added the break by-hour/per-subject buckets, so break figures from the rollup equal a scan).
 - `snapshots`: autoIncrement `id`, `{label, at, counts, state}`.
 - `snapshotMeta`: keyPath `id`, `{id, label, at, counts}` — written in the same transaction as its snapshot, so listing snapshots reads only these small rows and never clones a whole state. Snapshots written before DB v4 are backfilled into it on first listing.
 - `logs`: autoIncrement `id`, the error ring, written out so the error that blanked a screen survives a reload.
 - `state`: the v1 whole-state record. Nothing writes it any more; it stays as the fallback for a build still open in another tab.
 
-The state, schema 4:
+The state, schema 5:
 
 ```js
 {
@@ -247,11 +253,11 @@ The state, schema 4:
   breaks:   [{ id, sid: string|null, s, e, upd, note? }],
   lessons:  [{ id, sid, title, status: 'todo'|'doing'|'done'|'review',
                ord, createdAt, upd, doneAt: number|null,
-               revStep: 0..5, revDue: number|null, revLast: number|null }],
-  exams:    [{ id, sid, date, title, targetMins: 1..100000|null,
+               revStep: 0..5, revDue: number|null, revDueDay?: 'YYYY-MM-DD', revLast: number|null }],
+  exams:    [{ id, sid, date, dateDay?: 'YYYY-MM-DD', title, targetMins: 1..100000|null,
                planStart, createdAt, upd }],
-  active:   { type: 'study'|'break', sid, s,
-              target?: 1..600, targetHit?: bool, note?, lid?, rev?: 1,
+  active:   { type: 'study'|'break', sid, s, upd?, iid?,
+              target?: 1..600, targetHit?: bool, note?, lid?, rev?: 1, revAt?,
               rlid?, rnote?, rtarget?: 1..600, rrev?: 1 } | null,
   clearedAt: number
 }
@@ -263,9 +269,10 @@ A lesson belongs to one subject; `lid` on a session or the running timer says wh
 
 What the storage layer enforces:
 
-- **Schema 5, migrated at read time.** A v1 record becomes v2, then v3, which adds `upd` (a session or a break takes its own end time, a subject takes 0 so any later edit beats it), then v4 and v5, which only stamp: normalisation defaults the `lessons` and `exams` arrays and the optional `lid`, and the stamp is what makes an older build go read-only instead of writing lessons or exams away. There is no `DB_VERSION` bump: lessons and exams each live in one `meta` record (`meta/lessons`, `meta/exams`) written in the same transaction as the records around them, so an old tab still opens the database and simply reads newer data read-only. Lesson titles are 1–60 characters, capped at 500 per subject and 2,000 in total; exams are capped at 200, an exam whose subject does not resolve (or is مادة قديمة) or whose date is not a local midnight between 2000 and five years out is dropped, never clamped; and ids are unique across subjects, sessions, breaks, lessons and exams.
+- **Schema 5, migrated at read time.** A v1 record becomes v2, then v3, which adds `upd` (a session or a break takes its own end time, a subject takes 0 so any later edit beats it), then v4 and v5, which only stamp: normalisation defaults the `lessons` and `exams` arrays and the optional `lid`, and the stamp is what makes an older build go read-only instead of writing lessons or exams away. There is no `DB_VERSION` bump: lessons and exams each live in one `meta` record (`meta/lessons`, `meta/exams`) written in the same transaction as the records around them, so an old tab still opens the database and simply reads newer data read-only. Lesson titles are 1–60 characters, capped at 500 per subject and 2,000 in total; exams are capped at 200, an exam whose subject does not resolve (or is مادة قديمة) or whose date is outside 2000 to five years out is dropped; a date that is not a local midnight (written in another timezone) snaps to the nearest local midnight, and when the file carries `dateDay` that calendar day wins over the snap; and ids are unique across subjects, sessions, breaks, lessons and exams.
 - **A newer record is read-only.** If the stored `v` is higher than this build's `SCHEMA`, the page reads it, never writes it, and says so on screen.
 - **A record is kept only if it is a real interval**: end after start, no longer than 24 hours, starting after 2000, and ending no later than a day after the moment of import — a record that ends in the future is not a record of something that happened. A session whose subject is gone keeps its minutes on one archived subject, مادة قديمة (`id: 'old-subject'`). A duplicated id gets a fresh one. The caps (500 subjects, and 250,000 records in total across sessions and breaks, newest kept) bound what a hostile file can ask for.
+- **Tombstones are never evicted by age** — a stale tab could resurrect anything they forgot. Their bound is the replace epoch: an import/restore (epoch move) resets the map, so it holds only deletions since the last replace, one `meta/tomb` record of id→stamp pairs. Error signatures in memory are FIFO-capped at 200.
 - **The rollup is derived data, written with the records it describes.** It is rebuilt at boot when it is missing, when its stored version is below `ROLLUP_V`, or when its `updatedAt` is older than the newest record, so a crash between a record write and a rollup write cannot leave the two disagreeing.
 - **The first frame comes from a small mirror.** `localStorage['study.boot.v2']` holds the running timer, the subject list, the two goals, the mute flag and a revision, which is enough for the home cards to paint before IndexedDB answers.
 - **A slow database does not hold the app hostage.** If the open has not answered in 2.5 seconds, the page paints from the mirror, marks itself late, and merges the stored history when the open lands.
@@ -275,7 +282,7 @@ What the storage layer enforces:
 - **JSON backup** (`mzakerati-YYYY-MM-DD.json`): `{app, v: 1, canon: 5, schema, appVersion, exportedAt, counts, subjects, sessions, breaks, lessons, exams, active, clearedAt, dayGoal, weekGoal, settings, integrity?}`. `integrity` is `sha256-<hex>` over the canonical form declared by `canon`, not over the file bytes; it is present whenever WebCrypto is available, and its absence is announced at export time rather than silent. It catches a truncated or edited file, not a deliberate forgery. Canon 5 covers lessons (including the review fields whenever they carry anything — a default is omitted, which is exactly the v24.8.17 canonical form, so its files still verify), `lid`, the review marker and its `revAt` marking instant when present, exams in a fixed field order including `upd`, the `dateDay`/`revDueDay` calendar days when present (absent means the older canonical form, so pre-field files still verify; editing a carried day is refused), and the extended counts. Array lengths are pre-capped before normalisation (far past anything the app can produce), so a hostile file of millions of tiny lesson/exam objects is refused instead of freezing the import; the device timing of that refusal is not yet measured on a phone. The `exams` array was reserved empty in v24.8.17/v24.8.18 files, so a backup from those builds (canon 5, schema 4, `exams: []`) imports here unchanged, while a tampered exam date, title, target or count is refused like any other edited record; older canon 2/3/4 files and files with no `integrity` field still import, and a declared canon edited down to a weaker shape is refused. The door is one-way: a backup written by this build will not import into an older build.
 - **Import** refuses a newer `schema`, verifies the checksum before touching anything, takes an `import` snapshot of the state it is about to replace, and replaces rather than merges.
 - **CSV export** of sessions and breaks: date, kind, subject, lesson, from, to, end date (overnight rows), minutes (two decimals, rounded), the readable duration and the note; times are device-local, and the export toast counts sessions and breaks separately and says so. A cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
-- **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `import` and `pre-restore`. Six are kept, or two once sessions plus breaks pass 20,000 records; the data card prints the number that applies to the current store.
+- **Snapshots** are taken before every delete and every import, labelled `delete-interval`, `delete-subject`, `delete-lesson`, `delete-exam`, `import` and `pre-restore`. Six are kept, or two once sessions plus breaks pass 20,000 records; the data card prints the number that applies to the current store.
 - **The backup nudge is not assumed.** Exporting asks whether the file actually landed, and only a yes records the date.
 
 ### The assistant module
@@ -310,11 +317,11 @@ One release touches four literals in one commit, so they cannot disagree:
 - `version` in `assistant.js`
 - the release entry in this file
 
-The app compares the assistant's `version` against `APP_VERSION` at boot and logs a mismatch. The data card prints `APP_VERSION` only.
+The app compares the assistant's `version` against `APP_VERSION` at boot and logs a mismatch. The data card prints `APP_VERSION + ' · بناء ' + APP_VERSION`.
 
 **Log rule**: every release gets a `### vN` heading, its first bullet is always the cache name, and after it a bullet for each change the user sees or feels. No bullet without code that changes with it.
 
-**Where the log lives**: this page keeps the latest three releases open and the rest folded by series, newest first, so the history stays searchable in one place.
+**Where the log lives**: this page keeps the v24.8.x and v24.7 releases open and folds v24.6.9 and older by series, newest first, so the history stays searchable in one place.
 
 ### Run it locally
 
@@ -326,7 +333,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.31**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.32**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.32: performance at cap, diagnostics honesty and README truth (audit of v24.8.26, batch 6 of 6)
+
+- Cache `mzakerati-v24.8.32`: the cap-scale paths stop paying whole-history costs for bounded answers. Overlap reporting is a sweep instead of a quadratic pair loop (20,000 mutually overlapping records: ~103 s → ~40 ms on the audit VM; double-counted minutes, participating records and the exact pair count stay exact, the listed pairs stay capped at 500 and labelled). A persist with nothing pending no longer builds a 250k-entry id map to ack it (bucket lookup, edited-start fallback). The future-record memo accounts retained cost like the accumulator cache (150,000 bound; an oversized window is answered, not retained). The assistant's knowledge cache hit on the live store is identity+revision+minute, no full-history hash per question (~0.9 s → ~0 ms measured; foreign fixtures still hash, and the hash now covers break notes, colours, lesson/exam stamps and targetHit). The sessions screen's numeric pass is filter-independent and cached per revision, so a filter click derives its groups instead of rescanning (~1.3 s → ~25 ms at 250k on the VM; first render still builds the pass). Exam plans read a per-subject prefix index built once per revision (200 exams with planStart 0 over 250k records: ~115 ms total on the VM, figures identical to the scan). Snapshots clone in chunks with yields and prune excess snapshots before the put, so a quota full of old snapshots no longer makes the safety snapshot fail first. Export, CSV and import verification stream parts to Blob/the chunked encoder — no joined multi-megabyte strings, CSV is chunked and merged from the two sorted lists, every canon shape verifies through its chunked builder, and the export checksum is taken over the already-normalised body instead of normalising twice. Error signatures are FIFO-capped at 200; tombstones' bound (deletions since the last replace epoch) is documented. Diagnostics: purity hashing is incremental per row and snapshot bodies compare by key+metadata; globals clone a shared store once with flat record copies; vacuous passes became honest skips or assertions (install state, storage persistence, reduced motion unemulated, percentage isolation with none found, empty snapshot lists, range-arrow geometry, focus-visible behaviour over rule-counting, wider no-third-party scan); dead English check bodies removed; goal/backup fixtures inject their own values; tap targets measure a seeded fixture with populated lessons/exams/reviews sheets; the archived row is activated; `idb-roundtrip` compares the full canon-5 signature; ten `b6-*` checks lock the new bounds. README numbers re-derived: file sizes, `ROLLUP_V = 7` and its shape, seven meta keys including exams, schema 5 heading and active fields, exam-date snap wording, CSP `img-src`, snapshot labels, lessons/reviews/exams in the feature list, changelog folding, the data-card version line, and the v24.8.26 diagnostics count labelled as the pre-fix run it was; no current diagnostics count is claimed without a live run. Honest limits: no browser, device or real-data diagnostics run for this batch — offline cold start, update-bar flow, first-install claim, Android Back, focus trap, Space activation, screen-reader names, screenshot dimensions, 320/360/390 hit areas and phone timings remain unproven on a device; the measurements above are desktop Node on a shared-CPU VM, a lower bound for a phone. Corpus unchanged at 270. DB v4, schema/canon 5 and statistics definitions unchanged; old backups still import.
 
 ### v24.8.31: UI, navigation, accessibility and PWA batch (audit of v24.8.26, batch 5 of 6)
 
@@ -348,7 +359,7 @@ Latest release **v24.8.31**. The three most recent releases are open; the rest a
 
 - Cache `mzakerati-v24.8.27`: closed records carried in the boot mirror now merge into the hydrated state and are written (ack-dropped only after the confirming write), on boot, retry, late reopen and pull; edits made while IndexedDB was blocked (`study.v1` fallback) reconcile against IndexedDB when it answers — union by stamp with tombstone gates, epoch-ahead adopts, pre-replace payloads discarded — and the payload is consumed only after a confirming write. A stale tab can no longer overwrite a newer stored edit: `writeDelta` fetches every written record's stored stamp, skips older/equal-losing writes and deletes edited after their tombstone, makes same-id inserts idempotent in the rollup, gates the running-timer meta put by stamp, and pulls to reconcile. Replace is fenced (flush/persist refuse during it, the epoch guard is actually passed, another tab's edit is snapshotted from disk before a replace or the replace refuses) and replace intent is bound to one state object. Undo in another tab clears the local tombstone; the epoch gate applies to an empty disk too. Rollup v7 adds break by-hour/per-subject buckets so break all-time/window figures match a scan, a longest shrink recomputes from stored records inside the write transaction, and a delta never seals a rebuild that did not land. Prototype-named ids (`__proto__` etc.) survive every id map. Two tabs closing the same timer mint the same record id (timer instance id); a concurrent-start loser is preserved as a record. Diagnostics lock the UI, restore view/filter globals and null-prototype maps, and leave a kill-safety marker for the next boot. Import: old-canon files carrying lessons/exams/lid are refused as injection (unhashed old fields stripped and reported), clock-ahead files verify by fingerprinting raw stamps while applying capped ones, canon 5 is a closed shape (unknown keys, break lid, fractional instants refused; `exportedAt`/`appVersion` are validated unhashed metadata, never trusted), «مادة قديمة» is canonical and permanent, the import head names subjects/sessions/breaks/lessons/exams and what is being replaced, and the dirty counter moves by one per bump. Fifteen `b1-*` diagnostics checks added. DB v4, schema/canon 5 and statistics definitions unchanged; old backups still import, new backups are refused by older builds (the one-way door).
 
-### v24.8.26: real-data diagnostics round (160 pass / 3 fail / 2 skip)
+### v24.8.26: real-data diagnostics round (160 pass / 3 fail / 2 skip, as reported on the previous build before this release's fixes — not a current count)
 
 - Cache `mzakerati-v24.8.26`: subject rows on the subjects screen are now real buttons (`.subMain`, named «تعديل المادة …» / «رجّع المادة …») instead of bare divs a keyboard could never reach, with the lessons/edit buttons as siblings, never nested; the «تعديل ‹»/«رجّع ‹» buttons get a real 44px height instead of a 21px text line. Diagnostics isolation: a scratch check now closes any sheet it leaked before restoring the page, so a rejected interval sheet no longer covers later rows' hit-tests; `row-reachability` accepts native button semantics, proves focus actually lands before activating, covers an archived row, and names the blocking element when a centre hit-test fails. `f3-normalize-review-fields` expectation corrected to the L08 rule it predated: a `revDue` one hour off midnight snaps to that day instead of dropping (paused ladder fields still kept verbatim). Storage, DB v4, schema/canon 5 and statistics definitions unchanged.
 

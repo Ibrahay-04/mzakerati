@@ -16,7 +16,8 @@
   // D03: a ticker that throws every second used to write one log row every
   // second. The ring keeps every occurrence; the database gets a signature at
   // most once a minute.
-  var errSeen = Object.create(null);
+  var errSeen = Object.create(null), errSeenOrder = [];
+  var ERR_SEEN_KEEP = 200;   // PF-10: signatures are rate-limit state, not history
   var LOG_KEEP = 50;
   function pushError(kind, message, where){
     var entry = { at: Date.now(), kind: kind, message: String(message === undefined ? '' : message).slice(0, 200), where: String(where || '').slice(0, 160) };
@@ -24,6 +25,13 @@
     // churn the ring and evict the errors that matter.
     var sig = entry.kind + '|' + entry.message + '|' + entry.where;
     if(errSeen[sig] && entry.at - errSeen[sig] < 60000) return;
+    if(!errSeen[sig]){
+      errSeenOrder.push(sig);
+      // PF-10: FIFO eviction — 10,000 unique errors used to retain 10,000
+      // signatures for the page's lifetime. An evicted signature may log
+      // once more after a minute; the ring and logs store stay capped.
+      while(errSeenOrder.length > ERR_SEEN_KEEP) delete errSeen[errSeenOrder.shift()];
+    }
     errSeen[sig] = entry.at;
     try{
       errRing.push(entry);
@@ -85,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.31';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.32';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -516,13 +524,36 @@
     pendingClosedList = pendingClosedList.filter(function(x){ return !drop[x.rec.id]; });
     pendingClosed = pendingClosedList[pendingClosedList.length - 1] || null;
   }
+  // PF-2: is this exact record in a start-sorted list? Binary-search its
+  // start bucket instead of building an id map of the whole history on
+  // every persist (measured 84-275 ms at the 250k cap, even with nothing
+  // pending). A record whose start was edited after closing misses its
+  // bucket, so callers fall back to one linear id scan for that entry —
+  // correctness first, and that path is the rare one.
+  function recInList(list, rec){
+    if(!list || !rec) return false;
+    var lo = 0, hi = list.length, mid;
+    while(lo < hi){ mid = (lo + hi) >> 1; if(list[mid] && list[mid].s < rec.s) lo = mid + 1; else hi = mid; }
+    for(var i = lo; i < list.length && list[i] && list[i].s === rec.s; i++)
+      if(list[i].id === rec.id) return true;
+    return false;
+  }
+  function idInList(list, id){
+    if(!list) return false;
+    for(var i = 0; i < list.length; i++) if(list[i] && list[i].id === id) return true;
+    return false;
+  }
   function pendingClosedIdsIn(st){
-    if(!st) return [];
-    var have = Object.create(null), out = [], i;   // DI-11
-    (st.sessions || []).forEach(function(r){ have[r.id] = 1; });
-    (st.breaks || []).forEach(function(r){ have[r.id] = 1; });
-    for(i = 0; i < pendingClosedList.length; i++)
-      if(have[pendingClosedList[i].rec.id]) out.push(pendingClosedList[i].rec.id);
+    if(!st || !pendingClosedList.length) return [];   // PF-2: the common persist pays nothing
+    var out = [], i;
+    for(i = 0; i < pendingClosedList.length; i++){
+      var pc = pendingClosedList[i];
+      if(!pc || !pc.rec) continue;
+      var list = pc.kind === 'break' ? st.breaks : st.sessions;
+      var other = pc.kind === 'break' ? st.sessions : st.breaks;
+      if(recInList(list, pc.rec) || idInList(list, pc.rec.id) || idInList(other, pc.rec.id))
+        out.push(pc.rec.id);
+    }
     return out;
   }
   // DI-1: just-closed records carried by the mirror are merged into the disk
@@ -531,14 +562,16 @@
   // entries only after a confirming write that carried them.
   function mergePendingClosed(st){
     if(!st || !pendingClosedList.length) return 0;
-    var have = Object.create(null), added = 0, i;
-    (st.sessions || []).forEach(function(r){ have[r.id] = 1; });
-    (st.breaks || []).forEach(function(r){ have[r.id] = 1; });
+    var added = 0, i, addedIds = Object.create(null);
     for(i = 0; i < pendingClosedList.length; i++){
       var pc = pendingClosedList[i];
-      if(!pc || !pc.rec || !pc.rec.id || have[pc.rec.id] || tombstones[pc.rec.id]) continue;
+      if(!pc || !pc.rec || !pc.rec.id || addedIds[pc.rec.id] || tombstones[pc.rec.id]) continue;
+      // PF-2: bucket lookup, not a whole-history id map (see recInList).
+      var list = pc.kind === 'break' ? st.breaks : st.sessions;
+      var other = pc.kind === 'break' ? st.sessions : st.breaks;
+      if(recInList(list, pc.rec) || idInList(list, pc.rec.id) || idInList(other, pc.rec.id)) continue;
       if(pc.kind === 'break') st.breaks.push(pc.rec); else st.sessions.push(pc.rec);
-      have[pc.rec.id] = 1; added++;
+      addedIds[pc.rec.id] = 1; added++;
     }
     if(added){
       st.sessions.sort(function(a, b){ return a.s - b.s; });
@@ -767,10 +800,58 @@
   // F1: studied minutes for the subject inside [from, to), clipped the
   // settled way (accStudy splits at midnight and folds the running timer
   // in), floored to whole minutes.
+  // PF-9: one exam plan used to scan its whole window; 200 exams with
+  // planStart 0 meant 200 whole-history scans (and accCache churn) to
+  // open the exams sheet. For the live store, per-subject start/end/
+  // prefix-duration arrays are built once per revision, and a window
+  // query is two binary searches plus the records crossing its edges
+  // (bounded by the 24h record cap at each edge). Foreign states keep
+  // the scan — they are fixtures, not the cap-scale history.
+  var examPrefixCache = { rev: -1, bySid: null };
+  function examPrefix(st){
+    if(examPrefixCache.rev === rev && examPrefixCache.bySid) return examPrefixCache.bySid;
+    var bySid = Object.create(null), list = (st && st.sessions) || [];
+    for(var i = 0; i < list.length; i++){
+      var r = list[i];
+      if(!r) continue;
+      var k = r.sid || '__none';
+      var b = bySid[k] || (bySid[k] = { s: [], e: [], pref: [0] });
+      b.s.push(r.s); b.e.push(r.e);
+      b.pref.push(b.pref[b.pref.length - 1] + Math.max(0, r.e - r.s));
+    }
+    examPrefixCache = { rev: rev, bySid: bySid };
+    return bySid;
+  }
+  function lbArr(a, t){
+    var lo = 0, hi = a.length, mid;
+    while(lo < hi){ mid = (lo + hi) >> 1; if(a[mid] < t) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
   function studiedMinsBetween(st, sid, from, to, now){
     if(to <= from) return 0;
-    var acc = accStudy(st, from, to, now, false);
-    return Math.floor(((acc.bySubj && acc.bySubj[sid]) || 0) / 60000);
+    if(!st || st !== store || to > now){
+      var acc = accStudy(st, from, to, now, false);
+      return Math.floor(((acc.bySubj && acc.bySubj[sid]) || 0) / 60000);
+    }
+    var b = examPrefix(st)[sid || '__none'];
+    var ms = 0;
+    if(b){
+      var cap = Math.min(to, now);
+      var iFrom = lbArr(b.s, from), iTo = lbArr(b.s, to);
+      ms += b.pref[iTo] - b.pref[iFrom];
+      // records starting inside the window but ending past its cap
+      for(var i = Math.max(iFrom, lbArr(b.s, cap - MAX_KEEP)); i < iTo; i++)
+        if(b.e[i] > cap) ms -= b.e[i] - cap;
+      // records crossing into the window from before it
+      for(var j = lbArr(b.s, from - MAX_KEEP); j < iFrom; j++)
+        if(b.e[j] > from) ms += Math.min(b.e[j], cap) - from;
+    }
+    var act = st.active;
+    if(act && act.type === 'study' && (act.sid || '__none') === (sid || '__none')){
+      var a0 = Math.max(act.s, from), a1 = Math.min(now, to);
+      if(a1 > a0) ms += a1 - a0;
+    }
+    return Math.floor(Math.max(0, ms) / 60000);
   }
   // F1: the plan. With a target: remaining = max(0, target - studied since
   // planStart); per-day = ceil(remaining / max(1, daysLeft)), and on exam
@@ -3193,48 +3274,90 @@
     return (n > 0) ? n : null;
   }
   function snapshot(label){ return snapshotState(store, label); }
+  // PF-7: clone a state in chunks with yields. The old synchronous JSON
+  // round-trip built a ~24 MB string inside the destructive tap handler
+  // at the cap (~0.35-0.96 s measured). Records are shallow-copied (they
+  // are flat), 5,000 at a time, so no single task runs long. The caller
+  // re-checks the revision: an edit landing mid-clone restarts it, so
+  // the copy is still one consistent gate-time state (S1.4), never a
+  // blend of before and after.
+  function cloneStateChunked(src){
+    var out = {}, k;
+    for(k in src) out[k] = src[k];
+    if(src.active && typeof src.active === 'object'){
+      out.active = {}; for(k in src.active) out.active[k] = src.active[k];
+    }
+    var lists = ['subjects', 'sessions', 'breaks', 'lessons', 'exams'];
+    var li = 0, i = 0, cur = null;
+    function step(){
+      while(li < lists.length){
+        var name = lists[li];
+        if(!Array.isArray(src[name])){ out[name] = src[name]; li++; i = 0; cur = null; continue; }
+        if(!cur){ cur = []; out[name] = cur; }
+        var end = Math.min(src[name].length, i + 5000);
+        for(; i < end; i++){
+          var r = src[name][i], c = {}, rk;
+          if(r && typeof r === 'object'){ for(rk in r) c[rk] = r[rk]; cur.push(c); }
+          else cur.push(r);
+        }
+        if(i < src[name].length) return yieldTask().then(step);
+        li++; i = 0; cur = null;
+      }
+      return Promise.resolve(out);
+    }
+    return step();
+  }
   function snapshotState(src, label){
-    // S1.4: clone at gate time. Passing the live store by reference let
-    // mutations made while the put queued land inside the "before" copy.
-    var st = src ? JSON.parse(JSON.stringify(src)) : null;
-    if(!st) return Promise.resolve(false);
+    if(!src) return Promise.resolve(false);
     if(readOnlyNewer) return Promise.resolve(false);   // DI-16
     if(STORAGE.state.dbState !== 'open' || !STORAGE.state.db || !hydrated) return Promise.resolve(false);
-    // U-07: IndexedDB structured-clones on write, so the JSON round trip was a
-    // synchronous multi-megabyte string build on the main thread, inside a tap
-    // handler, on exactly the path a user takes when something already went
-    // wrong. The record is passed by reference and the browser copies it.
-    var keep = snapKeepFor((st.sessions ? st.sessions.length : 0) + (st.breaks ? st.breaks.length : 0));
-    // D02: counts/label/at live in the small snapshotMeta store, written in
-    // the same transaction as the snapshot itself, so listing never clones
-    // a full state. Counts also stay on the snapshot record for older builds.
-    var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length, lessons: (st.lessons || []).length, exams: (st.exams || []).length };
-    var at = Date.now(), lbl = label || 'pre';
-    return queuedSnap(function(){
-      return STORAGE.idbOpen().then(function(d){
-        if(!d) return false;
-        return new Promise(function(res){
-          try{
-            var tx = d.transaction(['snapshots', 'snapshotMeta'], 'readwrite');
-            var req = tx.objectStore('snapshots').put({ label: lbl, at: at, counts: counts, state: st });
-            req.onsuccess = function(){
-              try{ tx.objectStore('snapshotMeta').put({ id: req.result, label: lbl, at: at, counts: counts }); }catch(e){}
-            };
-            tx.oncomplete = function(){ res(true); };
-            tx.onerror = function(){ res(false); };
-            tx.onabort = function(){ res(false); };
-          }catch(e){ res(false); }
+    var at = Date.now(), lbl = label || 'pre', tries = 0;
+    function attempt(){
+      var rev0 = rev;
+      return cloneStateChunked(src).then(function(st){
+        if(rev !== rev0 && ++tries < 3) return attempt();
+        if(rev !== rev0) return false;   // never settles: say so, gate asks
+        var keep = snapKeepFor((st.sessions ? st.sessions.length : 0) + (st.breaks ? st.breaks.length : 0));
+        var counts = { subjects: (st.subjects || []).length, sessions: (st.sessions || []).length, breaks: (st.breaks || []).length, lessons: (st.lessons || []).length, exams: (st.exams || []).length };
+        return queuedSnap(function(){
+          // PF-7: prune BEFORE the put when over keep-count. Pruning only
+          // after a successful put meant a quota full of old snapshots
+          // made the safety snapshot itself fail — exactly when it was
+          // needed. The excess beyond keep-1 goes first; the put then
+          // lands in the room they made.
+          return snapKeys().then(function(keys){
+            keys.sort(function(a, b){ return a - b; });
+            var drop = keys.length >= keep ? keys.slice(0, keys.length - keep + 1) : [];
+            return Promise.all(drop.map(function(k2){ return deleteSnapshotBoth(k2); }));
+          }).then(function(){
+            return STORAGE.idbOpen().then(function(d){
+              if(!d) return false;
+              return new Promise(function(res){
+                try{
+                  var tx = d.transaction(['snapshots', 'snapshotMeta'], 'readwrite');
+                  var req = tx.objectStore('snapshots').put({ label: lbl, at: at, counts: counts, state: st });
+                  req.onsuccess = function(){
+                    try{ tx.objectStore('snapshotMeta').put({ id: req.result, label: lbl, at: at, counts: counts }); }catch(e){}
+                  };
+                  tx.oncomplete = function(){ res(true); };
+                  tx.onerror = function(){ res(false); };
+                  tx.onabort = function(){ res(false); };
+                }catch(e){ res(false); }
+              });
+            });
+          });
+        }).then(function(ok){
+          if(!ok) return false;
+          return snapKeys().then(function(keys){
+            if(keys.length <= keep) return true;
+            keys.sort(function(a, b){ return a - b; });
+            var drop = keys.slice(0, keys.length - keep);
+            return queuedSnap(function(){ return Promise.all(drop.map(function(k2){ return deleteSnapshotBoth(k2); })); }).then(function(){ return true; });
+          });
         });
       });
-    }).then(function(ok){
-      if(!ok) return false;
-      return snapKeys().then(function(keys){
-        if(keys.length <= keep) return true;
-        keys.sort(function(a, b){ return a - b; });
-        var drop = keys.slice(0, keys.length - keep);
-        return queuedSnap(function(){ return Promise.all(drop.map(function(k){ return deleteSnapshotBoth(k); })); }).then(function(){ return true; });
-      });
-    }).catch(function(){ return false; });
+    }
+    return attempt().catch(function(){ return false; });
   }
 
   // v15: the snapshots were written and never read back. These three make the
@@ -3800,7 +3923,7 @@
   var accCacheRecords = 0;   // D02: retained cost of cached entries, not list lengths
   var accCacheOrder = [], accCacheCost = Object.create(null);
   var accWithLiveCalls = 0;   // diagnostics: the ticker must not come through here
-  function accCacheClear(){ accCache = Object.create(null); accCacheN = 0; accCacheRecords = 0; accCacheOrder = []; accCacheCost = Object.create(null); allCache = null; ovCache = { rev: -1, val: null }; actCache = { key: '', val: null }; }
+  function accCacheClear(){ accCache = Object.create(null); accCacheN = 0; accCacheRecords = 0; accCacheOrder = []; accCacheCost = Object.create(null); allCache = null; ovCache = { rev: -1, val: null }; actCache = { key: '', val: null }; futureMemoClear(); examPrefixCache = { rev: -1, bySid: null }; sesPassCache = null; }
   // A10: a map keyed by a subject id is a null-prototype object. On a plain one,
   // a subject called «__proto__» or «toString» did not land in the map at all,
   // and its minutes disappeared from every total that read the map.
@@ -3853,16 +3976,31 @@
   // the exact (rev, kind, window, items, now) keeps the answer exact while
   // collapsing the repeats. A new second is a new key.
   var futureMemo = Object.create(null), futureMemoRev = -1, futureMemoOrder = [];
+  var futureMemoCost = Object.create(null), futureMemoRecords = 0;
+  var FUTURE_MEMO_CAP = 150000;   // PF-1: same retained-cost bound as accCache
+  function futureMemoClear(){
+    futureMemo = Object.create(null); futureMemoOrder = [];
+    futureMemoCost = Object.create(null); futureMemoRecords = 0; futureMemoRev = rev;
+  }
   function futureScan(kind, st, from, to, now, wantItems){
     if(!st || st !== store) return accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
-    if(futureMemoRev !== rev){ futureMemo = Object.create(null); futureMemoOrder = []; futureMemoRev = rev; }
+    if(futureMemoRev !== rev) futureMemoClear();
     var k = kind + '|' + from + '|' + to + '|' + (wantItems ? 1 : 0) + '|' + now;
     if(!futureMemo[k]){
-      futureMemo[k] = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
-      futureMemoOrder.push(k);
-      // S13: a new second is a new key; without eviction an hour of ticks
-      // retained thousands of full results.
-      while(futureMemoOrder.length > 200) delete futureMemo[futureMemoOrder.shift()];
+      var base = accumulate(kind === 'study' ? st.sessions : st.breaks, from, to, now, wantItems);
+      // PF-1: the old bound was 200 KEYS, each retaining a whole window's
+      // items — 200 x 250k items at the cap. Account what an entry retains
+      // (items + day/subject buckets), evict oldest-first, and never store
+      // a single entry larger than the cap: it is answered, not retained.
+      var cost = (base.items ? base.items.length : 0) +
+        Object.keys(base.byDay || {}).length + Object.keys(base.bySubj || {}).length + 8;
+      if(cost > FUTURE_MEMO_CAP) return base;
+      while(futureMemoOrder.length && (futureMemoOrder.length >= 200 || futureMemoRecords + cost > FUTURE_MEMO_CAP)){
+        var oldKey = futureMemoOrder.shift();
+        if(futureMemo[oldKey]){ delete futureMemo[oldKey]; futureMemoRecords -= (futureMemoCost[oldKey] || 0); delete futureMemoCost[oldKey]; }
+      }
+      futureMemo[k] = base; futureMemoOrder.push(k);
+      futureMemoCost[k] = cost; futureMemoRecords += cost;
     }
     return futureMemo[k];
   }
@@ -4128,26 +4266,62 @@
       list.push({ id: '__live', sid: st.active.sid, s: st.active.s, e: Math.min(nowOv, st.active.s + MAX_KEEP) });
     }
     list.sort(function(a, b){ return a.s - b.s || a.e - b.e; });
-    var activeOv = [], unionEnd = 0;
+    // PF-3: the old pair loop was quadratic under dense overlap (20,000
+    // mutually overlapping records: ~14 s desktop, ~103 s on the audit VM)
+    // although its output was capped at 500 pairs. Everything it reported
+    // is a sweep: double-counted minutes are the measure of time covered
+    // by >= 2 records, a record participates iff it overlaps a neighbour
+    // in start order (previous max end, or the next start), and the exact
+    // pair count is sum over records of earlier records still open at
+    // their start. Only the first 500 pairs are enumerated, and the
+    // active list that enumerates them is dropped once the cap is hit —
+    // every member of it pairs with the current record, so the work
+    // before the cap is bounded by the pairs actually produced.
+    // `ids` retains exactly the participating records (<= the 250k record
+    // cap): the sessions overlap filter reads it, so capping it would
+    // silently hide records from that filter.
+    out.ids = Object.create(null);   // DI-11: '__proto__' is an id too
+    var ends = [], ei;
+    for(ei = 0; ei < list.length; ei++) ends.push(list[ei].e);
+    ends.sort(function(a, b){ return a - b; });
+    function endsLE(t){   // count of ends <= t
+      var lo = 0, hi = ends.length, mid;
+      while(lo < hi){ mid = (lo + hi) >> 1; if(ends[mid] <= t) lo = mid + 1; else hi = mid; }
+      return lo;
+    }
+    var maxEndBefore = 0, pairsTotal = 0;
     for(var i = 0; i < list.length; i++){
       var it = list[i];
-      activeOv = activeOv.filter(function(x){ return x.e > it.s; });
-      for(var oi = 0; oi < activeOv.length; oi++){
-        var prev = activeOv[oi];
-        var lo = Math.max(prev.s, it.s), hi = Math.min(prev.e, it.e);
-        if(hi > lo){
-          var uLo = Math.max(lo, unionEnd);
-          if(hi > uLo) out.ms += hi - uLo;
-          if(hi > unionEnd) unionEnd = hi;
-          // S09: every overlapping pair, not only against the max-end one.
-          // ST-6: the pair LIST is capped at 500; ms/recs stay exact, and
-          // pairsCapped says so wherever the list is shown.
-          if(out.pairs.length < 500) out.pairs.push({ a: prev.id, b: it.id, ms: hi - lo, s: lo, e: hi });
-          else out.pairsCapped = true;
-          out.ids[prev.id] = 1; out.ids[it.id] = 1;
+      pairsTotal += i - endsLE(it.s);
+      if(it.s < maxEndBefore || (i + 1 < list.length && list[i + 1].s < it.e))
+        out.ids[it.id] = 1;
+      if(it.e > maxEndBefore) maxEndBefore = it.e;
+    }
+    out.pairsTotal = pairsTotal;
+    out.pairsCapped = pairsTotal > 500;
+    // double-counted measure: sweep starts (already sorted) against ends.
+    var cov = 0, si2 = 0, ei2 = 0, prevT = null;
+    while(si2 < list.length || ei2 < ends.length){
+      var t = Math.min(si2 < list.length ? list[si2].s : Infinity,
+                       ei2 < ends.length ? ends[ei2] : Infinity);
+      if(prevT !== null && cov >= 2 && t > prevT) out.ms += t - prevT;
+      while(ei2 < ends.length && ends[ei2] === t){ cov--; ei2++; }
+      while(si2 < list.length && list[si2].s === t){ cov++; si2++; }
+      prevT = t;
+    }
+    // first 500 pairs, in the order the old loop produced them
+    if(pairsTotal > 0){
+      var activeOv = [];
+      for(var pi = 0; pi < list.length && out.pairs.length < 500; pi++){
+        var pit = list[pi];
+        activeOv = activeOv.filter(function(x){ return x.e > pit.s; });
+        for(var oi = 0; oi < activeOv.length && out.pairs.length < 500; oi++){
+          var prev = activeOv[oi];
+          var lo2 = Math.max(prev.s, pit.s), hi2 = Math.min(prev.e, pit.e);
+          if(hi2 > lo2) out.pairs.push({ a: prev.id, b: pit.id, ms: hi2 - lo2, s: lo2, e: hi2 });
         }
+        activeOv.push(pit);
       }
-      activeOv.push(it);
     }
     out.recs = Object.keys(out.ids).length;
     if(!foreign) ovCache = { rev: ovKey, val: out };
@@ -6599,6 +6773,7 @@
   var sesOverlap = false; // v16 (B-12): only the records that share minutes
   var sesWindow = 30;     // days shown by default; the button appends 30 more
   var sesTotPaint = null; // ST-5: repaints the sessions total incl. the live interval, per tick
+  var sesPassCache = null;   // PF-6: one filter-independent numeric pass per revision
   // v18 (V18-21): the day and overlap filters are state of the app, not of the
   // screen, so «الجلسات» in the footer could open a list filtered to a day the
   // user picked an hour ago — and read as "my history is gone". The footer
@@ -6655,106 +6830,119 @@
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
     var now = Date.now();
-    // D-11: both lists are ascending by `s` at all times (every writer sorts
-    // after inserting), so the descending list is a merge of their ends, not a
-    // sort of a quarter of a million fresh objects. A tie takes the session
-    // first, which is what the stable descending sort produced.
-    var items = [];
-    var ss = state.sessions, bs = state.breaks;
-    var si = ss.length - 1, bj = bs.length - 1;
-    while(si >= 0 || bj >= 0){
-      var takeStudy;
-      if(si < 0) takeStudy = false;
-      else if(bj < 0) takeStudy = true;
-      else takeStudy = ss[si].s >= bs[bj].s;
-      if(takeStudy){
-        var s = ss[si--];
-        items.push({ kind: 'study', id: s.id, sid: s.sid, s: s.s, e: s.e, note: s.note, lid: s.lid });
-      }else{
-        var b = bs[bj--];
-        items.push({ kind: 'break', id: b.id, sid: b.sid, s: b.s, e: b.e });
-      }
-    }
-    // v16 (A-09): a day from the week strip opens this screen filtered to it.
-    // C03: a record that runs past midnight belongs to the day it touches as
-    // well, so a session 23:00-01:00 appears on both days it covers. The day's
-    // own figure is counted from the part that falls inside it, below.
+    // PF-6: the merged list and the numeric pass used to be rebuilt over
+    // the whole history on every render and every filter click (measured
+    // ~1.3 s per click at 250k on the audit VM) before 30 day-groups were
+    // shown. The pass is now filter-independent — per-day totals plus a
+    // per-day per-subject split — cached for the revision (and the minute,
+    // while a future-ending record makes the clip move), and a filter
+    // click only derives its groups from that. The live interval is
+    // applied after derivation, exactly as before.
     var dayFrom = sesDay ? parseDay(sesDay) : 0, dayTo = sesDay ? addDays(dayFrom, 1) : 0;
-    if(sesDay){
-      items = items.filter(function(it){ return it.s < dayTo && it.e > dayFrom; });
-    }
-    // v16 (B-12): the records the data card counted as overlapping.
-    var ovInfo = findOverlaps(state, now);   // ST-6: clipped at now
-    if(sesOverlap){
-      items = items.filter(function(it){ return ovInfo.ids[it.id]; });
-    }
-    // C03/D02: display slices are built only for the day-groups actually
-    // shown (plus any group growList later asks for). Totals, pills and
-    // group headers are one numeric pass over the merged list — no slice
-    // object per record in the whole history. Segment clipping is exactly
-    // the C03 rule: a record crossing midnight contributes each day's part.
-    // The loops are inlined (no per-record closure) and day keys are cached
-    // by midnight, because Date construction dominated this screen.
+    var ovInfo = findOverlaps(state, now);   // ST-6: clipped at now; revision+minute cached
     var grpKeyCache = {};
     function grpKeyAt(mid){ return grpKeyCache[mid] || (grpKeyCache[mid] = dayKey(mid)); }
     function passesFilter(it){
       if(!sesFilter) return true;
       return it.kind === 'study' ? ((it.sid || '__none') === sesFilter) : (it.sid === sesFilter);
     }
-    var bySub = {}, allStudy = 0, allCount = 0, seenAll = {};
-    var totMs = 0, totN = 0, seenTot = {};
-    var groupMeta = {}, groupKeys = [];
-    for(var fi = 0; fi < items.length; fi++){
-      var it = items[fi], inFlt = passesFilter(it), isStudy = it.kind === 'study';
-      // ST-4: minutes slice across midnight, but a session COUNTS on the
-      // day it started — the statistics definition. Counting every slice
-      // made a 23:00-01:00 session two sessions, one per day view.
-      var startKey = grpKeyAt(midnight(it.s));
-      var segFrom = sesDay ? Math.max(it.s, dayFrom) : it.s;
-      var segTo = Math.min(sesDay ? Math.min(it.e, dayTo) : it.e, now);   // S11: future part not counted
-      var cur = segFrom, guardS = 0, made = false;
-      while(cur < segTo && guardS++ < 4){
-        var mid = midnight(cur);
-        var segEnd = Math.min(segTo, addDays(mid, 1));
-        if(segEnd > cur){
-          made = true;
-          var clipMs = segEnd - cur, grpKey = sesDay || grpKeyAt(mid);
-          if(isStudy){
-            var fk = it.sid || '__none';
-            if(!bySub[fk]) bySub[fk] = { n: 0, ms: 0, seen: {} };
-            if(grpKey === startKey && !bySub[fk].seen[it.id]){ bySub[fk].seen[it.id] = 1; bySub[fk].n++; }
-            bySub[fk].ms += clipMs;
-            allStudy += clipMs;
-            if(grpKey === startKey && !seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
-          }
-          if(inFlt){
+    var sesFuture = listHasFuture('study', state, now) || listHasFuture('break', state, now);
+    var sesKey = rev + '|' + (sesDay || '-') + '|' + (sesOverlap ? 1 : 0) + '|' +
+      (sesFuture ? Math.floor(now / 60000) : '-') + '|' +
+      state.sessions.length + '|' + state.breaks.length;
+    var sesPass = (sesPassCache && sesPassCache.key === sesKey) ? sesPassCache : null;
+    if(!sesPass){
+      // D-11: both lists are ascending by `s`, so the descending list is a
+      // merge of their ends, not a sort. A tie takes the session first.
+      var items0 = [];
+      var ss = state.sessions, bs = state.breaks;
+      var si = ss.length - 1, bj = bs.length - 1;
+      while(si >= 0 || bj >= 0){
+        var takeStudy;
+        if(si < 0) takeStudy = false;
+        else if(bj < 0) takeStudy = true;
+        else takeStudy = ss[si].s >= bs[bj].s;
+        if(takeStudy){
+          var srec = ss[si--];
+          items0.push({ kind: 'study', id: srec.id, sid: srec.sid, s: srec.s, e: srec.e, note: srec.note, lid: srec.lid });
+        }else{
+          var brec = bs[bj--];
+          items0.push({ kind: 'break', id: brec.id, sid: brec.sid, s: brec.s, e: brec.e });
+        }
+      }
+      // C03: a record crossing midnight belongs to both days it touches.
+      if(sesDay) items0 = items0.filter(function(it){ return it.s < dayTo && it.e > dayFrom; });
+      if(sesOverlap) items0 = items0.filter(function(it){ return ovInfo.ids[it.id]; });
+      var bySub0 = {}, allStudy0 = 0, allCount0 = 0, seenAll = {};
+      var dayAgg = {};
+      function aggSeg(grpKey, isStudy, fk, clipMs){
+        var da = dayAgg[grpKey];
+        if(!da){ da = dayAgg[grpKey] = { ms: 0, brk: 0, subs: {} }; }
+        var sk = (isStudy ? 's:' : 'b:') + fk;
+        var sub = da.subs[sk] || (da.subs[sk] = { ms: 0, brk: 0 });
+        if(isStudy){ da.ms += clipMs; sub.ms += clipMs; }
+        else { da.brk += clipMs; sub.brk += clipMs; }
+      }
+      for(var fi = 0; fi < items0.length; fi++){
+        var it = items0[fi], isStudy = it.kind === 'study';
+        // ST-4: minutes slice across midnight, a session COUNTS on its
+        // start day — the statistics definition.
+        var startKey = grpKeyAt(midnight(it.s));
+        var segFrom = sesDay ? Math.max(it.s, dayFrom) : it.s;
+        var segTo = Math.min(sesDay ? Math.min(it.e, dayTo) : it.e, now);   // S11: future part not counted
+        var fk = isStudy ? (it.sid || '__none') : (it.sid || '');
+        var cur = segFrom, guardS = 0, made = false;
+        while(cur < segTo && guardS++ < 4){
+          var mid = midnight(cur);
+          var segEnd = Math.min(segTo, addDays(mid, 1));
+          if(segEnd > cur){
+            made = true;
+            var clipMs = segEnd - cur, grpKey = sesDay || grpKeyAt(mid);
             if(isStudy){
-              totMs += clipMs;
-              if(grpKey === startKey && !seenTot[it.id]){ seenTot[it.id] = 1; totN++; }
+              if(!bySub0[fk]) bySub0[fk] = { n: 0, ms: 0, seen: {} };
+              if(grpKey === startKey && !bySub0[fk].seen[it.id]){ bySub0[fk].seen[it.id] = 1; bySub0[fk].n++; }
+              bySub0[fk].ms += clipMs;
+              allStudy0 += clipMs;
+              if(grpKey === startKey && !seenAll[it.id]){ seenAll[it.id] = 1; allCount0++; }
             }
-            var gm = groupMeta[grpKey];
-            if(!gm){ gm = groupMeta[grpKey] = { key: grpKey, ms: 0, brk: 0, list: null }; groupKeys.push(grpKey); }
-            if(isStudy) gm.ms += clipMs; else gm.brk += clipMs;
+            aggSeg(grpKey, isStudy, fk, clipMs);
           }
+          cur = segEnd;
         }
-        cur = segEnd;
-      }
-      if(!made && segTo > segFrom && segFrom < now){
-        var gk2 = sesDay || grpKeyAt(midnight(it.s));
-        if(isStudy){
-          var fk2 = it.sid || '__none';
-          if(!bySub[fk2]) bySub[fk2] = { n: 0, ms: 0, seen: {} };
-          if(gk2 === startKey && !bySub[fk2].seen[it.id]){ bySub[fk2].seen[it.id] = 1; bySub[fk2].n++; }
-          bySub[fk2].ms += segTo - segFrom; allStudy += segTo - segFrom;
-          if(gk2 === startKey && !seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
-        }
-        if(inFlt){
-        var gm2 = groupMeta[gk2];
-        if(!gm2){ gm2 = groupMeta[gk2] = { key: gk2, ms: 0, brk: 0, list: null }; groupKeys.push(gk2); }
-        if(isStudy){ gm2.ms += segTo - segFrom; totMs += segTo - segFrom; if(gk2 === startKey && !seenTot[it.id]){ seenTot[it.id] = 1; totN++; } }
-        else gm2.brk += segTo - segFrom;
+        if(!made && segTo > segFrom && segFrom < now){
+          var gk2 = sesDay || grpKeyAt(midnight(it.s));
+          if(isStudy){
+            if(!bySub0[fk]) bySub0[fk] = { n: 0, ms: 0, seen: {} };
+            if(gk2 === startKey && !bySub0[fk].seen[it.id]){ bySub0[fk].seen[it.id] = 1; bySub0[fk].n++; }
+            bySub0[fk].ms += segTo - segFrom; allStudy0 += segTo - segFrom;
+            if(gk2 === startKey && !seenAll[it.id]){ seenAll[it.id] = 1; allCount0++; }
+          }
+          aggSeg(gk2, isStudy, fk, segTo - segFrom);
         }
       }
+      for(var bk0 in bySub0) delete bySub0[bk0].seen;
+      var dayKeys0 = Object.keys(dayAgg).sort(function(a, b){ return a < b ? 1 : (a > b ? -1 : 0); });
+      sesPass = { key: sesKey, items: items0, bySub: bySub0, allStudy: allStudy0,
+        allCount: allCount0, dayAgg: dayAgg, dayKeys: dayKeys0 };
+      sesPassCache = sesPass;
+    }
+    var items = sesPass.items;
+    var bySub = {}, allStudy = sesPass.allStudy, allCount = sesPass.allCount;
+    for(var bk1 in sesPass.bySub) bySub[bk1] = { n: sesPass.bySub[bk1].n, ms: sesPass.bySub[bk1].ms };
+    var totMs = sesFilter ? (bySub[sesFilter] ? bySub[sesFilter].ms : 0) : allStudy;
+    var totN = sesFilter ? (bySub[sesFilter] ? bySub[sesFilter].n : 0) : allCount;
+    var groupMeta = {}, groupKeys = [];
+    for(var di = 0; di < sesPass.dayKeys.length; di++){
+      var dk = sesPass.dayKeys[di], da2 = sesPass.dayAgg[dk];
+      var gms, gbrk;
+      if(!sesFilter){ gms = da2.ms; gbrk = da2.brk; }
+      else {
+        var ssub = da2.subs['s:' + sesFilter], bsub = da2.subs['b:' + sesFilter];
+        gms = ssub ? ssub.ms : 0; gbrk = bsub ? bsub.brk : 0;
+        if(!gms && !gbrk) continue;
+      }
+      groupMeta[dk] = { key: dk, ms: gms, brk: gbrk, list: null };
+      groupKeys.push(dk);
     }
     // ST-5: the running interval obeys the same filter/day/overlap scope
     // as every completed row, and its minutes are in the total and the day
@@ -6797,8 +6985,14 @@
     groupKeys.sort(function(a, b){ return a < b ? 1 : (a > b ? -1 : 0); });
     var groups = groupKeys.map(function(k){ return groupMeta[k]; });
     function buildGroupLists(fromIdx, toIdx){
+      // PF-6: built day-group lists ride the pass cache per filter, so
+      // «show more» and filter clicks do not rescan the merged list for
+      // groups already built this revision.
+      if(!sesPass.lists) sesPass.lists = {};
+      var listCache = sesPass.lists[sesFilter || ''] || (sesPass.lists[sesFilter || ''] = {});
       var want = {};
       for(var gi = fromIdx; gi < toIdx && gi < groups.length; gi++){
+        if(!groups[gi].list && listCache[groups[gi].key]) groups[gi].list = listCache[groups[gi].key];
         if(!groups[gi].list){ groups[gi].list = []; want[groups[gi].key] = groups[gi]; }
       }
       if(!Object.keys(want).length) return;
@@ -6833,6 +7027,7 @@
           if(grp4) grp4.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: Math.min(it2.e, now), note: it2.note, lid: it2.lid, clipMs: st2 - sf, grpKey: gk4 });
         }
       }
+      for(var wk2 in want) listCache[wk2] = want[wk2].list;
     }
     buildGroupLists(0, Math.min(groups.length, sesWindow));
     var pillHtml = '';
@@ -9840,6 +10035,10 @@
   // canonicalStateV4 (same key order, same per-record shapes), so a 250k
   // export no longer builds two multi-megabyte strings in one task.
   function yieldTask(){ return new Promise(function(r){ setTimeout(r, 0); }); }
+  // PF-8: chunked builders return PARTS, never a joined full string.
+  // The old shape joined several ~24 MB strings at the cap (canonical
+  // text, file JSON) and then copied them into a Blob and a TextEncoder
+  // buffer. Parts go straight to Blob / the chunked encoder below.
   function stringifyArrayChunked(list, mapFn){
     var parts = ['['], i = 0;
     function step(){
@@ -9847,7 +10046,7 @@
       for(; i < end; i++){ if(i) parts.push(','); parts.push(JSON.stringify(mapFn ? mapFn(list[i]) : list[i])); }
       if(i < list.length) return yieldTask().then(step);
       parts.push(']');
-      return Promise.resolve(parts.join(''));
+      return Promise.resolve(parts);
     }
     return step();
   }
@@ -9860,11 +10059,11 @@
     return stringifyArrayChunked(st.subjects, canonSubj4).then(function(subj){
       return stringifyArrayChunked(st.sessions, canonRec4).then(function(sess){
         return stringifyArrayChunked(st.breaks, canonRec4).then(function(brk){
-          return head + subj + ',"sessions":' + sess + ',"breaks":' + brk +
-            ',"dayGoal":' + JSON.stringify(dg || null) +
+          return [head].concat(subj, [',"sessions":'], sess, [',"breaks":'], brk,
+            [',"dayGoal":' + JSON.stringify(dg || null) +
             ',"weekGoal":' + JSON.stringify(wg || null) +
             ',"active":' + JSON.stringify(canonActive(active)) +
-            ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}';
+            ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}']);
         });
       });
     });
@@ -9882,11 +10081,12 @@
         return stringifyArrayChunked(st.breaks, canonRec4).then(function(brk){
           return stringifyArrayChunked(st.lessons || [], canonLesson).then(function(les){
             return stringifyArrayChunked(st.exams || [], canonExam).then(function(exs){
-            return head + subj + ',"sessions":' + sess + ',"breaks":' + brk + ',"lessons":' + les + ',"exams":' + exs +
-              ',"dayGoal":' + JSON.stringify(dg || null) +
+            return [head].concat(subj, [',"sessions":'], sess, [',"breaks":'], brk,
+              [',"lessons":'], les, [',"exams":'], exs,
+              [',"dayGoal":' + JSON.stringify(dg || null) +
               ',"weekGoal":' + JSON.stringify(wg || null) +
               ',"active":' + JSON.stringify(canonActive5(active)) +
-              ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}';
+              ',"settings":' + JSON.stringify(canonSettingsFull(settings)) + '}']);
             });
           });
         });
@@ -9895,16 +10095,54 @@
   }
   // Compact body JSON in chunks. Whitespace was never part of the checksum
   // (import parses either shape); dropping the indent also shrinks the file.
+  // PF-8: chunked canonical text for the legacy shapes too, byte-identical
+  // to canonicalState / V111 / V2 / V3 — import verification of a cap-size
+  // old file no longer builds its canonical string in one synchronous task.
+  function canonicalLegacyChunked(st, dg, wg, active, settings, clearedAt, declared, rawColors){
+    var head, tail;
+    if(declared === 3){
+      head = '{"canon":3,"clearedAt":' + JSON.stringify(STORAGE.numStamp(clearedAt, 0)) + ',"subjects":';
+      tail = ',"dayGoal":' + JSON.stringify(dg || null) + ',"weekGoal":' + JSON.stringify(wg || null) +
+        ',"active":' + JSON.stringify(canonActive(active)) +
+        ',"settings":' + JSON.stringify(canonSettings(settings)) + '}';
+    }else if(declared === 2){
+      head = '{"canon":2,"subjects":';
+      tail = ',"dayGoal":' + JSON.stringify(dg || null) + ',"weekGoal":' + JSON.stringify(wg || null) +
+        ',"active":' + JSON.stringify(canonActive(active)) +
+        ',"settings":' + JSON.stringify(canonSettings(settings)) + '}';
+    }else if(declared === 111){
+      head = '{"subjects":';
+      tail = ',"dayGoal":' + JSON.stringify(dg || null) + '}';
+    }else{
+      head = '{"subjects":';
+      tail = ',"dayGoal":' + JSON.stringify(dg || null) + ',"weekGoal":' + JSON.stringify(wg || null) + '}';
+    }
+    var subjFn = declared === 111
+      ? function(x){ return canonSubj(x, false); }
+      : function(x){
+          if(!rawColors) return canonSubj(x, true);
+          return { id: x.id, name: x.name, color: rawColors[x.id] !== undefined ? rawColors[x.id] : x.color,
+            goal: x.goal === undefined ? null : x.goal, weeklyGoal: x.weeklyGoal === undefined ? null : x.weeklyGoal,
+            archived: x.archived === true };
+        };
+    return stringifyArrayChunked(st.subjects, subjFn).then(function(subj){
+      return stringifyArrayChunked(st.sessions, canonRec).then(function(sess){
+        return stringifyArrayChunked(st.breaks, canonRec).then(function(brk){
+          return [head].concat(subj, [',"sessions":'], sess, [',"breaks":'], brk, [tail]);
+        });
+      });
+    });
+  }
   function stringifyBodyChunked(body){
     var keys = Object.keys(body), parts = ['{'], ki = 0;
     function step(){
-      if(ki >= keys.length){ parts.push('}'); return Promise.resolve(parts.join('')); }
+      if(ki >= keys.length){ parts.push('}'); return Promise.resolve(parts); }
       var k = keys[ki++];
       if(ki > 1) parts.push(',');
       parts.push(JSON.stringify(k) + ':');
       var v = body[k];
       if(Array.isArray(v) && v.length > 5000){
-        return stringifyArrayChunked(v, null).then(function(txt){ parts.push(txt); return step(); });
+        return stringifyArrayChunked(v, null).then(function(sub){ parts = parts.concat(sub); return step(); });
       }
       parts.push(JSON.stringify(v === undefined ? null : v));
       return step();
@@ -9913,8 +10151,25 @@
   }
   function sha256Hex(text){
     if(!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest)) return Promise.resolve(null);
-    var bytes = new TextEncoder().encode(text);
-    return window.crypto.subtle.digest('SHA-256', bytes).then(function(buf){
+    // PF-8: accept parts; encode in ~256 KB chunks with yields instead of
+    // one TextEncoder pass over a joined multi-megabyte string. WebCrypto
+    // digest is one-shot, so the encoded chunks are concatenated once —
+    // bytes, never a second full string.
+    var parts = Array.isArray(text) ? text : [text];
+    var enc = new TextEncoder(), chunks = [], total = 0, pi = 0, buf = '';
+    function encStep(){
+      while(pi < parts.length && buf.length < 262144) buf += parts[pi++];
+      if(buf){
+        var b = enc.encode(buf); chunks.push(b); total += b.length; buf = '';
+      }
+      if(pi < parts.length) return yieldTask().then(encStep);
+      var bytes = new Uint8Array(total), off = 0;
+      for(var ci = 0; ci < chunks.length; ci++){ bytes.set(chunks[ci], off); off += chunks[ci].length; }
+      return Promise.resolve(bytes);
+    }
+    return encStep().then(function(bytes){
+      return window.crypto.subtle.digest('SHA-256', bytes);
+    }).then(function(buf){
       var b = new Uint8Array(buf), out = '';
       for(var i = 0; i < b.length; i++) out += (b[i] < 16 ? '0' : '') + b[i].toString(16);
       return out;
@@ -10226,69 +10481,84 @@
         lessons: cp(norm.lessons, ['createdAt', 'upd', 'doneAt', 'revLast', 'revDue', 'revDueDay'], ['revDueDay']),
         exams: cp(norm.exams, ['date', 'dateDay', 'planStart', 'createdAt', 'upd'], ['dateDay']) };
     }
+    // PF-8: every declared shape verifies through its chunked builder.
+    function checkP(promise, legacy){
+      return promise.then(function(parts){ return check(parts, legacy); });
+    }
     if(declared === 5){
       // L08 + LE-4: raw declared dates/stamps are fingerprinted; the
       // applied state is the snapped/capped normalize.
-      return check(canonicalStateV5(fpWithRawStamps(), dg, wg, data.active, data.settings, clearedAt, data.counts, data.schema));
+      return checkP(canonicalStateV5Chunked(fpWithRawStamps(), dg, wg, data.active, data.settings, clearedAt, data.counts, data.schema));
     }
-    if(declared === 4) return check(canonicalStateV4(fpWithRawStamps(), dg, wg, data.active, data.settings, clearedAt, data.counts, data.schema));
-    if(declared === 3) return check(canonicalStateV3(norm, dg, wg, data.active, data.settings, clearedAt));
+    if(declared === 4) return checkP(canonicalStateV4Chunked(fpWithRawStamps(), dg, wg, data.active, data.settings, clearedAt, data.counts, data.schema));
+    if(declared === 3) return checkP(canonicalLegacyChunked(norm, dg, wg, data.active, data.settings, clearedAt, 3));
     if(declared === 2){
-      return check(canonicalStateV2(norm, dg, wg, data.active, data.settings)).then(function(v){
+      return checkP(canonicalLegacyChunked(norm, dg, wg, data.active, data.settings, clearedAt, 2)).then(function(v){
         if(v.ok || v.why === 'nocrypto') return v;
-        return check(canonicalStateV2(norm, dg, wg, data.active, data.settings, rawColors));
+        return checkP(canonicalLegacyChunked(norm, dg, wg, data.active, data.settings, clearedAt, 2, rawColors));
       });
     }
-    return check(canonicalState(norm, dg, wg)).then(function(v){
+    return checkP(canonicalLegacyChunked(norm, dg, wg, null, null, 0, 0)).then(function(v){
       if(v.ok || v.why === 'nocrypto') return v;
-      return check(canonicalStateV111(norm, dg), true);
+      return checkP(canonicalLegacyChunked(norm, dg, wg, null, null, 0, 111), true);
     });
   }
   function doExportCsv(){
-    if(refuseNewer()) return;
-    if(!hydrated){ showToast('التطبيق لسه بيقرأ بياناتك — استنى لحظة وجرّب تاني'); return; }
+    if(refuseNewer()) return Promise.resolve(false);
+    if(!hydrated){ showToast('التطبيق لسه بيقرأ بياناتك — استنى لحظة وجرّب تاني'); return Promise.resolve(false); }
     state = load();
-    if(!state) return;
+    if(!state) return Promise.resolve(false);
     // LE-14: the lesson rides along (a dangling link says so), overnight
     // rows carry their end date, and the toast counts sessions and
     // breaks separately instead of calling breaks «جلسات». Times are
     // device-local; the toast states the scope.
+    // PF-8: rows are built in chunks with yields and handed to Blob as
+    // parts — the old build sorted a merged 250k-row array and joined
+    // one string synchronously (~2.1 s on the audit VM). Both lists are
+    // start-sorted, so the merge is two pointers; a tie takes the
+    // session first, as the stable sort did.
     var lessonTitles = Object.create(null);
     (state.lessons || []).forEach(function(l){ lessonTitles[l.id] = l.title; });
-    var rows = [];
-    for(var i = 0; i < state.sessions.length; i++){
-      var r1 = state.sessions[i];
-      rows.push({ s: r1.s, e: r1.e, kind: 'مذاكرة', name: r1.sid ? subjectName(state, r1.sid) : 'مادة قديمة',
-        lesson: r1.lid ? (lessonTitles[r1.lid] || 'درس محذوف') : '', note: r1.note || '' });
-    }
-    for(var j = 0; j < state.breaks.length; j++){
-      var r2 = state.breaks[j];
-      rows.push({ s: r2.s, e: r2.e, kind: 'استراحة', name: r2.sid ? subjectName(state, r2.sid) : 'استراحة عامة', lesson: '', note: '' });
-    }
-    rows.sort(function(x, y){ return x.s - y.s; });
-    var out = ['التاريخ,النوع,المادة,الدرس,من,إلى,تاريخ النهاية,المدة بالدقائق,المدة المقروءة,ملاحظة'];
-    for(var r = 0; r < rows.length; r++){
-      var o = rows[r];
-      var ms = o.e - o.s;
-      out.push([
-        dayKey(o.s), o.kind, o.name, o.lesson, fmtTime(o.s), fmtTime(o.e),
-        dayKey(o.e) !== dayKey(o.s) ? dayKey(o.e) : '',
+    var ses = state.sessions, brk = state.breaks;
+    var nSes = ses.length, nBrk = brk.length;
+    var parts = ['\uFEFFالتاريخ,النوع,المادة,الدرس,من,إلى,تاريخ النهاية,المدة بالدقائق,المدة المقروءة,ملاحظة'];
+    var i = 0, j = 0;
+    function rowFor(r, isStudy){
+      var ms = r.e - r.s;
+      return [
+        dayKey(r.s), isStudy ? 'مذاكرة' : 'استراحة',
+        r.sid ? subjectName(state, r.sid) : (isStudy ? 'مادة قديمة' : 'استراحة عامة'),
+        isStudy && r.lid ? (lessonTitles[r.lid] || 'درس محذوف') : '',
+        fmtTime(r.s), fmtTime(r.e),
+        dayKey(r.e) !== dayKey(r.s) ? dayKey(r.e) : '',
         // Two decimals, rounded: flooring to 0.1 undercounted every sum
         // built on the column (20s read 0.3, not 0.33).
-        Math.round(ms / 600) / 100, fmtDur(ms), o.note
-      ].map(csvCell).join(','));
+        Math.round(ms / 600) / 100, fmtDur(ms), isStudy ? (r.note || '') : ''
+      ].map(csvCell).join(',');
     }
-    var blob = new Blob(['\uFEFF' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = 'mzakerati-sessions-' + dayKey(Date.now()) + '.csv';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
-    showToast('اتصدّر ملف CSV بـ ' + sesCount(state.sessions.length) +
-      (state.breaks.length ? ' و' + brkCount(state.breaks.length) : '') +
-      ' · المواعيد بتوقيت الجهاز');
+    function step(){
+      var rows = [], n = 0;
+      while(n < 5000 && (i < nSes || j < nBrk)){
+        if(j >= nBrk || (i < nSes && ses[i].s <= brk[j].s)) rows.push(rowFor(ses[i++], true));
+        else rows.push(rowFor(brk[j++], false));
+        n++;
+      }
+      if(rows.length) parts.push('\r\n' + rows.join('\r\n'));
+      if(i < nSes || j < nBrk) return yieldTask().then(step);
+      var blob = new Blob(parts, { type: 'text/csv;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'mzakerati-sessions-' + dayKey(Date.now()) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function(){ URL.revokeObjectURL(url); try{ a.remove(); }catch(e){} }, 1500);
+      showToast('اتصدّر ملف CSV بـ ' + sesCount(nSes) +
+        (nBrk ? ' و' + brkCount(nBrk) : '') +
+        ' · المواعيد بتوقيت الجهاز');
+      return Promise.resolve(true);
+    }
+    return step();
   }
 
   // Signed with a SHA-256 checksum over the data (not over the file), so a
@@ -10380,15 +10650,20 @@
       showToast('مش قادر أجهّز ملف النسخة الاحتياطية — جرّب تاني');
       return Promise.resolve();
     }
-    var canonState = STORAGE.normalizeState(body) || state;
+    // PF-8: the body is already built from a normalised state and its
+    // copies carry exactly the canonical fields, so the checksum is taken
+    // over the body directly — normalising it a second time was a whole
+    // extra cap-scale pass. (b6-export-canon-parts locks byte-equality
+    // against the normalised form on a rich fixture.)
+    var canonState = body;
     var canHash = !!(window.crypto && window.crypto.subtle && window.crypto.subtle.digest);
     var wroteOut = false;
     function writeOut(hex){
       if(wroteOut) return;
       wroteOut = true;
       if(hex) body.integrity = 'sha256-' + hex;
-      return stringifyBodyChunked(body).then(function(payload){
-      var blob = new Blob([payload], { type: 'application/json' });
+      return stringifyBodyChunked(body).then(function(parts){
+      var blob = new Blob(parts, { type: 'application/json' });   // PF-8: parts, no join
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
@@ -11718,24 +11993,90 @@
   // S1.1: every live global a check can touch, snapshotted and restored as
   // one unit. Deep copies for the object graphs, plain values for scalars.
   function diagClone(v){ return v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)); }
+  // PF-11: cloning the globals JSON-round-tripped the whole store three
+  // times (store/mem/state are usually one object) plus rollup/allTime/
+  // lastWritten, in the exact cap scenario diagnostics exist for. State
+  // records are flat: shallow-copy them; identical references clone once.
+  function diagCloneState(v){
+    if(!v || typeof v !== 'object' || !Array.isArray(v.sessions)) return diagClone(v);
+    var out = {}, k;
+    for(k in v) out[k] = v[k];
+    ['subjects', 'sessions', 'breaks', 'lessons', 'exams'].forEach(function(name){
+      if(!Array.isArray(v[name])) return;
+      out[name] = v[name].map(function(r){
+        if(!r || typeof r !== 'object') return r;
+        var c = {}, rk; for(rk in r) c[rk] = r[rk]; return c;
+      });
+    });
+    if(v.active && typeof v.active === 'object'){
+      out.active = {}; for(k in v.active) out.active[k] = v.active[k];
+    }
+    return out;
+  }
+  function diagCloneMap(m){
+    if(!m || typeof m !== 'object') return m;
+    var out = Object.create(null);
+    for(var k in m) out[k] = m[k];
+    return out;
+  }
+  function diagCloneRollup(ru){
+    if(!ru || typeof ru !== 'object') return ru;
+    var out = { v: ru.v, updatedAt: ru.updatedAt, days: {} };
+    for(var dk in (ru.days || {})){
+      var d = ru.days[dk], c = {}, k;
+      for(k in d) c[k] = d[k];
+      c.byHour = (d.byHour || []).slice(); c.brkByHour = (d.brkByHour || []).slice();
+      c.bySubj = diagCloneMap(d.bySubj); c.sessBySubj = diagCloneMap(d.sessBySubj);
+      c.brkBySubj = diagCloneMap(d.brkBySubj); c.brkSessBySubj = diagCloneMap(d.brkSessBySubj);
+      out.days[dk] = c;
+    }
+    return out;
+  }
+  function diagCloneAgg(agg){
+    if(!agg || typeof agg !== 'object') return agg;
+    function one(a){
+      if(!a) return a;
+      var c = {}, k; for(k in a) c[k] = a[k];
+      c.byDay = diagCloneMap(a.byDay); c.bySubj = diagCloneMap(a.bySubj);
+      c.subjCount = diagCloneMap(a.subjCount); c.startedSubjCount = diagCloneMap(a.startedSubjCount);
+      c.byHour = (a.byHour || []).slice();
+      if(a.items) c.items = a.items.slice();
+      if(a.streakDays) c.streakDays = a.streakDays.slice();
+      return c;
+    }
+    return { study: one(agg.study), breaks: one(agg.breaks) };
+  }
   function diagSnapshotGlobals(){
+    var storeClone = diagCloneState(store);
     return {
-      store: diagClone(store), mem: diagClone(mem), state: diagClone(state),
-      tombstones: diagClone(tombstones), tombRemoved: diagClone(tombRemoved),
+      store: storeClone,
+      mem: mem === store ? storeClone : diagCloneState(mem),
+      state: state === store ? storeClone : diagCloneState(state),
+      tombstones: diagCloneMap(tombstones), tombRemoved: diagCloneMap(tombRemoved),
       tombDirty: tombDirty, tombSeq: tombSeq,
       loadedEpoch: loadedEpoch, replaceEpoch: replaceEpoch, epochStored: epochStored, nextEpoch: nextEpoch,
-      tombStored: diagClone(tombStored), lastWritten: diagClone(lastWritten),
+      tombStored: tombStored ? { v: tombStored.v, ids: diagCloneMap(tombStored.ids) } : tombStored,
+      lastWritten: (function(){
+        if(!lastWritten) return lastWritten;
+        var c = {}, k; for(k in lastWritten) c[k] = lastWritten[k];
+        c.subjects = diagCloneMap(lastWritten.subjects);
+        c.sessions = diagCloneMap(lastWritten.sessions);
+        c.breaks = diagCloneMap(lastWritten.breaks);
+        if(lastWritten.counts){ c.counts = {}; for(k in lastWritten.counts) c.counts[k] = lastWritten.counts[k]; }
+        return c;
+      })(),
       settingsRec: diagClone(settingsRec), settingsTouched: settingsTouched,
       pendingSettingsPatch: diagClone(pendingSettingsPatch), settingsSeq: settingsSeq,
-      replaceNextWrite: replaceNextWrite, pendingState: diagClone(pendingState),
+      replaceNextWrite: replaceNextWrite, pendingState: pendingState === store ? storeClone : diagCloneState(pendingState),
       deferredPersist: deferredPersist, hydrated: hydrated, readOnlyNewer: readOnlyNewer,
       mutatedBeforeHydrate: mutatedBeforeHydrate, activeClearedAt: activeClearedAt, lastActiveS: lastActiveS,
-      rollupState: diagClone(rollupState), rollupFirst: rollupFirst, rollupLast: rollupLast,
-      rollupStoredV: rollupStoredV, allTimeAgg: diagClone(allTimeAgg),
+      rollupState: diagCloneRollup(rollupState), rollupFirst: rollupFirst, rollupLast: rollupLast,
+      rollupStoredV: rollupStoredV, allTimeAgg: diagCloneAgg(allTimeAgg),
       saveHealth: saveHealth, saveFailures: saveFailures, saveRetries: saveRetries,
       rev: rev, screen: screen, prefCache: diagClone(prefCache),
       pendingClosed: diagClone(pendingClosed), pendingClosedList: diagClone(pendingClosedList),
-      tombBase: diagClone(tombBase), bootEpoch: bootEpoch, replaceInFlight: replaceInFlight,
+      tombBase: diagCloneMap(tombBase), bootEpoch: bootEpoch, replaceInFlight: replaceInFlight,
+      errSeen: diagCloneMap(errSeen), errSeenOrder: errSeenOrder.slice(),
       pendingReview: diagClone(pendingReview),   // F3
       // DI-7: view/filter globals a check can move, restored with the rest.
       sesFilter: sesFilter, sesDay: sesDay, sesOverlap: sesOverlap,
@@ -11809,6 +12150,7 @@
     tombBase = g.tombBase || Object.create(null); bootEpoch = (g.bootEpoch === undefined ? null : g.bootEpoch);
     replaceInFlight = !!g.replaceInFlight;
     pendingReview = g.pendingReview || null;   // F3
+    errSeen = g.errSeen || Object.create(null); errSeenOrder = g.errSeenOrder || [];
     sesFilter = g.sesFilter; sesDay = g.sesDay; sesOverlap = !!g.sesOverlap;
     statsKind = g.statsKind; periodOffset = g.periodOffset; chartSpan = g.chartSpan;
     heatScope = g.heatScope; goalTab = g.goalTab; errRing = g.errRing || [];
@@ -11828,7 +12170,7 @@
     }catch(e){}
     allTimeRebuild(st);
   }
-  function runV18Checks(add){
+  function runV18Checks(add, addSkip){
     var chain = Promise.resolve();
     function step(fn){
       chain = chain.then(fn).catch(function(e){
@@ -12256,7 +12598,10 @@
         if(loose) bad++;
         out.push(cases[c].intent + ': ' + found + ' percentage node(s), ' + loose + ' unisolated');
       }
-      add('bot-pct-isolated', bad === 0, out.join(' | '));
+      var pctFound = 0;
+      out.forEach(function(x){ var m = /: (\d+) percentage/.exec(x); if(m) pctFound += parseInt(m[1], 10); });
+      // PF-15: zero percentage nodes used to pass vacuously.
+      add('bot-pct-isolated', bad === 0 && pctFound > 0, out.join(' | ') + (pctFound ? '' : ' · NO percentage node found — vacuous'));
     });
 
     // V18-15: the import sentence uses the dual and the plural.
@@ -12284,8 +12629,10 @@
             if(document.getElementById('bannerBk') || document.getElementById('btnBkNow') || document.getElementById('btnBkLater')) found.push(counts[k]);
           }
         }finally{ store = store0; rev = rev0 + 1; accCacheClear(); adoptForDiagnostics(store0); paintedSig = sig0; }
-        try{ for(var i = 0; i < 12; i++) bumpDirty(); }catch(e){}
+        // PF-16: the assistant line reads the fixture's own counter,
+        // injected here — not the live dirtyCount it used to inherit.
         var now = Date.now(), fx = botFx('F1', now);
+        fx.dirtyCount = 12; fx.lastExport = 0; rev++; accCacheClear();
         var r = botAnswer('ايه حالة نسختي الاحتياطية؟', fx, now, {});
         if(r) line = botPlain(r, false);
       }finally{ lsRestore(ls0); }
@@ -12359,6 +12706,20 @@
           if(opened !== 'تعديل جلسة') bad++;
           if(opened2 !== 'تعديل المادة') bad++;
           out.push('Enter opened «' + opened + '» and «' + opened2 + '»');
+          // PF-16: the archived row was scanned but never activated.
+          screen = 'subjects'; refreshScreen();
+          var arch = document.querySelector('[data-sub="s2"]');
+          var archOpened = '';
+          if(arch){
+            arch.focus();
+            if(document.activeElement !== arch) bad++;
+            arch.click();
+            var on3 = document.querySelector('.sheet.on');
+            archOpened = on3 ? (on3.querySelector('.top h2') || {}).textContent || on3.id : '';
+            closeSheet(true);
+          } else bad++;
+          if(!archOpened) bad++;
+          out.push('archived row opened «' + archOpened + '»');
           screen = 'home'; refreshScreen();
           add('row-reachability', bad === 0, out.join(' | '));
         });
@@ -12427,6 +12788,10 @@
         var missing = [];
         [f.total, f.streakNow, f.streakBest].forEach(function(v){ if(svg.indexOf(v.replace(/&/g, '&amp;')) < 0) missing.push(v); });
         f.top.forEach(function(row){ if(svg.indexOf(row.name.replace(/&/g, '&amp;')) < 0) missing.push(row.name); });
+        if(!(cmp.cur.study.ms > 0) || !f.top.length){
+          addSkip('export-numbers-match', 'no study in the current period on this store; card numbers would be vacuous');
+          return;
+        }
         add('export-numbers-match', bad.length === 0 && missing.length === 0,
           (bad.length ? 'mismatch: ' + bad.slice(0, 3).join(' / ') : 'total, streak, best and ' + f.top.length + ' subjects equal the screen') +
           (missing.length ? ' · not on the card: ' + missing.slice(0, 3).join(' / ') : ''));
@@ -12468,6 +12833,23 @@
     // V18-18: every visible control on every screen reaches 43.5x43.5, measured
     // with its ::after hit area — not a hand-written selector list.
     step(function(){
+      // PF-16: measure a seeded fixture, not whatever the real store
+      // happens to hold — same controls on an empty and a full device.
+      var ttStore0 = store, ttRev0 = rev, ttSig0 = paintedSig;
+      var ttBase = midnight(Date.now());
+      var ttFx = STORAGE.emptyState();
+      ttFx.subjects = [
+        { id: 's1', name: 'رياضيات', color: '#D2AE62', goal: 60, weeklyGoal: 300, archived: false, upd: 1 },
+        { id: 's2', name: 'كيميا', color: '#4FB39B', goal: null, weeklyGoal: null, archived: true, upd: 1 }];
+      ttFx.sessions = [
+        { id: 'r1', sid: 's1', s: ttBase + 8 * HOUR, e: ttBase + 9 * HOUR, upd: 1 },
+        { id: 'r2', sid: 's1', s: addDays(ttBase, -1) + 8 * HOUR, e: addDays(ttBase, -1) + 9 * HOUR, upd: 1 }];
+      ttFx.breaks = [{ id: 'b1', sid: 's1', s: ttBase + 9 * HOUR, e: ttBase + 9 * HOUR + 900000, upd: 1 }];
+      ttFx.lessons = [{ id: 'L1', sid: 's1', title: 'الكسور', status: 'done', ord: 1024,
+        createdAt: ttBase - 86400000, upd: 1, doneAt: ttBase - 86400000, revStep: 1, revDue: ttBase, revLast: null }];
+      ttFx.exams = [{ id: 'X1', sid: 's1', date: addDays(ttBase, 7), title: 'نص السنة',
+        targetMins: 600, planStart: ttBase, createdAt: ttBase, upd: 1 }];
+      store = ttFx; mem = ttFx; state = ttFx; rev++; accCacheClear(); adoptForDiagnostics(ttFx); paintedSig = '';
       var screens = ['home', 'stats', 'sessions', 'subjects'], bad = [], checked = 0, smallest = 999, marks = 0;
       function measure(root){
         var list = root.querySelectorAll('button,[role="button"],a[href],input:not([type="hidden"]):not([type="file"])');
@@ -12500,10 +12882,16 @@
       for(var j = 0; j < ids.length; j++){
         var sh = document.getElementById(ids[j]);
         if(!sh) continue;
-        openSheet(sh);
+        // populate the content sheets from the fixture, not empty shells
+        if(ids[j] === 'shLessons') openLessons('s1');
+        else if(ids[j] === 'shExams') openExams('s1');
+        else if(ids[j] === 'shReviews') openReviews();
+        else openSheet(sh);
         measure(sh);
         closeSheet(true);
       }
+      store = ttStore0; mem = ttStore0; state = ttStore0; rev = ttRev0 + 1; accCacheClear();
+      adoptForDiagnostics(ttStore0); paintedSig = ttSig0;
       screen = 'home'; refreshScreen();
       add('tap-targets-all', checked > 0 && bad.length === 0,
         checked + ' controls on ' + screens.length + ' screens and ' + ids.length + ' sheets, smallest ' +
@@ -12542,11 +12930,19 @@
       return canonicalStateV5Chunked(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0, lessons: 0, exams: 0 }, SCHEMA)
         .then(function(chunked){
           var sync = canonicalStateV5(body, null, null, null, {}, 0, { subjects: 1, sessions: 2, breaks: 0, lessons: 0, exams: 0 }, SCHEMA);
-          add('s4-export-chunk-equality', chunked === sync, 'chunked canonical ' + chunked.length + ' bytes, sync ' + sync.length);
+          var joined = Array.isArray(chunked) ? chunked.join('') : chunked;
+          add('s4-export-chunk-equality', joined === sync, 'chunked canonical ' + joined.length + ' bytes in ' + (Array.isArray(chunked) ? chunked.length : 1) + ' parts, sync ' + sync.length);
           return listSnapshots();
         }).then(function(snaps){
-          add('s4-snapshot-meta-list', Array.isArray(snaps) && !snaps.__error,
-            'metadata rows: ' + (snaps && snaps.length));
+          // PF-15: every listed row must be a real meta row (id/at/counts),
+          // and a ghost row (meta without snapshot) must not be listed —
+          // listSnapshots intersects with existing keys (DI-13).
+          var rowsOk = Array.isArray(snaps) && !snaps.__error && snaps.every(function(r){
+            return r && r.id !== undefined && typeof r.at === 'number' && r.counts &&
+              typeof r.counts.sessions === 'number';
+          });
+          add('s4-snapshot-meta-list', rowsOk,
+            'metadata rows: ' + (snaps && snaps.length) + ', all with id/at/counts: ' + rowsOk);
         });
     });
 
@@ -12592,8 +12988,9 @@
             if(r.media && String(r.media.mediaText || '').indexOf('prefers-reduced-motion') > -1) found++;
           }
         }
-        add('reduced-motion', found > 0,
-          'media not emulated in this run: ' + found + ' prefers-reduced-motion block(s) in the stylesheet (run with the media on to read the computed values)');
+        // PF-15: a stylesheet grep is not behaviour. Unemulated = skip.
+        if(found > 0) addSkip('reduced-motion', 'media not emulated in this run: ' + found + ' prefers-reduced-motion block(s) exist but computed values were not read (run with the media on)');
+        else add('reduced-motion', false, 'no prefers-reduced-motion block in the stylesheet at all');
       }
     });
 
@@ -12652,11 +13049,14 @@
         painted.push(screen === 'home' && !!document.querySelector('.brand'));
         return new Promise(function(res){ setTimeout(res, 150); });
       }
+      var d0 = histDepth;
       return cycle().then(cycle).then(function(){
         var h2 = history.length;
-        add('history-depth', h2 <= h0 + 1 && painted.every(function(x){ return x; }),
-          'history.length ' + h0 + ' -> ' + h2 + ' across two Home->Sessions->back cycles, painted ' +
-          painted.join('/'));
+        // PF-15: history.length only grows, so +1/run was invisible
+        // cumulatively. The app's own depth counter must return to start.
+        add('history-depth', histDepth === d0 && painted.every(function(x){ return x; }),
+          'histDepth ' + d0 + ' -> ' + histDepth + ' across two Home->Sessions->back cycles (history.length ' +
+          h0 + ' -> ' + h2 + '), painted ' + painted.join('/'));
         screen = 'home'; refreshScreen();
       });
     });
@@ -15098,6 +15498,215 @@
       return new Promise(function(res){ setTimeout(res, 200); });
     });
 
+    /* ---- Batch 6 (v24.8.32): performance at cap, diagnostics honesty ---- */
+
+    // PF-3: dense overlap is a sweep, exact figures, capped pair list.
+    step(function(){
+      var base = midnight(Date.now());
+      var dense = { v: SCHEMA, subjects: [], sessions: [], breaks: [], lessons: [], exams: [], active: null };
+      for(var i = 0; i < 20000; i++)
+        dense.sessions.push({ id: 'd' + i, sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, upd: 1 });
+      var t0 = performance.now();
+      var ov = findOverlaps(dense, base + 12 * HOUR);
+      var ms = Math.round(performance.now() - t0);
+      add('b6-overlap-dense',
+        ov.ms === HOUR && ov.recs === 20000 && ov.pairs.length === 500 &&
+        ov.pairsCapped === true && ov.pairsTotal === 20000 * 19999 / 2,
+        '20,000 mutual: double-counted ' + (ov.ms / 60000) + 'm, recs ' + ov.recs +
+        ', pairs listed ' + ov.pairs.length + ' of ' + ov.pairsTotal + ', in ' + ms + 'ms');
+    });
+
+    // PF-1: futureMemo retained cost is bounded, not just its key count.
+    step(function(){
+      var bak = store, bakRev = rev;
+      var base = midnight(Date.now());
+      var fx = STORAGE.emptyState();
+      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      for(var i = 19999; i >= 0; i--){
+        var t = base - Math.floor(i / 8) * DAY + (8 + (i % 8)) * HOUR;
+        fx.sessions.push({ id: 'f' + i, sid: 's1', s: t, e: t + 900000, upd: 1 });
+      }
+      fx.sessions.sort(function(a, b){ return a.s - b.s; });
+      fx.sessions.push({ id: 'fut', sid: 's1', s: base + 30 * HOUR, e: base + 31 * HOUR, upd: 1 });
+      store = fx; mem = fx; rev++; accCacheClear(); adoptForDiagnostics(fx);
+      var now = base + 23 * HOUR;
+      for(var k = 0; k < 20; k++)
+        accBase('study', fx, 0, now + k * 1000 + 1, now + k * 1000, true);
+      var retained = futureMemoRecords, entries = futureMemoOrder.length;
+      store = bak; mem = bak; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(bak);
+      add('b6-future-memo-cost', retained <= FUTURE_MEMO_CAP && entries <= 200,
+        '20 distinct-now item windows over 20,000 records retained cost ' + retained +
+        ' (cap ' + FUTURE_MEMO_CAP + ') in ' + entries + ' entries');
+    });
+
+    // PF-2: empty pending pays nothing; bucket hit and edited-start
+    // fallback both ack.
+    step(function(){
+      var bakList = pendingClosedList, bakOne = pendingClosed;
+      var base = midnight(Date.now());
+      var fx = { sessions: [], breaks: [] };
+      for(var i = 0; i < 5000; i++)
+        fx.sessions.push({ id: 'p' + i, sid: 's1', s: base + i * 60000, e: base + i * 60000 + 30000 });
+      pendingClosedList = []; pendingClosed = null;
+      var empty = pendingClosedIdsIn(fx);
+      pendingClosedList = [{ kind: 'study', rec: fx.sessions[4999] }];
+      var hit = pendingClosedIdsIn(fx);
+      pendingClosedList = [{ kind: 'study', rec: { id: 'p10', sid: 's1', s: base + 999 * HOUR, e: base + 1000 * HOUR } }];
+      var edited = pendingClosedIdsIn(fx);
+      pendingClosedList = bakList; pendingClosed = bakOne;
+      add('b6-pending-closed-cheap',
+        empty.length === 0 && hit.length === 1 && hit[0] === 'p4999' &&
+        edited.length === 1 && edited[0] === 'p10',
+        'empty pending acks [] without a history map; bucket hit ' + hit +
+        '; edited-start fallback ' + edited);
+    });
+
+    // PF-4: a second question in the same minute/revision does not
+    // rebuild (and, by the identity key, does not re-hash) the snapshot.
+    step(function(){
+      var bak = store, bakRev = rev;
+      var fx = botFx('F1', Date.now());
+      store = fx; mem = fx; state = fx; rev++; accCacheClear(); adoptForDiagnostics(fx);
+      var now = midnight(Date.now()) + 12 * HOUR;
+      var b0 = BOT && BOT.knowledgeBuilds ? BOT.knowledgeBuilds() : 0;
+      botKnowledge(fx, now);
+      var b1 = BOT && BOT.knowledgeBuilds ? BOT.knowledgeBuilds() : 0;
+      botKnowledge(fx, now + 1000);
+      var b2 = BOT && BOT.knowledgeBuilds ? BOT.knowledgeBuilds() : 0;
+      store = bak; mem = bak; state = bak; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(bak);
+      add('b6-knowledge-hit', b2 === b1 && b1 - b0 <= 1,
+        'knowledge builds first ' + (b1 - b0) + ', second same-minute ' + (b2 - b1));
+    });
+
+    // PF-6: a filter click derives from the cached numeric pass.
+    step(function(){
+      var bak = store, bakRev = rev, bakScreen = screen, bakFilter = sesFilter;
+      var base = midnight(Date.now());
+      var fx = STORAGE.emptyState();
+      fx.subjects = [
+        { id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 },
+        { id: 's2', name: 'فيزياء', color: '#7FB3E8', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      for(var i = 4999; i >= 0; i--){
+        var t = base - Math.floor(i / 8) * DAY + (8 + (i % 8)) * HOUR;
+        fx.sessions.push({ id: 'w' + i, sid: i % 2 ? 's1' : 's2', s: t, e: t + 900000, upd: 1 });
+      }
+      fx.sessions.sort(function(a, b){ return a.s - b.s; });
+      store = fx; mem = fx; state = fx; rev++; accCacheClear(); adoptForDiagnostics(fx);
+      sesFilter = null; screen = 'sessions'; renderSessions();
+      var pass1 = sesPassCache;
+      sesFilter = 's1'; renderSessions();
+      var reused = !!pass1 && sesPassCache === pass1;
+      var tot = document.getElementById('sesTot');
+      var totTxt = tot ? tot.textContent : '';
+      sesFilter = bakFilter;
+      store = bak; mem = bak; state = bak; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(bak);
+      screen = bakScreen; refreshScreen();
+      add('b6-sessions-pass-cache', reused && totTxt.length > 0,
+        'filter click reused the numeric pass: ' + reused + ', filtered total «' + totTxt.slice(0, 40) + '»');
+    });
+
+    // PF-9: exam studied-minutes prefix equals the scan, edges included.
+    step(function(){
+      var bak = store, bakRev = rev;
+      var base = midnight(Date.now());
+      var fx = STORAGE.emptyState();
+      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      fx.sessions = [
+        { id: 'a', sid: 's1', s: base - 2 * HOUR, e: base + HOUR, upd: 1 },
+        { id: 'b', sid: 's1', s: base + 2 * HOUR, e: base + 5 * HOUR, upd: 1 },
+        { id: 'c', sid: 's2', s: base + 2 * HOUR, e: base + 6 * HOUR, upd: 1 },
+        { id: 'd', sid: 's1', s: base + 20 * HOUR, e: base + 30 * HOUR, upd: 1 }];
+      fx.active = { type: 'study', sid: 's1', s: base + 10 * HOUR };
+      store = fx; mem = fx; state = fx; rev++; accCacheClear(); adoptForDiagnostics(fx);
+      var now = base + 12 * HOUR, bad = [];
+      [[0, now], [base, now], [base + 3 * HOUR, base + 4 * HOUR], [base + 11 * HOUR, now]].forEach(function(w){
+        var viaPrefix = studiedMinsBetween(fx, 's1', w[0], w[1], now);
+        var viaScan = Math.floor((accStudy(fx, w[0], w[1], now, false).bySubj.s1 || 0) / 60000);
+        // accStudy on the live store may take rollup shortcuts; the scan
+        // it must equal is accumulate() over the records + live interval.
+        var scan = accumulate(fx.sessions, w[0], w[1], now, false);
+        var liveMs = Math.max(0, Math.min(now, w[1]) - Math.max(fx.active.s, w[0]));
+        viaScan = Math.floor(((scan.bySubj.s1 || 0) + liveMs) / 60000);
+        if(viaPrefix !== viaScan) bad.push(w[0] + ':' + viaPrefix + '!=' + viaScan);
+      });
+      store = bak; mem = bak; state = bak; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(bak);
+      add('b6-exam-prefix', bad.length === 0,
+        'prefix studied-minutes equal the scan on 4 windows (crossing-in, live, future-clipped)' +
+        (bad.length ? ': ' + bad.join(', ') : ''));
+    });
+
+    // PF-10: errSeen is FIFO-bounded.
+    step(function(){
+      var seen0 = errSeen, order0 = errSeenOrder;
+      errSeen = Object.create(null); errSeenOrder = [];
+      for(var i = 0; i < 300; i++) pushError('b6', 'unique-' + i, 'b6-errseen');
+      var size = Object.keys(errSeen).length;
+      errSeen = seen0; errSeenOrder = order0;
+      add('b6-errseen-bound', size <= ERR_SEEN_KEEP,
+        '300 unique errors retained ' + size + ' signatures (cap ' + ERR_SEEN_KEEP + ')');
+    });
+
+    // PF-8: chunked parts are byte-identical, legacy shapes included,
+    // and the export checksum over the body equals the normalised form.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now(), base = midnight(now);
+        var st = STORAGE.emptyState();
+        st.subjects = [
+          { id: 's1', name: 'رياضيات', color: '#D2AE62', goal: 60, weeklyGoal: 300, archived: false, upd: 11 },
+          { id: 'old-subject', name: 'مادة قديمة', color: '#8B8778', goal: null, weeklyGoal: null, archived: true, upd: 12 }];
+        st.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, note: 'مراجعة', lid: 'L1', upd: 13 },
+                       { id: 'r2', sid: 'old-subject', s: base + 10 * HOUR, e: base + 11 * HOUR, upd: 14 }];
+        st.breaks = [{ id: 'b1', sid: 's1', s: base + 9 * HOUR, e: base + 9 * HOUR + 900000, upd: 15 }];
+        st.lessons = [{ id: 'L1', sid: 's1', title: 'الكسور', status: 'done', ord: 1024,
+          createdAt: base - DAY, upd: 16, doneAt: base - DAY, revStep: 1, revDue: addDays(base, 1),
+          revDueDay: dayKey(addDays(base, 1)), revLast: null }];
+        st.exams = [{ id: 'X1', sid: 's1', date: addDays(base, 7), dateDay: dayKey(addDays(base, 7)),
+          title: 'نص السنة', targetMins: 600, planStart: base, createdAt: base, upd: 17 }];
+        st.active = { type: 'study', sid: 's1', s: now - 600000, target: 45, lid: 'L1', upd: now - 600000 };
+        store = st; mem = st; state = st; hydrated = true; rev++; accCacheClear();
+        var body = exportBody();
+        var norm = STORAGE.normalizeState(JSON.parse(JSON.stringify(body)));
+        var direct = canonicalStateV5(body, body.dayGoal, body.weekGoal, body.active,
+          body.settings, body.clearedAt, body.counts, SCHEMA);
+        var viaNorm = canonicalStateV5(norm, body.dayGoal, body.weekGoal, body.active,
+          body.settings, body.clearedAt, body.counts, SCHEMA);
+        return canonicalLegacyChunked(norm, 60, 300, body.active, body.settings, 0, 3)
+          .then(function(parts3){
+            var legacyOk = parts3.join('') === canonicalStateV3(norm, 60, 300, body.active, body.settings, 0);
+            return canonicalLegacyChunked(norm, 60, 300, null, null, 0, 111).then(function(parts111){
+              legacyOk = legacyOk && parts111.join('') === canonicalStateV111(norm, 60);
+              add('b6-export-canon-parts', direct === viaNorm && legacyOk,
+                'body-direct canon == normalised canon: ' + (direct === viaNorm) +
+                ', legacy chunked parts byte-identical: ' + legacyOk);
+            });
+          });
+      });
+    });
+
+    // PF-7/PF-11: chunked snapshot clone is independent; diag globals
+    // clone a shared store once.
+    step(function(){
+      var base = midnight(Date.now());
+      var fx = STORAGE.emptyState();
+      fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
+      for(var i = 0; i < 12000; i++)
+        fx.sessions.push({ id: 'c' + i, sid: 's1', s: base + i * 60000, e: base + i * 60000 + 30000, upd: 1 });
+      return cloneStateChunked(fx).then(function(clone){
+        fx.sessions[0].note = 'mutated-after';
+        fx.sessions.push({ id: 'late', sid: 's1', s: base, e: base + 1000, upd: 1 });
+        var independent = clone.sessions.length === 12000 && !clone.sessions[0].note;
+        var bak = store, bakMem = mem, bakState = state;
+        store = fx; mem = fx; state = fx;
+        var g = diagSnapshotGlobals();
+        var deduped = g.store === g.mem && g.mem === g.state && g.store !== fx;
+        store = bak; mem = bakMem; state = bakState;
+        add('b6-clone-chunked-dedupe', independent && deduped,
+          'chunked clone of 12,000 records independent of later mutation: ' + independent +
+          '; diag globals clone shared store once: ' + deduped);
+      });
+    });
+
     return chain;
   }
 
@@ -15146,16 +15755,17 @@
         if(!saved){ add('idb-roundtrip', false, 'read back nothing after writing the live state to scratch'); return; }
         var back = STORAGE.normalizeState(saved);
         var live = store || STORAGE.emptyState();
+        // PF-17: the signature is the full canon-5 form — note, upd,
+        // colour, goals, archived, every lesson/exam field and the
+        // active target included. The old hand-picked fields could lose
+        // any of those in the round trip and still read identical.
         function sig(st){
-          function rows(a, f){ return (a || []).map(f).sort().join(','); }
-          return rows(st.subjects, function(x){ return x.id + ':' + x.name; }) + '|' +
-            rows(st.sessions, function(x){ return x.id + ':' + x.sid + ':' + x.s + ':' + x.e + ':' + (x.lid || ''); }) + '|' +
-            rows(st.breaks, function(x){ return x.id + ':' + x.s + ':' + x.e; }) + '|' +
-            rows(st.lessons, function(x){ return x.id + ':' + x.title + ':' + x.status; }) + '|' +
-            rows(st.exams, function(x){ return x.id + ':' + x.date + ':' + x.title; }) + '|' +
-            (st.active ? st.active.type + ':' + (st.active.sid || '') + ':' + st.active.s : 'none');
+          var n = STORAGE.normalizeState(JSON.parse(JSON.stringify(st)));
+          return canonicalStateV5(n, null, null, n.active, {}, n.clearedAt,
+            { subjects: n.subjects.length, sessions: n.sessions.length, breaks: n.breaks.length,
+              lessons: (n.lessons || []).length, exams: (n.exams || []).length }, SCHEMA);
         }
-        var same = sig(back) === sig(STORAGE.normalizeState(JSON.parse(JSON.stringify(live))));
+        var same = sig(back) === sig(live);
         add('idb-roundtrip', same,
           'content signature ' + (same ? 'identical' : 'DIFFERS') + ': ' + back.sessions.length + ' sessions, ' +
           back.subjects.length + ' subjects, ' + (back.lessons || []).length + ' lessons, ' + (back.exams || []).length + ' exams');
@@ -15651,6 +16261,7 @@
         var t0 = base - Math.floor(i / 8) * DAY + (8 + (i % 8)) * HOUR;
         fx.sessions.push({ id: 'w' + i, sid: 'w', s: t0, e: t0 + 900000, note: i % 7 === 0 ? 'تلخيص' : '' });
       }
+      fx.sessions.sort(function(a, b){ return a.s - b.s; });   // PF-16: real stores are start-sorted
       store = fx; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(fx);
       screen = 'sessions';
       var t0b = performance.now();
@@ -15660,7 +16271,9 @@
       store = bak; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(bak);
       screen = bakScreen;
       refreshScreen();
-      add('sessions-window', ms < 250 && rows <= 400, '5,000 records rendered in ' + ms + 'ms with ' + rows + ' rows in the DOM');
+      // PF-15: rows are the assertion; the time is reported, not judged
+      // against a device-dependent 250 ms line.
+      add('sessions-window', rows > 0 && rows <= 400, '5,000 records rendered in ' + ms + 'ms (reported, not asserted) with ' + rows + ' rows in the DOM');
     })();
 
     // --- range-arrow: a start-to-end range points the way its line is read ---
@@ -15694,19 +16307,32 @@
       store = bak; rev = bakRev + 1; accCacheClear(); adoptForDiagnostics(bak);
       screen = bakScreen;
       refreshScreen();
-      add('range-arrow', !!sub && glyph && startSide !== false,
-        '«' + txt + '» ' + (rtl ? 'right to left' : 'left to right') + ', start on the ' +
-        (startSide === null ? 'unmeasured' : (startSide ? 'reading-start' : 'WRONG')) + ' side, arrow ' + (glyph ? 'correct' : 'WRONG'));
+      // PF-15: unmeasured geometry is a skip, never a pass.
+      if(startSide === null)
+        addSkip('range-arrow', '«' + txt + '» glyph ' + (glyph ? 'correct' : 'WRONG') + ' but start-side geometry unmeasured in this run');
+      else
+        add('range-arrow', !!sub && glyph && startSide === true,
+          '«' + txt + '» ' + (rtl ? 'right to left' : 'left to right') + ', start on the ' +
+          (startSide ? 'reading-start' : 'WRONG') + ' side, arrow ' + (glyph ? 'correct' : 'WRONG'));
     })();
 
     // --- storage-persistence: report, never assert (D-01) ---
     chain = chain.then(function(){
       return storageInfo().then(function(info){
-        add('storage-persistence', true,
-          'supported ' + info.supported + ', persisted ' + info.persisted + ', usage ' + info.usage + ', quota ' + info.quota);
+        // PF-15: resolving is not passing. Unsupported is a skip; a
+        // supported answer must carry the documented shape.
+        if(!info.supported){
+          addSkip('storage-persistence', 'storage API unsupported on this browser; nothing asserted');
+        }else{
+          add('storage-persistence',
+            (info.persisted === true || info.persisted === false || info.persisted === null) &&
+            (info.usage === null || typeof info.usage === 'number') &&
+            (info.quota === null || typeof info.quota === 'number'),
+            'supported, persisted ' + info.persisted + ', usage ' + info.usage + ', quota ' + info.quota);
+        }
         return null;
       }).catch(function(){
-        addSkip('storage-persistence', 'API missing: reported as unsupported, nothing thrown');
+        add('storage-persistence', false, 'storageInfo threw instead of reporting unsupported');
       });
     });
 
@@ -15717,6 +16343,20 @@
         for(var i = 0; i < list.length; i++){
           if(list[i].id === undefined || list[i].id === null || typeof list[i].at !== 'number') shapeOk = false;
           if(i && list[i - 1].at < list[i].at) shapeOk = false;
+        }
+        // PF-15: an empty list passed shape/order vacuously. Seed one in
+        // the scratch database and list again, so there is a row to judge.
+        if(!list.length){
+          return snapshot('diag-shape').then(function(okSnap){
+            return listSnapshots().then(function(list2){
+              var shape2 = okSnap && list2.length > 0;
+              for(var i2 = 0; i2 < list2.length; i2++){
+                if(list2[i2].id === undefined || list2[i2].id === null || typeof list2[i2].at !== 'number') shape2 = false;
+                if(i2 && list2[i2 - 1].at < list2[i2].at) shape2 = false;
+              }
+              add('snapshot-restore', shape2, 'seeded in scratch: ' + list2.length + ' snapshot(s), ids/times present and newest-first: ' + shape2 + ' (content restore asserted in snapshot-id-type)');
+            });
+          });
         }
         add('snapshot-restore', shapeOk, list.length + ' snapshot(s) stored, newest ' + (list.length ? snapLabel(list[0].label) : '—') + ', ids/times present and newest-first: ' + shapeOk + ' (content restore asserted in snapshot-id-type)');
       }).catch(function(){ add('snapshot-restore', false, 'listSnapshots threw'); });
@@ -15729,10 +16369,20 @@
 
     // --- no-third-party: nothing on another origin, and the local face loaded ---
     (function(){
-      var ext = document.querySelectorAll('link[href^="http"], script[src^="http"], link[href^="//"], script[src^="//"]').length;
-      var fontOk = true;
-      try{ fontOk = document.fonts ? document.fonts.check('16px "IBM Plex Sans Arabic"') : true; }catch(e){}
-      add('no-third-party', ext === 0 && fontOk, ext + ' external link/script, local font loaded ' + fontOk);
+      // PF-15: every resource-bearing element, not link/script only; and
+      // a missing FontFaceSet is a skip for the font half, not a pass.
+      var ext = 0, extWhat = [];
+      document.querySelectorAll('link[href],script[src],img[src],iframe[src],audio[src],video[src],source[src],embed[src],object[data],form[action]').forEach(function(el){
+        var u = el.getAttribute('href') || el.getAttribute('src') || el.getAttribute('data') || el.getAttribute('action') || '';
+        if(/^(https?:)?\/\//i.test(u) && u.indexOf(location.origin) !== 0){ ext++; extWhat.push(el.tagName.toLowerCase()); }
+      });
+      var fontOk = null;
+      try{ fontOk = document.fonts ? document.fonts.check('16px "IBM Plex Sans Arabic"') : null; }catch(e){ fontOk = null; }
+      if(fontOk === null && ext === 0)
+        addSkip('no-third-party', '0 external resources; FontFaceSet unavailable, font load not asserted');
+      else
+        add('no-third-party', ext === 0 && fontOk === true,
+          ext + ' external resource(s)' + (extWhat.length ? ' (' + extWhat.join(',') + ')' : '') + ', local font loaded ' + fontOk);
     })();
 
     // --- input-font-size: iOS never zooms on focus ---
@@ -15777,10 +16427,20 @@
           if(rules[j].selectorText && rules[j].selectorText.indexOf(':focus-visible') >= 0) found++;
         }
       }
+      // PF-15: behaviour over rule-counting — focus a real control and
+      // read its computed outline. Programmatic focus may not match
+      // :focus-visible in every browser; that reads as a skip, not a pass.
       var btn = document.querySelector('#btnStats') || document.querySelector('button');
-      var width = 0;
-      if(btn){ var cs = getComputedStyle(btn); width = parseFloat(cs.outlineWidth) || 0; }
-      add('focus-visible-rule', found > 0, found + ' :focus-visible rule(s) in the stylesheet');
+      var width = 0, style = 'none', matched = false;
+      if(btn){
+        try{ btn.focus(); matched = btn.matches(':focus-visible'); }catch(e){}
+        var cs = getComputedStyle(btn);
+        width = parseFloat(cs.outlineWidth) || 0; style = cs.outlineStyle;
+      }
+      if(found === 0) add('focus-visible-rule', false, 'no :focus-visible rule in the stylesheet');
+      else if(!matched) addSkip('focus-visible-rule', found + ' rule(s) exist but programmatic focus did not match :focus-visible here; outline not asserted');
+      else add('focus-visible-rule', width >= 2 && style !== 'none',
+        'focused control outline ' + width + 'px ' + style + ' (' + found + ' rule(s))');
     })();
 
     // --- layout-clearance: the floating trigger sits outside the column and
@@ -15905,14 +16565,14 @@
     });
 
     // --- install-state: reported, never thrown ---
-    add('install-state', true, 'standalone ' + isStandalone() + ', deferred prompt ' + (installEvt ? 'available' : 'not offered'));
+    addSkip('install-state', 'report only: standalone ' + isStandalone() + ', deferred prompt ' + (installEvt ? 'available' : 'not offered') + ' — neither state is a failure');
 
 
     /* ================= v16 checks =================
        Every check below is pure: it builds its own fixture, bumps the memo's
        revision so no cached accumulator is reused, and never writes storage. */
     var __fx = 0;
-    function fresh(){ rev = savedRev + 1000 + (__fx++); accCacheClear(); }
+    function fresh(){ __fx++; rev++; accCacheClear(); }   // PF-16: monotonic; no +1000 jump
     function subj1(){ return [{ id: 's1', name: 'x', color: '#D2AE62', archived: false }]; }
     function dayFix(y, m, days, mins){
       return { v: SCHEMA, subjects: subj1(),
@@ -16241,155 +16901,12 @@
       }
     }
 
-    // D-03: English mode leaves no Arabic anywhere the app authored text — every
-    // screen, every sheet, a toast, the confirm sheet, and every answer the
-    // assistant can write. The user's own words are the only exception, and they
-    // are marked data-raw so this check can tell them apart.
-    (function(){
-      if(!window.MZK_LANG || !window.MZK_LANG.conv){ addSkip('en-coverage', 'English layer removed in v20; check not applicable'); return; }
-      addSkip('en-coverage', 'English layer removed in v20; check not applicable'); return;
-      var convFn = window.MZK_LANG.conv;
-      var found = [], total = 0, where = [];
-      function scan(label, root){
-        var n = 0, w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), x;
-        while((x = w.nextNode())){
-          var p = x.parentNode;
-          if(!p || /^(SCRIPT|STYLE|TEXTAREA|OPTION)$/.test(p.nodeName)) continue;
-          if(p.closest && p.closest('[data-raw]')) continue;
-          var v = String(x.nodeValue || '').trim();
-          if(!v || !/[\u0600-\u06FF]/.test(v)) continue;
-          if(v === '\u0639') continue;                       // the language toggle's own label
-          if(/[\u0600-\u06FF]/.test(convFn(v))){
-            n++;
-            if(found.length < 4) found.push(label + ' "' + v.slice(0, 34) + '"');
-          }
-        }
-        var els = root.querySelectorAll('[placeholder],[aria-label],[title]');
-        for(var i = 0; i < els.length; i++){
-          if(els[i].closest && els[i].closest('[data-raw]')) continue;
-          for(var a = 0; a < 3; a++){
-            var at = ['placeholder', 'aria-label', 'title'][a], av = els[i].getAttribute(at);
-            if(av && /[\u0600-\u06FF]/.test(av) && /[\u0600-\u06FF]/.test(convFn(av))){
-              n++;
-              if(found.length < 4) found.push(label + ' @' + at + ' "' + av.slice(0, 30) + '"');
-            }
-          }
-        }
-        return n;
-      }
-      var langs = window.MZK_LANG;
-      langs.set('en', true);
-      try{
-        ['home', 'stats', 'sessions', 'subjects'].forEach(function(k){
-          var n = withScreen(k, function(){ return scan(k, document.querySelector('.wrap')); });
-          total += n; where.push(k + ':' + n);
-        });
-        // every sheet the app has, opened and painted in English. History is
-        // stubbed out for the duration so the sheet-entry check that follows is
-        // not disturbed by four sheets opening and closing.
-        var realPush = pushSheetHistory;
-        pushSheetHistory = function(){};
-        var sheets = ['shSes', 'shSubj', 'shGoal', 'shBot'];
-        for(var i = 0; i < sheets.length; i++){
-          var el = document.getElementById(sheets[i]);
-          if(!el) continue;
-          try{
-            if(sheets[i] === 'shSes') openIntervalSheet(null, 'study');
-            else if(sheets[i] === 'shSubj') openSubjectSheet(null);
-            else if(sheets[i] === 'shGoal') openGoalSheet();
-            else document.dispatchEvent(new Event('mzk-bot-open'));
-          }catch(e){}
-          var sn = scan(sheets[i], el);
-          total += sn; where.push(sheets[i] + ':' + sn);
-          closeSheet(true);
-        }
-        try{ } finally { pushSheetHistory = realPush; }
-        // every answer the assistant can write, in English
-        var st = botFx('F1', Date.now()), bn = 0;
-        for(var c = 0; c < BOT_CORPUS.length; c++){
-          var q = BOT_CORPUS[c].q || (BOT_CORPUS[c].seq || [])[0];
-          if(!q) continue;
-          rev = savedRev + 3000 + c; accCacheClear();
-          var rr = botAnswer(q, st, Date.now(), {});
-          var div = document.createElement('div');
-          div.innerHTML = botHtml(rr, true);
-          bn += scan('bot', div);
-          var ch = rr.chips || [];
-          for(var ci = 0; ci < ch.length; ci++){
-            var cdiv = document.createElement('div');
-            cdiv.innerHTML = botMarkNames(ch[ci].t.en, st.subjects.map(function(x){ return x.name; }));
-            bn += scan('chip', cdiv);
-          }
-        }
-        total += bn; where.push('bot:' + bn);
-      } finally {
-        langs.set('ar', true);
-        refreshScreen();
-      }
-      addSkip('en-coverage', total === 0, where.join(' ') + ' Arabic run(s)' + (found.length ? ' · ' + found.join(' | ') : ''));
-
-    // D-03c: the data card writes its save state and its storage line from a
-    // promise, after any scan of the screen has finished. These are the exact
-    // strings it will write, built by the same helper, checked in English.
-    (function(){
-      if(!window.MZK_LANG || !window.MZK_LANG.conv){ addSkip('en-datacard', 'English layer removed in v20; check not applicable'); return; }
-      addSkip('en-datacard', 'English layer removed in v20; check not applicable'); return;
-      var cf = window.MZK_LANG.conv, bad = [];
-      var cases = [
-        { supported: false, persisted: null, usage: null, quota: null },
-        { supported: true, persisted: true, usage: 1536 * 1024, quota: 9 * 1048576 },
-        { supported: true, persisted: false, usage: 900, quota: 12 * 1048576 },
-        { supported: true, persisted: null, usage: null, quota: null }
-      ];
-      window.MZK_LANG.set('en', true);
-      try{
-        for(var i = 0; i < cases.length; i++){
-          var t = dataCardText(cases[i]);
-          var parts = [t.persist, t.space];
-          for(var j = 0; j < parts.length; j++){
-            if(/[\u0600-\u06FF]/.test(cf(parts[j]))) bad.push(parts[j].slice(0, 28));
-          }
-        }
-      } finally { window.MZK_LANG.set('ar', true); }
-    // D-03e: the name on the subjects list is his, not a dictionary word.
-    
-
-    // D-03d: a subject name inside a confirm sentence is the user's own words.
-    // English translates the sentence around it and leaves the name alone.
-    (function(){
-      addSkip('en-confirm-raw', 'English layer removed in v20; check not applicable'); return;
-      window.MZK_LANG.set('en', true);
-      var out = '', del = '';
-      try{
-        out = confirmText('تمسح «{{n}}»؟ مفيش جلسات متسجلة عليها.', { n: 'رياضيات' });
-        del = confirmText('فيه {{c}} متسجلة على «{{n}}». الأرشفة بتشيلها من الرئيسية وبتسيب الجلسات في الإحصائيات.', { n: 'رياضيات', c: L(sesCount(3)) });
-      } finally { window.MZK_LANG.set('ar', true); }
-      // the confirm sheet repaints itself after askConfirm writes it, so the
-      // proof has to run the whole path: translate, substitute, wrap, repaint.
-      var painted = '';
-      try{
-        var d = document.createElement('div');
-        d.innerHTML = confirmHtml(out);
-        painted = window.MZK_LANG.convHtml(d.innerHTML);
-      } finally { }
-      var name = 'رياضيات';
-      var plain = painted.replace(/<[^>]*>/g, '');
-      var rest = plain.split(name).join('');
-      var verbs = ['أرشفة', 'امسح', 'سيبه', 'رجوع', 'استورد', 'حدّد النهاية', 'شيله من النسخة', 'سيبها شغالة', 'الغي الجلسة', 'الغي الاستراحة'];
-      var vleft = [];
-      try{
-        window.MZK_LANG.set('en', true);
-        for(var vi = 0; vi < verbs.length; vi++){
-          if(/[\u0600-\u06FF]/.test(confirmText(verbs[vi]))) vleft.push(verbs[vi]);
-        }
-      } finally { window.MZK_LANG.set('ar', true); }
-      var ok = vleft.length === 0 && plain.indexOf(name) >= 0 && plain.indexOf('Math') < 0 &&
-        !/[\u0600-\u06FF]/.test(rest) && /^Delete/.test(plain) && plain.indexOf('{{') < 0;
-      addSkip('en-confirm-raw', ok, ok ? 'a subject named ' + name + ' stays his words through the confirm repaint: ' + plain : 'confirm body came out as: ' + plain + ' | verbs left: ' + vleft.join(', '));
-    })();
-      addSkip('en-datacard', bad.length === 0, bad.length ? 'Arabic left: ' + bad.join(' | ') : 'save state and storage line both have English paths');
-    })();
-    })();
+    // PF-15: the English layer was removed in v20. These three checks
+    // used to carry dead bodies after their addSkip — hundreds of lines
+    // that could never run and read as coverage. They are honest skips.
+    addSkip('en-coverage', 'English layer removed in v20; check not applicable');
+    addSkip('en-datacard', 'English layer removed in v20; check not applicable');
+    addSkip('en-confirm-raw', 'English layer removed in v20; check not applicable');
 
     // D-03b: switching back to Arabic leaves no English behind, and the
     // document goes back to rtl without a reload.
@@ -16616,17 +17133,18 @@
     (function(){
       fresh();
       var now = Date.now(), st = botFx('F1', now);
-      // This check is about the LIVE path: a fixture carries zero goals of
-      // its own now, so drop them and let the answer read the device
-      // settings exactly as the home screen does.
-      delete st.dayGoal; delete st.weekGoal; delete st.lastExport;
-      var g = dayGoal();
+      // PF-16: inject the goal through the fixture (137 is nobody's real
+      // goal) instead of reading live settings — the result must be the
+      // same on an empty store and a populated one. And a fixture goal
+      // of zero must read as no goal whatever the device setting says.
+      st.dayGoal = 137; st.weekGoal = 0; st.lastExport = 0;
       var r = botAnswer('هدف اليوم كام؟', st, now, {});
       var pl = botPlain(r, false);
-      // the reply must agree with the accessor the rest of the app reads, and
-      // must never claim "no goal" while a goal exists (C-02)
-      var ok = g ? (pl.indexOf(String(g)) > -1 && pl.indexOf('مفيش هدف') < 0) : (pl.indexOf('مفيش هدف') > -1);
-      add('assistant-goal-source', ok, 'dayGoal() = ' + g + ', reply: ' + pl.slice(0, 70));
+      var st0 = botFx('F1', now); st0.dayGoal = 0; st0.weekGoal = 0; st0.lastExport = 0;
+      fresh();
+      var pl0 = botPlain(botAnswer('هدف اليوم كام؟', st0, now, {}), false);
+      var ok = pl.indexOf('137') > -1 && pl.indexOf('مفيش هدف') < 0 && pl0.indexOf('مفيش هدف') > -1;
+      add('assistant-goal-source', ok, 'injected goal 137, reply: ' + pl.slice(0, 70) + ' · injected 0: ' + pl0.slice(0, 40));
     })();
 
     // C-06: every answer that implies an action offers at least one chip.
@@ -16738,7 +17256,7 @@
     // --- v18: the checks this brief asks for. They run last, after the write
     // counter above has been read, because several of them deliberately write
     // to a scratch record to prove that a write survives.
-    chain = chain.then(function(){ return runV18Checks(add); });
+    chain = chain.then(function(){ return runV18Checks(add, addSkip); });
     chain = chain.then(function(){ return runAuditChecks(add); });
 
     // --- diagnostics-pure: a full run writes nothing ---
@@ -16808,7 +17326,10 @@
         present.forEach(function(n){
           try{
             var os = d.transaction(n, 'readonly').objectStore(n);
-            var allReq = os.getAll(), keyReq = os.getAllKeys();
+            // PF-11: snapshot STATES are whole histories; purity reads
+            // their keys plus the snapshotMeta rows (hashed below), not
+            // every snapshot body twice per run.
+            var allReq = n === 'snapshots' ? null : os.getAll(), keyReq = os.getAllKeys();
             var vals = null, keys = null, counted = false;
             function maybe(){
               if(counted || vals === null || keys === null) return;
@@ -16819,9 +17340,13 @@
               out[n] = rows;
               if(--pending === 0){ try{ d.close(); }catch(e){} done(failed ? { __error: failed } : out); }
             }
-            allReq.onsuccess = function(){ vals = allReq.result || []; maybe(); };
+            if(allReq) allReq.onsuccess = function(){ vals = allReq.result || []; maybe(); };
+            else vals = [];
             keyReq.onsuccess = function(){ keys = keyReq.result || []; maybe(); };
-            allReq.onerror = keyReq.onerror = function(){
+            if(allReq) allReq.onerror = function(){
+              failed = 'read failed: ' + n; vals = []; keys = []; maybe();
+            };
+            keyReq.onerror = function(){
               failed = 'read failed: ' + n; vals = []; keys = []; maybe();
             };
           }catch(e){
@@ -16832,13 +17357,33 @@
       };
     });
   }
+  // PF-11: incremental per-row hash — no multi-megabyte JSON string of
+  // the whole dump (679 ms one side at the cap, twice per run).
   function dumpSig(dump){
     if(!dump) return null;
     if(dump.__error) return 'error: ' + dump.__error;
     if(dump.__absent) return 'absent';
-    var text = JSON.stringify(dump), h = 5381;
-    for(var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
-    return text.length + ':' + h.toString(36);
+    var h = 5381, len = 0;
+    function mix(text){
+      len += text.length;
+      for(var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+    }
+    mix('v' + dump.__version + '|' + (dump.__stores || []).join(','));
+    var names = [];
+    for(var k in dump) if(k !== '__version' && k !== '__stores') names.push(k);
+    names.sort();
+    for(var ni = 0; ni < names.length; ni++){
+      var rows = dump[names[ni]];
+      mix('|' + names[ni] + ':');
+      if(rows && rows.__missing){ mix('missing'); continue; }
+      if(!Array.isArray(rows)){ mix(JSON.stringify(rows)); continue; }
+      for(var ri = 0; ri < rows.length; ri++){
+        mix(rows[ri][0] + '=');
+        mix(rows[ri][1] === undefined ? 'keys-only' : JSON.stringify(rows[ri][1]));
+        mix(';');
+      }
+    }
+    return len + ':' + h.toString(36);
   }
   function dumpInfo(dump){
     if(!dump) return 'no dump';
@@ -17105,6 +17650,12 @@
       rollupApply: rollupApply,
       dayKeysOf: dayKeysOf,
       saveRollup: writeAllRollup,
+      __futureMemoStats: function(){
+        return { entries: futureMemoOrder.length, records: futureMemoRecords, cap: FUTURE_MEMO_CAP };
+      },
+      __errSeenSize: function(){ return Object.keys(errSeen).length; },
+      examPlan: examPlan, studiedMinsBetween: studiedMinsBetween,
+      pendingClosedIdsIn: pendingClosedIdsIn,
       __accCacheStats: function(){
         var entries = 0, records = 0, withItems = 0;
         for(var k in accCache){ entries++; if(accCache[k].items) withItems++; records += accCache[k].items ? accCache[k].items.length : 0; }
@@ -17171,7 +17722,11 @@
       // check can prove one question builds it at most once.
       knowledgeBuilds: function(){ return BOT && BOT.knowledgeBuilds ? BOT.knowledgeBuilds() : 0; },
       botRouteKey: BOT ? BOT.routeKey : function(){ return null; },
-      canonicalState: canonicalState, sha256Hex: sha256Hex, verifyImport: verifyImport,
+      canonicalState: canonicalState, canonicalStateV5: canonicalStateV5,
+      canonicalStateV5Chunked: canonicalStateV5Chunked, canonicalLegacyChunked: canonicalLegacyChunked,
+      canonicalStateV3: canonicalStateV3, canonicalStateV111: canonicalStateV111,
+      cloneStateChunked: cloneStateChunked,
+      sha256Hex: sha256Hex, verifyImport: verifyImport,
       csvCell: csvCell, clockDrift: clockDrift, guardClock: guardClock,
       sheetFocusables: function(){ var o = document.querySelector('.sheet.on'); return o ? focusablesIn(o) : []; },
       migrate: function(){ return hydrateState(); }
