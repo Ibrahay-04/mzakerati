@@ -473,7 +473,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
       // aggregate asked for items in this one call.
       acts: deps.activityBreakdown(weekItems.study.ms ? weekItems : { study: deps.accAll(st, 'study', now, true), brk: breaksAll }),
       dayGoal: dayGoal, weekGoal: weekGoal, subs: subs,
-      lastExport: lastExport, overlaps: deps.findOverlaps(st),
+      lastExport: lastExport, overlaps: deps.findOverlaps(st, now),   // ST-6/ST-10: clipped at the snapshot's clock
       sessions: st.sessions.length, breaks: st.breaks.length, subjects: st.subjects.length,
       restPerHour: deps.restPerHourMs(week.study.ms ? week : { study: all, brk: breaksAll })
     };
@@ -3988,7 +3988,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.27',
+    version: 'v24.8.28',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     knowledgeBuilds: function(){ return knBuilds; }

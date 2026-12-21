@@ -78,7 +78,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.27';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.28';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -1278,13 +1278,13 @@
     // C01: reaching the target is part of the running record. Without it here
     // the write that stores it looked like "nothing changed", so the target rang
     // again after a reload.
-    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '') + ':' + (st.active.lid || '') + ':' + (st.active.rev || 0) + ':' + (st.active.upd || 0)) : '';
+    map.active = st.active ? (st.active.type + ':' + st.active.s + ':' + (st.active.sid || '') + ':' + (st.active.target || 0) + ':' + (st.active.targetHit ? 1 : 0) + ':' + (st.active.note || '') + ':' + (st.active.lid || '') + ':' + (st.active.rev || 0) + ':' + (st.active.upd || 0) + ':' + (st.active.rlid || '') + ':' + (st.active.rnote || '') + ':' + (st.active.rtarget || 0) + ':' + (st.active.rrev || 0)) : '';   // ST-7: resume stash is part of the record
     map.clearedAt = STORAGE.numStamp(st.clearedAt, 0);
     return map;
   }
   function activeSig(st){
     var a = st && st.active;
-    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '') + ':' + (a.lid || '') + ':' + (a.rev || 0) + ':' + (a.upd || 0)) : '';
+    return a ? (a.type + ':' + a.s + ':' + (a.sid || '') + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.note || '') + ':' + (a.lid || '') + ':' + (a.rev || 0) + ':' + (a.upd || 0) + ':' + (a.rlid || '') + ':' + (a.rnote || '') + ':' + (a.rtarget || 0) + ':' + (a.rrev || 0)) : '';   // ST-7
   }
 
   // Every store, one read transaction, no normalisation: the app wrote these
@@ -1480,6 +1480,15 @@
                 var au = STORAGE.numStamp(aa.upd, 0); if(au) cleanActive.upd = Math.min(au, nowMs);
                 if(aa.type === 'study' && typeof aa.lid === 'string' && aa.lid && aa.lid.length <= 24) cleanActive.lid = aa.lid;
                 if(aa.type === 'study' && cleanActive.lid && aa.rev === 1) cleanActive.rev = 1;   // F3: review marker survives reload
+                // ST-7: a break carries the study context it interrupted, so
+                // resume after a reload restores lesson/note/target too.
+                if(aa.type === 'break'){
+                  if(typeof aa.rlid === 'string' && aa.rlid && aa.rlid.length <= 24) cleanActive.rlid = aa.rlid;
+                  if(typeof aa.rnote === 'string' && aa.rnote.trim()) cleanActive.rnote = aa.rnote.trim().slice(0, 40);
+                  var rtg = STORAGE.numOrNull(aa.rtarget, 1, 600);
+                  if(rtg) cleanActive.rtarget = rtg;
+                  if(cleanActive.rlid && aa.rrev === 1) cleanActive.rrev = 1;
+                }
                 if(typeof aa.iid === 'string' && aa.iid && aa.iid.length <= 24) cleanActive.iid = aa.iid;   // DI-15
                 else cleanActive.iid = ('l' + Math.round(aa.s).toString(36) + (aa.sid || '')).slice(0, 24);
                 out.active = cleanActive;
@@ -3622,6 +3631,7 @@
     if(!hydrated) mutatedBeforeHydrate = true;
     mirrorWrite(s);
     persist(s);
+    try{ armTargetAlert(); }catch(e){}   // ST-8: every timer change re-arms the target timeout
     // The first real change is the moment to ask the browser to keep this
     // origin's data: never on a cold visit, never before the user did something.
     askPersist();
@@ -3632,7 +3642,9 @@
   // screen move while it runs instead of appearing only after it is stopped.
   function withLive(list, act, now){
     var out = list.slice();
-    if(act && act.s < now) out.push({ id: '__live', sid: act.sid, s: act.s, e: now, running: true });
+    // ST-10: the live interval carries its lesson link and note, like the
+    // record it will become.
+    if(act && act.s < now) out.push({ id: '__live', sid: act.sid, s: act.s, e: now, running: true, lid: act.lid, note: act.note });
     return out;
   }
   function studyList(st, now){ return withLive(st.sessions, st.active && st.active.type === 'study' ? st.active : null, now); }
@@ -3663,7 +3675,7 @@
     // the clock of the caller, so a total asked for a past instant is the total
     // that instant had.
     var capNow = now || Date.now();
-    if(it.e > capNow) it = { id: it.id, sid: it.sid, s: it.s, e: capNow, note: it.note, running: !!it.running };
+    if(it.e > capNow) it = { id: it.id, sid: it.sid, s: it.s, e: capNow, note: it.note, lid: it.lid, running: !!it.running };   // ST-10: lid survives the future clip
     if(it.e <= from || it.s >= to) return r;
     var a = Math.max(it.s, from), b = Math.min(it.e, to);
     if(b <= a) return r;
@@ -3681,7 +3693,7 @@
       r.startedSubjCount[sk2] = (r.startedSubjCount[sk2] || 0) + 1;
       if(it.e - it.s > r.longestFull) r.longestFull = it.e - it.s;
     }
-    if(r.items) r.items.push({ id: it.id, sid: it.sid, s: it.s, e: it.e, ms: dur, running: !!it.running, note: it.note });
+    if(r.items) r.items.push({ id: it.id, sid: it.sid, s: it.s, e: it.e, ms: dur, running: !!it.running, note: it.note, lid: it.lid });   // ST-10
     var kk = it.sid || '__none';
     r.bySubj[kk] = (r.bySubj[kk] || 0) + dur;
     r.subjCount[kk] = (r.subjCount[kk] || 0) + 1;
@@ -3758,7 +3770,9 @@
       bySubj: cloneMap(base.bySubj), subjCount: cloneMap(base.subjCount), startedSubjCount: cloneMap(base.startedSubjCount || {}),
       items: base.items ? base.items.slice() : null
     };
-    return addInterval(r, { id: '__live', sid: act.sid, s: act.s, e: now, running: true, note: act.note, lid: act.lid }, from, to);
+    // ST-10: the caller's clock, not the device's — a fixed-clock caller
+    // (diagnostics, corpus) must get the live minutes as of ITS now.
+    return addInterval(r, { id: '__live', sid: act.sid, s: act.s, e: now, running: true, note: act.note, lid: act.lid }, from, to, now);
   }
   // The completed-record half of the memo, with no live interval folded in. The
   // one-second ticker reads this and adds a single number, so a running session
@@ -3909,9 +3923,11 @@
     var weekShare = isStudy ? Math.max(0, now - Math.max(act.s, ws)) : 0;
     var brkShare = isStudy ? 0 : Math.max(0, now - Math.max(act.s, t0));
     out.startedToday = act.s >= t0;
-    var dBase = accBase('study', st, HW.day.from, HW.day.to);
-    var bBase = accBase('break', st, HW.day.from, HW.day.to);
-    var wBase = accBase('study', st, HW.week.from, HW.week.to);
+    // ST-10: thread the caller's now, so a future-ending record is clipped
+    // at that instant, not at the device clock.
+    var dBase = accBase('study', st, HW.day.from, HW.day.to, now);
+    var bBase = accBase('break', st, HW.day.from, HW.day.to, now);
+    var wBase = accBase('study', st, HW.week.from, HW.week.to, now);
     out.studyDay = dBase.ms + dayShare;
     out.brkDay = bBase.ms + brkShare;
     out.studyWeek = wBase.ms + weekShare;
@@ -4039,19 +4055,25 @@
   // cost of one question, so the answer is kept for the revision it came from:
   // records change only when the revision does.
   var ovCache = { rev: -1, val: null };
-  function findOverlaps(st){
+  function findOverlaps(st, now){
     var foreign = !!st && st !== store;
-    var nowOv = Date.now();
-    var ovKey = rev + '|' + (st && st.active ? Math.floor(nowOv / 60000) : 0);
+    // ST-10/ST-6: the caller's clock. Overlaps that have not happened yet
+    // are not double-counted minutes yet, exactly as the totals clip them.
+    var nowOv = now || Date.now();
+    var ovKey = rev + '|' + Math.floor(nowOv / 60000);
     if(!foreign && ovCache.rev === ovKey && ovCache.val) return ovCache.val;
-    var out = { pairs: [], ms: 0, ids: {}, recs: 0 };
+    var out = { pairs: [], ms: 0, ids: {}, recs: 0, pairsCapped: false };
     // C04: study, breaks and the running timer share one clock, so an
     // overlap between any two of them double-counts the same minutes. The
     // data card's "every minute counted once" reads this.
     var list = [];
     var srcLists = [(st && st.sessions) || [], (st && st.breaks) || []];
     for(var li = 0; li < srcLists.length; li++){
-      for(var lj = 0; lj < srcLists[li].length; lj++) list.push(srcLists[li][lj]);
+      for(var lj = 0; lj < srcLists[li].length; lj++){
+        var src = srcLists[li][lj];
+        if(!src || src.s >= nowOv) continue;   // ST-6: future-only record
+        list.push(src.e > nowOv ? { id: src.id, sid: src.sid, s: src.s, e: nowOv } : src);
+      }
     }
     if(st && st.active && st.active.s < nowOv){
       list.push({ id: '__live', sid: st.active.sid, s: st.active.s, e: Math.min(nowOv, st.active.s + MAX_KEEP) });
@@ -4068,8 +4090,11 @@
           var uLo = Math.max(lo, unionEnd);
           if(hi > uLo) out.ms += hi - uLo;
           if(hi > unionEnd) unionEnd = hi;
-          // S09: every overlapping pair, not only against the max-end one
+          // S09: every overlapping pair, not only against the max-end one.
+          // ST-6: the pair LIST is capped at 500; ms/recs stay exact, and
+          // pairsCapped says so wherever the list is shown.
           if(out.pairs.length < 500) out.pairs.push({ a: prev.id, b: it.id, ms: hi - lo, s: lo, e: hi });
+          else out.pairsCapped = true;
           out.ids[prev.id] = 1; out.ids[it.id] = 1;
         }
       }
@@ -4197,14 +4222,19 @@
     // its all-time aggregate, which is how a fixture reported a current streak
     // of 11 days and a longest streak of 0 on the same records.
     var foreign = !!st && st !== store;
-    var dkey = dayKey(now);
+    var todayKey = dayKey(now);
+    var dkey = todayKey;
     // C01: crossing the five-minute threshold during a running session moves
     // no revision, so the cache key carries today's qualification as a bit.
+    // ST-1: that bit reads CLIPPED today. The all-time aggregate counts a
+    // future record tonight in full, so the bit was already 1 before the
+    // live session crossed five minutes and the cached current never moved.
     var todayMs = 0;
     if(!foreign){
-      todayMs = (allTimeAgg && allTimeAgg.study && allTimeAgg.study.byDay[dkey]) || 0;
+      var tMid = midnight(now);
+      todayMs = accBase('study', st, tMid, addDays(tMid, 1), now).ms;
       var lact = st && st.active;
-      if(lact && lact.type === 'study') todayMs += Math.max(0, now - Math.max(lact.s, midnight(now)));
+      if(lact && lact.type === 'study') todayMs += Math.max(0, now - Math.max(lact.s, tMid));
       dkey = dkey + '|' + (todayMs >= STREAK_MIN ? '1' : '0');
     }
     if(!foreign && streakCache.rev === rev && streakCache.key === dkey) return streakCache.val;
@@ -4215,25 +4245,20 @@
     var key = dayKey(midnight(now));
     if((map[key] || 0) < STREAK_MIN) key = prevDayKey(key);
     while((map[key] || 0) >= STREAK_MIN){ cur++; key = prevDayKey(key); }
-    // U-11: one pass over the day map instead of three, and the day count needs
-    // no sort. The chain walk is 1,800 day keys at XL, so it uses one date
-    // construction per key rather than three.
-    // Day keys become day numbers once, so the chain is a numeric comparison
-    // instead of building a string per day. Same calendar, no allocation.
-    var agg = foreign ? aggFor(st).study : (allTimeAgg && allTimeAgg.study), days, sk;
-    if(agg && agg.streakDays){
-      days = agg.dayCount;
-      sk = agg.streakDays;
-    }else{
-      days = 0; sk = [];
-      var ks = Object.keys(map);
-      for(var ki = 0; ki < ks.length; ki++){
-        var kv = map[ks[ki]];
-        if(kv > 0) days++;
-        if(kv >= STREAK_MIN) sk.push(dayNumber(ks[ki]));
-      }
-      sk.sort(function(x, y){ return x - y; });
+    // ST-1: best and days come from the same clipped map as current. The
+    // all-time aggregate's streakDays/dayCount are unclipped, so a future
+    // record inflated the longest streak and the study-day count before
+    // those days had happened. Day keys become day numbers once, so the
+    // chain is a numeric comparison instead of building a string per day.
+    var days = 0, sk = [];
+    var ks = Object.keys(map);
+    for(var ki = 0; ki < ks.length; ki++){
+      if(ks[ki] > todayKey) continue;   // belt and braces: map is clipped at now
+      var kv = map[ks[ki]];
+      if(kv > 0) days++;
+      if(kv >= STREAK_MIN) sk.push(dayNumber(ks[ki]));
     }
+    sk.sort(function(x, y){ return x - y; });
     var best = 0, run = 0, prev = null;
     for(var i = 0; i < sk.length; i++){
       // v16 (B-01): consecutive means the next calendar day, not 86,400,000ms.
@@ -4250,7 +4275,6 @@
     // session, so on the day the threshold is crossed current could pass
     // best. The longest chain is never shorter than the chain running now.
     if(cur > best) best = cur;
-    if(map[dayKey(now)] > 0 && agg && agg.byDay && !agg.byDay[dayKey(now)]) days++;
     var out = { current: cur, best: best, days: days };
     if(!foreign) streakCache = { rev: rev, key: dkey, val: out };
     return out;
@@ -4359,7 +4383,12 @@
     if(Math.abs(d) < 60000) return 0;   // under a minute: ordinary drift, not a jump
     // Slide the open session's start with the jump so its elapsed time is
     // unchanged, then re-anchor. Nothing on screen moves.
-    if(store && store.active) store.active.s += d;
+    // ST-11: stamp the correction. Without upd, a second tab holding the
+    // pre-slide timer could win the merge and revert the correction.
+    // (Whether sleep pauses performance.now() on a given device is
+    // verify-first on real hardware; the visibility re-anchor below is
+    // what keeps ordinary sleep from reading as a jump.)
+    if(store && store.active){ store.active.s += d; store.active.upd = STORAGE.updNow(); }
     monoRearm();
     if(store && store.active) save(store);
     return d;
@@ -4514,12 +4543,16 @@
     if(state.active && (now - state.active.s) >= MIN_JUNK){
       before = state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة';
     }
+    // ST-7: tapping the interrupted subject during its break is a resume,
+    // unless an explicit lesson was asked for (that choice wins).
+    var resumeStash = (!lid && state.active && state.active.type === 'break' && state.active.sid === sid)
+      ? stashOfBreak(state.active) : null;
     if(!settleActiveBeforeSwitch(now)) return;
     // R1.8: the start is captured after the guard settles, so a clock jump
     // handled by the guard cannot leave a start time in the past.
     var startedAt = Date.now();
     if(guardClock() !== 0) startedAt = Date.now();
-    state.active = { type: 'study', sid: sid, s: startedAt, upd: STORAGE.updNow(), iid: uid() };   // DI-15
+    state.active = applyResumeStash({ type: 'study', sid: sid, s: startedAt, upd: STORAGE.updNow(), iid: uid() }, resumeStash);   // DI-15 + ST-7
     if(lesson){
       state.active.lid = lesson.id;
       if(review){
@@ -4610,6 +4643,39 @@
     }
   }
 
+  // ST-7: a break interrupts a sitting, it does not end it. The lesson
+  // link, note and target of the study segment ride on the break timer
+  // (rlid/rnote/rtarget/rrev) and come back on resume. The target is
+  // per-segment: the resumed segment gets the same target fresh, because
+  // the break was the reward for the segment that just ended. The review
+  // marker crosses only when the segment was too short to count: a segment
+  // of 15s+ already advanced the ladder inside closeActive, and restoring
+  // rev then would advance it twice for one review.
+  function resumeStashOf(act, now){
+    if(!act || act.type !== 'study' || !act.sid) return null;
+    var stash = {};
+    if(act.lid) stash.rlid = act.lid;
+    if(act.note && String(act.note).trim()) stash.rnote = String(act.note).trim().slice(0, 40);
+    if(act.target) stash.rtarget = act.target;
+    if(act.rev === 1 && act.lid && (now - act.s) < MIN_JUNK) stash.rrev = 1;
+    return (stash.rlid || stash.rnote || stash.rtarget) ? stash : null;
+  }
+  function applyResumeStash(act, stash){
+    if(!act || !stash) return act;
+    if(stash.rlid && lessonFor(state, act.sid, stash.rlid)){
+      act.lid = stash.rlid;
+      if(stash.rrev === 1) act.rev = 1;
+    }
+    if(stash.rnote) act.note = stash.rnote;
+    if(stash.rtarget) act.target = stash.rtarget;
+    return act;
+  }
+  function stashOfBreak(act){
+    if(!act || act.type !== 'break') return null;
+    if(!act.rlid && !act.rnote && !act.rtarget) return null;
+    return { rlid: act.rlid, rnote: act.rnote, rtarget: act.rtarget, rrev: act.rrev };
+  }
+
   function toggleBreak(){
     if(refuseNewer()) return;
     guardClock();
@@ -4620,11 +4686,12 @@
     var now = Date.now();
     if(state.active && state.active.type === 'break'){
       var sid = state.active.sid;
+      var stash = stashOfBreak(state.active);   // ST-7
       // The same guards as a subject switch: a mis-tap break is dropped, a
       // forgotten one asks for its end time before anything moves.
       if(!settleActiveBeforeSwitch(now)) return;
       now = Date.now();
-      if(sid) state.active = { type: 'study', sid: sid, s: now, upd: STORAGE.updNow(), iid: uid() };   // DI-15
+      if(sid) state.active = applyResumeStash({ type: 'study', sid: sid, s: now, upd: STORAGE.updNow(), iid: uid() }, stash);   // DI-15 + ST-7
       save(state);
       warnShownFor = null;
       render();
@@ -4632,9 +4699,11 @@
       return;
     }
     var keepSid = state.active ? state.active.sid : null;
+    var stash2 = resumeStashOf(state.active, now);   // ST-7: capture before the close
     if(!settleActiveBeforeSwitch(now)) return;
     now = Date.now();
     state.active = { type: 'break', sid: keepSid, s: now, upd: STORAGE.updNow(), iid: uid() };   // DI-15
+    if(stash2) for(var sk in stash2) state.active[sk] = stash2[sk];
     save(state);
     warnShownFor = null;
     render();
@@ -4652,9 +4721,11 @@
     var sid = state.active.sid, now = Date.now();
     haptic(10);
     captureLiveNote();
+    var stash = resumeStashOf(state.active, now);   // ST-7: quick break keeps the sitting too
     if(!settleActiveBeforeSwitch(now)) return;
     now = Date.now();
     state.active = { type: 'break', sid: sid, s: now, upd: STORAGE.updNow(), iid: uid() };   // DI-15
+    if(stash) for(var sk in stash) state.active[sk] = stash[sk];
     save(state);
     warnShownFor = null;
     render();
@@ -5094,7 +5165,7 @@
     var a = state && state.active;
     return screen + '|' + rev + '|' + dayKey(now) + '|' + periodOffset + '|' + goalTab +
       '|' + statsKind + '|' + chartSpan + '|' + heatScope + '|' + (sesFilter || '-') +
-      '|' + (a ? (a.s + ':' + a.type + ':' + a.sid + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0)) : '-') +
+      '|' + (a ? (a.s + ':' + a.type + ':' + a.sid + ':' + (a.target || 0) + ':' + (a.targetHit ? 1 : 0) + ':' + (a.lid || '') + ':' + (a.note || '') + ':' + (a.rlid || '') + ':' + (a.rtarget || 0)) : '-') +   // ST-7
       '|' + dayGoal() + '|' + weekGoal() + '|' + dirtyCount() + '|' + (warnSnoozed() ? 's' : '-') +
       '|' + (a && now - a.s >= LONG_RUN && !warnSnoozed() ? 'long' : '-');   // T09
   }
@@ -5519,7 +5590,7 @@
   var wakeSentinel = null, wakePending = false, wakeGen = 0;
   function syncWakeLock(){
     try{
-      var want = !!(state && state.active) && !document.hidden;
+      var want = !!((store || state) && (store || state).active) && !document.hidden;   // ST-12: store is authoritative
       if(want){
         // D03: single-flight. Two calls while a request was in flight used
         // to launch two requests and leak the first sentinel.
@@ -5534,7 +5605,13 @@
               return;
             }
             wakeSentinel = sent;
-            try{ sent.addEventListener('release', function(){ if(wakeSentinel === sent) wakeSentinel = null; }); }catch(e){}
+            try{ sent.addEventListener('release', function(){
+              if(wakeSentinel !== sent) return;   // our own release: releaseWakeLock already nulled it
+              wakeSentinel = null;
+              // ST-12: a system release (battery saver, OS) while the
+              // session still runs and the page is visible re-acquires.
+              syncWakeLock();
+            }); }catch(e){}
           }).catch(function(){ wakePending = false; });
         }
       }else{
@@ -5557,6 +5634,7 @@
     return !document.hidden && (screen === 'home' || screen === 'stats' || screen === 'sessions' || screen === 'subjects');
   }
   function startTick(){
+    try{ armTargetAlert(); }catch(e){}   // ST-8: boot/return arms it too, hidden or not
     // v18 (V18-30): this ran at the end of every repaint, so every tap cleared
     // the interval and started a new one — the running clock could stand still
     // for up to a second right when the user was looking at it. It is
@@ -5723,10 +5801,16 @@
       // together, from the same delta, and the badge says what is running.
       var badge = document.getElementById('liveBadgeClock');
       if(badge) badge.textContent = fmtClock(now - act.s);
-      if(screen === 'stats' && statsRange && periodOffset === 0 && act.type === 'study'){
-        var from = Math.max(act.s, statsRange.from), to = Math.min(now, statsRange.to);
+      // ST-9: the hero ticks on every period, not only the current one.
+      // الكل's range end was render-time now+1, capping the live share at
+      // the render instant; a past period the live session overlaps (it
+      // started before the period ended) ticks by the same overlap math.
+      if(screen === 'stats' && statsRange && act.type === 'study'){
+        var rangeTo = statsKind === 'all' ? now + 1 : statsRange.to;
+        var from = Math.max(act.s, statsRange.from), to = Math.min(now, rangeTo);
         var add = Math.max(0, to - from);
-        setTxt('statHeroPct', fmtDur(accBase('study', store || state, statsRange.from, statsRange.to).ms + add));
+        if(add > 0 || periodOffset === 0)
+          setTxt('statHeroPct', fmtDur(accBase('study', store || state, statsRange.from, rangeTo, now).ms + add));
       }
       // T06: stats tiles beyond the hero refresh on a slow cadence.
       if(screen === 'stats' && !sheetOpen() && Math.floor(now / 30000) !== Math.floor((now - 1000) / 30000)){
@@ -5734,6 +5818,7 @@
       }
       var liveDur = document.getElementById('liveRowDur');
       if(liveDur) liveDur.textContent = fmtClock(now - act.s);
+      if(screen === 'sessions' && sesTotPaint) sesTotPaint(now);   // ST-5
 
       tickTarget(act, now);
 
@@ -5796,6 +5881,38 @@
     window.addEventListener('orientationchange', paint);
     paint();
   })();
+
+  // ST-8: the ticker dies on the first hidden fire, so a target reached
+  // with the phone locked used to announce only on return. A one-shot
+  // timeout for the target instant is armed alongside it: on platforms
+  // that keep a hidden page's timers alive (throttled, not killed) the
+  // chime/notification fire at the target; where the OS suspends the page
+  // outright, nothing in a PWA can promise that, and the alert fires on
+  // return instead — the README and the target sheet say exactly that.
+  var targetAlertTimer = null, targetAlertKey = '';
+  function armTargetAlert(){
+    var a = (store || state) && (store || state).active;
+    if(!a || !a.target || a.targetHit){
+      if(targetAlertTimer) clearTimeout(targetAlertTimer);
+      targetAlertTimer = null; targetAlertKey = '';
+      return;
+    }
+    var key = (a.iid || a.s) + ':' + a.s + ':' + a.target;
+    if(key === targetAlertKey && targetAlertTimer) return;
+    if(targetAlertTimer) clearTimeout(targetAlertTimer);
+    targetAlertKey = key;
+    var remain = a.s + a.target * 60000 - Date.now();
+    if(remain <= 0){ targetAlertTimer = null; return; }   // already passed: tick/setTarget announce, no retro-fire
+    targetAlertTimer = setTimeout(function(){
+      targetAlertTimer = null; targetAlertKey = '';
+      if(diagActive) return;
+      state = load();   // never announce/save through a stale state object
+      var cur = state && state.active;
+      if(!cur || !cur.target || cur.targetHit) return;
+      if((cur.iid || cur.s) + ':' + cur.s + ':' + cur.target !== key) return;
+      tickTarget(cur, Date.now());
+    }, Math.min(remain, 2147483647));
+  }
 
   function tickTarget(act, now){
     if(!act.target) return;
@@ -5964,6 +6081,7 @@
   }
 
   function renderStats(){
+    syncWakeLock();   // ST-12
     var fkStats = captureFocus();
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
@@ -6408,6 +6526,7 @@
   var sesDay = null;      // v16 (A-09): a single calendar day, opened from the week strip
   var sesOverlap = false; // v16 (B-12): only the records that share minutes
   var sesWindow = 30;     // days shown by default; the button appends 30 more
+  var sesTotPaint = null; // ST-5: repaints the sessions total incl. the live interval, per tick
   // v18 (V18-21): the day and overlap filters are state of the app, not of the
   // screen, so «الجلسات» in the footer could open a list filtered to a day the
   // user picked an hour ago — and read as "my history is gone". The footer
@@ -6452,6 +6571,7 @@
     if(el && el.focus){ try{ el.focus({ preventScroll: true }); }catch(e){} }
   }
   function renderSessions(){
+    syncWakeLock();   // ST-12
     var focusKey = focusKeyOf(document.activeElement);
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
@@ -6485,7 +6605,7 @@
       items = items.filter(function(it){ return it.s < dayTo && it.e > dayFrom; });
     }
     // v16 (B-12): the records the data card counted as overlapping.
-    var ovInfo = findOverlaps(state);
+    var ovInfo = findOverlaps(state, now);   // ST-6: clipped at now
     if(sesOverlap){
       items = items.filter(function(it){ return ovInfo.ids[it.id]; });
     }
@@ -6507,6 +6627,10 @@
     var groupMeta = {}, groupKeys = [];
     for(var fi = 0; fi < items.length; fi++){
       var it = items[fi], inFlt = passesFilter(it), isStudy = it.kind === 'study';
+      // ST-4: minutes slice across midnight, but a session COUNTS on the
+      // day it started — the statistics definition. Counting every slice
+      // made a 23:00-01:00 session two sessions, one per day view.
+      var startKey = grpKeyAt(midnight(it.s));
       var segFrom = sesDay ? Math.max(it.s, dayFrom) : it.s;
       var segTo = Math.min(sesDay ? Math.min(it.e, dayTo) : it.e, now);   // S11: future part not counted
       var cur = segFrom, guardS = 0, made = false;
@@ -6519,15 +6643,15 @@
           if(isStudy){
             var fk = it.sid || '__none';
             if(!bySub[fk]) bySub[fk] = { n: 0, ms: 0, seen: {} };
-            if(!bySub[fk].seen[it.id]){ bySub[fk].seen[it.id] = 1; bySub[fk].n++; }
+            if(grpKey === startKey && !bySub[fk].seen[it.id]){ bySub[fk].seen[it.id] = 1; bySub[fk].n++; }
             bySub[fk].ms += clipMs;
             allStudy += clipMs;
-            if(!seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
+            if(grpKey === startKey && !seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
           }
           if(inFlt){
             if(isStudy){
               totMs += clipMs;
-              if(!seenTot[it.id]){ seenTot[it.id] = 1; totN++; }
+              if(grpKey === startKey && !seenTot[it.id]){ seenTot[it.id] = 1; totN++; }
             }
             var gm = groupMeta[grpKey];
             if(!gm){ gm = groupMeta[grpKey] = { key: grpKey, ms: 0, brk: 0, list: null }; groupKeys.push(grpKey); }
@@ -6537,20 +6661,58 @@
         cur = segEnd;
       }
       if(!made && segTo > segFrom && segFrom < now){
+        var gk2 = sesDay || grpKeyAt(midnight(it.s));
         if(isStudy){
           var fk2 = it.sid || '__none';
           if(!bySub[fk2]) bySub[fk2] = { n: 0, ms: 0, seen: {} };
-          if(!bySub[fk2].seen[it.id]){ bySub[fk2].seen[it.id] = 1; bySub[fk2].n++; }
+          if(gk2 === startKey && !bySub[fk2].seen[it.id]){ bySub[fk2].seen[it.id] = 1; bySub[fk2].n++; }
           bySub[fk2].ms += segTo - segFrom; allStudy += segTo - segFrom;
-          if(!seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
+          if(gk2 === startKey && !seenAll[it.id]){ seenAll[it.id] = 1; allCount++; }
         }
         if(inFlt){
-        var gk2 = sesDay || grpKeyAt(midnight(it.s));
         var gm2 = groupMeta[gk2];
         if(!gm2){ gm2 = groupMeta[gk2] = { key: gk2, ms: 0, brk: 0, list: null }; groupKeys.push(gk2); }
-        if(isStudy){ gm2.ms += segTo - segFrom; totMs += segTo - segFrom; if(!seenTot[it.id]){ seenTot[it.id] = 1; totN++; } }
+        if(isStudy){ gm2.ms += segTo - segFrom; totMs += segTo - segFrom; if(gk2 === startKey && !seenTot[it.id]){ seenTot[it.id] = 1; totN++; } }
         else gm2.brk += segTo - segFrom;
         }
+      }
+    }
+    // ST-5: the running interval obeys the same filter/day/overlap scope
+    // as every completed row, and its minutes are in the total and the day
+    // header — the screen used to show it unconditionally while the total
+    // excluded it, disagreeing with home/stats for the whole session.
+    var la0 = state.active;
+    var livePass = !!(la0 && la0.s < now &&
+      passesFilter({ kind: la0.type, sid: la0.sid }) &&
+      (!sesDay || (la0.s < dayTo && now > dayFrom)) &&
+      (!sesOverlap || ovInfo.ids['__live']));
+    function liveScopedMs(now2){
+      if(!livePass) return 0;
+      var lf = sesDay ? Math.max(la0.s, dayFrom) : la0.s;
+      var lt2 = sesDay ? Math.min(now2, dayTo) : now2;
+      return Math.max(0, lt2 - lf);
+    }
+    var liveCounted = (livePass && la0.type === 'study' && liveScopedMs(now) > 0 &&
+      (!sesDay || grpKeyAt(midnight(la0.s)) === sesDay)) ? 1 : 0;   // ST-4: counted on its start day
+    if(livePass){
+      var lcur = sesDay ? Math.max(la0.s, dayFrom) : la0.s;
+      var lend = sesDay ? Math.min(now, dayTo) : now, lguard = 0;
+      while(lcur < lend && lguard++ < 4){
+        var lmid = midnight(lcur), lsegEnd = Math.min(lend, addDays(lmid, 1));
+        if(lsegEnd > lcur){
+          var lgk = sesDay || grpKeyAt(lmid);
+          var lgm = groupMeta[lgk];
+          if(!lgm){ lgm = groupMeta[lgk] = { key: lgk, ms: 0, brk: 0, list: null }; groupKeys.push(lgk); }
+          if(la0.type === 'study') lgm.ms += lsegEnd - lcur; else lgm.brk += lsegEnd - lcur;
+        }
+        lcur = lsegEnd;
+      }
+      // pills count it too, on its start day, like a completed session
+      if(la0.type === 'study' && (!sesDay || grpKeyAt(midnight(la0.s)) === sesDay)){
+        var lfk = la0.sid || '__none';
+        if(!bySub[lfk]) bySub[lfk] = { n: 0, ms: 0, seen: {} };
+        bySub[lfk].n++; bySub[lfk].ms += liveScopedMs(now);
+        allCount++; allStudy += liveScopedMs(now);
       }
     }
     groupKeys.sort(function(a, b){ return a < b ? 1 : (a > b ? -1 : 0); });
@@ -6571,7 +6733,11 @@
         if(stopBefore && it2.s < stopBefore) break;
         if(!passesFilter(it2)) continue;
         var sf = sesDay ? Math.max(it2.s, dayFrom) : it2.s;
-        var st2 = sesDay ? Math.min(it2.e, dayTo) : it2.e;
+        // ST-3: row slices cap at now like the totals do. Uncapped, a
+        // future-ending record showed its full duration in the row, the
+        // search total and the day header (data-ms), and a tomorrow-only
+        // record appeared today whenever its day group existed.
+        var st2 = Math.min(sesDay ? Math.min(it2.e, dayTo) : it2.e, now);
         var cur2 = sf, g2 = 0, made2 = false;
         while(cur2 < st2 && g2++ < 4){
           var mid2 = midnight(cur2);
@@ -6579,13 +6745,13 @@
           if(segEnd2 > cur2){
             made2 = true;
             var gk3 = sesDay || grpKeyAt(mid2), grp = want[gk3];
-            if(grp) grp.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, lid: it2.lid, clipMs: segEnd2 - cur2, grpKey: gk3 });
+            if(grp) grp.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: Math.min(it2.e, now), note: it2.note, lid: it2.lid, clipMs: segEnd2 - cur2, grpKey: gk3 });
           }
           cur2 = segEnd2;
         }
         if(!made2 && st2 > sf){
           var gk4 = sesDay || grpKeyAt(midnight(it2.s)), grp4 = want[gk4];
-          if(grp4) grp4.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: it2.e, note: it2.note, lid: it2.lid, clipMs: st2 - sf, grpKey: gk4 });
+          if(grp4) grp4.list.push({ kind: it2.kind, id: it2.id, sid: it2.sid, s: it2.s, e: Math.min(it2.e, now), note: it2.note, lid: it2.lid, clipMs: st2 - sf, grpKey: gk4 });
         }
       }
     }
@@ -6609,15 +6775,29 @@
     if(bySub['__none']){
       pillHtml += '<button type="button" data-flt="__none" aria-pressed="' + (sesFilter === '__none' ? 'true' : 'false') + '" class="' + (sesFilter === '__none' ? 'on' : '') + '">مادة قديمة <b>' + bySub['__none'].n + '</b></button>';
     }
-    var totHtml = sesOverlap
-      ? 'السجلات المتداخلة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN) + ' · ' + fmtDur(ovInfo.ms) + ' محسوبة مرتين'
-      : (sesDay && sesFilter
-        ? fmtDayLong(parseDay(sesDay)) + ' · ' + esc(subjectName(state, sesFilter)) + ': <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN)
-        : (sesDay
-          ? fmtDayLong(parseDay(sesDay)) + ' · <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN)
-          : (sesFilter
-            ? 'المادة المختارة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN)
-            : 'إجمالي المذاكرة: <b>' + fmtDur(totMs) + '</b> · ' + sesCount(totN))));
+    function makeTotHtml(ms, n){
+      return sesOverlap
+        ? 'السجلات المتداخلة: <b>' + fmtDur(ms) + '</b> · ' + sesCount(n) + ' · ' + fmtDur(ovInfo.ms) + ' محسوبة مرتين' +
+          (ovInfo.pairsCapped ? ' (قايمة الأزواج معروضة أول 500)' : '')   // ST-6: cap labelled, figures exact
+        : (sesDay && sesFilter
+          ? fmtDayLong(parseDay(sesDay)) + ' · ' + esc(subjectName(state, sesFilter)) + ': <b>' + fmtDur(ms) + '</b> · ' + sesCount(n)
+          : (sesDay
+            ? fmtDayLong(parseDay(sesDay)) + ' · <b>' + fmtDur(ms) + '</b> · ' + sesCount(n)
+            : (sesFilter
+              ? 'المادة المختارة: <b>' + fmtDur(ms) + '</b> · ' + sesCount(n)
+              : 'إجمالي المذاكرة: <b>' + fmtDur(ms) + '</b> · ' + sesCount(n))));
+    }
+    var totHtml = makeTotHtml(totMs + (la0 && la0.type === 'study' ? liveScopedMs(now) : 0), totN + liveCounted);
+    // ST-5: the ticker repaints this total (and the live row's data-ms)
+    // so it moves with the session instead of freezing at render time.
+    sesTotPaint = function(now2){
+      var totEl2 = document.getElementById('sesTot');
+      var searchEl2 = document.getElementById('sesSearch');
+      if(searchEl2 && String(searchEl2.value || '').trim()) return;   // search owns the line while typing
+      if(totEl2) totEl2.innerHTML = L(makeTotHtml(totMs + (la0 && la0.type === 'study' ? liveScopedMs(now2) : 0), totN + liveCounted));
+      var liveRow2 = document.querySelector('.liveRow');
+      if(liveRow2) liveRow2.setAttribute('data-ms', String(liveScopedMs(now2)));
+    };
 
     // v15: one row builder, so the first thirty days and every appended batch
     // are made the same way (P-02). The screen no longer renders every record
@@ -6679,12 +6859,19 @@
       '<div class="sesSearch"><span class="ic">' + ICO.search + '</span><input id="sesSearch" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في المعروض بالفلتر الحالي (مواد/ملاحظات/وقت/تاريخ)..." aria-label="بحث في الجلسات المعروضة"></div>' +
       '<div class="sesFilters">' + pillHtml + '</div>' +
       '<div class="sesTot" id="sesTot" aria-live="polite">' + totHtml + '</div>';
-    // the running interval is the first row, and the ticker keeps its clock moving
-    if(state.active){
+    // ST-5: the running interval is the first row ONLY when it passes the
+    // same filter/day/overlap scope as the completed rows, and it carries
+    // data-q/data-ms/data-head so search treats it like any other row.
+    if(livePass){
       var la = state.active, lBrk = la.type === 'break';
-      html += '<div class="sesRow liveRow"><span class="dot" style="background:' + (lBrk ? 'var(--warn)' : (la.sid ? subjectColor(state, la.sid) : '#8B8778')) + '"></span>' +
+      var lLes = (!lBrk && la.lid) ? lessonFor(state, la.sid, la.lid) : null;
+      var lHead = sesDay || grpKeyAt(midnight(la.s));
+      var lQ = normAr((lBrk ? 'استراحة شغالة' : subjectName(state, la.sid)) + ' ' + fmtTime(la.s) + ' ' +
+        (la.note || '') + ' ' + (lLes ? lLes.title : '') + ' ' + fmtDayLong(parseDay(lHead)));
+      html += '<div class="sesRow liveRow" data-head="' + lHead + '" data-ms="' + liveScopedMs(now) +
+        '" data-study="' + (lBrk ? '0' : '1') + '" data-q="' + esc(lQ) + '"><span class="dot" style="background:' + (lBrk ? 'var(--warn)' : (la.sid ? subjectColor(state, la.sid) : '#8B8778')) + '"></span>' +
         '<div class="meta"><div class="nm">' + (lBrk ? 'استراحة شغالة' : raw(esc(subjectName(state, la.sid)))) + '</div>' +
-        '<div class="sub">شغالة دلوقتي · بدأت ' + fmtTime(la.s) + (la.lid && lessonFor(state, la.sid, la.lid) ? ' · ' + raw(esc(lessonFor(state, la.sid, la.lid).title)) : '') + '</div></div>' +
+        '<div class="sub">شغالة دلوقتي · بدأت ' + fmtTime(la.s) + (lLes ? ' · ' + raw(esc(lLes.title)) : '') + '</div></div>' +
         '<div class="dur" id="liveRowDur">' + fmtClock(now - la.s) + '</div></div>';
     }
 
@@ -6781,7 +6968,7 @@
           if(q){
             totEl.innerHTML = L('نتيجة البحث: <b>' + fmtDur(visMs) + '</b> · ' + sesCount(visN));
           }else{
-            totEl.innerHTML = L(totHtml);
+            if(sesTotPaint) sesTotPaint(Date.now()); else totEl.innerHTML = L(totHtml);   // ST-5: live minutes current, not render-time
           }
         }
       };
@@ -7232,13 +7419,27 @@
     var e = liEnd.ms;
     var now = Date.now();
     if(e <= state.active.s){ setAr(endErr, 'وقت النهاية لازم يكون بعد بداية الجلسة (' + fmtTime(state.active.s) + ').'); return; }
-    if(e > now + 60000){ setAr(endErr, 'وقت النهاية في المستقبل.'); return; }
+    // ST-15: an end in the future is refused, full stop — the old +60s
+    // allowance wrote a record ending after now, which every total then
+    // had to clip. (The field is minute-precise; the current minute's
+    // start is never in the future.)
+    if(e > now){ setAr(endErr, 'وقت النهاية في المستقبل.'); return; }
     var label = state.active.type === 'study' ? subjectName(state, state.active.sid) : 'الاستراحة';
     var dur = e - state.active.s;
     if(dur > MAX_SES){ setAr(endErr, 'المدة أطول من ' + (MAX_SES / HOUR) + ' ساعة — راجع الوقت.'); return; }
+    // ST-15: stop/switch discard a sub-15s timer as a mis-tap; saveEnd
+    // wrote it as a junk record. Same rule, with an explicit second press
+    // for the rare real short record (the clash-confirm pattern).
+    var endKey = state.active.s + '|' + e;
+    // (endKey counts as junk-confirmed too: reaching the clash stage means
+    // the junk press already happened, and the two confirms must not loop.)
+    if(dur < MIN_JUNK && endForceKey !== 'junk|' + endKey && endForceKey !== endKey){
+      endForceKey = 'junk|' + endKey;
+      setAr(endErr, 'المدة أقل من 15 ثانية — دي غالباً دوسة غلط. دوس حفظ تاني لو عايز تسجلها زي ما هي.');
+      return;
+    }
     // C04: closing at a chosen end time is an edit like any other, so it
     // checks overlap before it writes, with the same second-press force.
-    var endKey = state.active.s + '|' + e;
     if(endForceKey !== endKey){
       var endClash = findClash(state, state.active.s, e, state.active.type, null, true);
       if(endClash){ endErr.textContent = endClash; endForceKey = endKey; return; }
@@ -7300,10 +7501,23 @@
     if(tt) setAr(tt, isBrk ? 'هدف الاستراحة' : 'هدف الجلسة');
     buildTargetPicks(isBrk);
     tgtPick = state.active.target || 0;
+    fieldError('tgtCustom', 'tgtErr', '');
     document.getElementById('tgtCustom').value = state.active.target ? String(state.active.target) : '';
     paintTargetPicks();
     paintSnd();
     openSheet(sheetTarget);
+  }
+  // ST-15/UI-16: goal/target errors belong to the field (aria-invalid +
+  // describedby + focus), like the subject/lesson/exam sheets — a toast
+  // alone left the bad value in place with nothing tying the message to it.
+  function fieldError(inputId, errId, msg){
+    var inp = document.getElementById(inputId), err = document.getElementById(errId);
+    if(err) setAr(err, msg || '');
+    if(inp){
+      if(msg){ inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', errId); }
+      else inp.removeAttribute('aria-invalid');
+    }
+    if(msg && inp && inp.focus) inp.focus();
   }
   function setTarget(mins){
     if(refuseNewer()) return;
@@ -7325,13 +7539,19 @@
       delete state.active.target;
       delete state.active.targetHit;
     }
+    var alreadyHit = !!(mins && state.active.targetHit);
     state.active.upd = STORAGE.updNow();
     save(state);
     closeSheet();
     render();
-    showToast(mins ? (isBrk ? 'هدف الاستراحة ' : 'هدف الجلسة ') + mins + ' دقيقة' : (isBrk ? 'شلت هدف الاستراحة' : 'شلت هدف الجلسة'));
+    // ST-15: a target already passed used to set targetHit silently.
+    showToast(!mins ? (isBrk ? 'شلت هدف الاستراحة' : 'شلت هدف الجلسة')
+      : alreadyHit ? 'الهدف ده عدى أصلاً — إنت فوق الـ' + mins + ' دقيقة، كمّل لو حابب'
+      : (isBrk ? 'هدف الاستراحة ' : 'هدف الجلسة ') + mins + ' دقيقة');
   }
   function openGoalSheet(){
+    fieldError('goalMin', 'goalErr', '');
+    fieldError('weekGoalMin', 'goalErr', '');
     var g = dayGoal(), w = weekGoal();
     document.getElementById('goalMin').value = g ? String(g) : '';
     document.getElementById('weekGoalMin').value = w ? String(w) : '';
@@ -7349,12 +7569,14 @@
     var dv = 0, wv = 0;
     if(raw){
       dv = strictInt(raw);
-      if(!isFinite(dv) || dv <= 0 || dv > 1440){ showToast('الهدف من 1 لـ 1440 دقيقة'); return; }
+      if(!isFinite(dv) || dv <= 0 || dv > 1440){ fieldError('goalMin', 'goalErr', 'الهدف رقم صحيح من 1 لـ 1440 دقيقة'); return; }
     }
+    fieldError('goalMin', 'goalErr', '');
     if(wraw){
       wv = strictInt(wraw);
-      if(!isFinite(wv) || wv <= 0 || wv > 10080){ showToast('هدف الأسبوع من 1 لـ 10080 دقيقة'); return; }
+      if(!isFinite(wv) || wv <= 0 || wv > 10080){ fieldError('weekGoalMin', 'goalErr', 'هدف الأسبوع رقم صحيح من 1 لـ 10080 دقيقة'); return; }
     }
+    fieldError('weekGoalMin', 'goalErr', '');
     if((dv || 0) !== dayGoal() || wv !== weekGoal()) bumpDirty();
     settingsSet({ dayGoal: dv || 0, weekGoal: wv });
     closeSheet();
@@ -8825,6 +9047,7 @@
   }
 
   function renderSubjects(){
+    syncWakeLock();   // ST-12
     state = load();
     if(!state) state = { v: 1, subjects: [], sessions: [], breaks: [], active: null };
     var live = state.subjects.filter(function(s){ return !s.archived; });
@@ -9132,6 +9355,14 @@
     // Files written before it existed hash exactly as they did; a file
     // carrying it is refused by older builds (the one-way door).
     if(a && a.upd) base.push(a.upd);
+    // ST-7: the resume stash joins the checksum only when present, so every
+    // earlier canon-5 file hashes byte-identically; a file carrying it is
+    // refused by older builds rather than silently losing the sitting.
+    if(a && (a.rlid || a.rnote || a.rtarget)){
+      base.push(['r', typeof a.rlid === 'string' ? a.rlid : '',
+        typeof a.rnote === 'string' ? a.rnote : '',
+        STORAGE.numStamp(a.rtarget, 0), a.rrev === 1 ? 1 : 0]);
+    }
     return base;
   }
   function canonicalStateV5(st, dg, wg, active, settings, clearedAt, counts, schema){
@@ -9299,7 +9530,9 @@
           if(r && (r.lid !== undefined || r.rev !== undefined)) injected = true;
         });
       });
-      if(data.active && (data.active.lid !== undefined || data.active.rev !== undefined)) injected = true;
+      if(data.active && (data.active.lid !== undefined || data.active.rev !== undefined ||
+         data.active.rlid !== undefined || data.active.rnote !== undefined ||
+         data.active.rtarget !== undefined || data.active.rrev !== undefined)) injected = true;   // ST-7
       if(injected) return Promise.resolve({ ok: false, why: 'tampered' });
       strip = {};
       if(declared === undefined || declared === 2){
@@ -9399,6 +9632,17 @@
       if(data.active && data.active.rev !== undefined &&
          !(data.active.rev === 1 && typeof data.active.lid === 'string' && data.active.lid))
         return Promise.resolve({ ok: false, why: 'tampered' });
+      // ST-7: resume stash, applied values already in range.
+      if(data.active && (data.active.rlid !== undefined || data.active.rnote !== undefined ||
+         data.active.rtarget !== undefined || data.active.rrev !== undefined)){
+        var ra = data.active;
+        if(ra.type !== 'break' ||
+           (ra.rlid !== undefined && (typeof ra.rlid !== 'string' || !ra.rlid || ra.rlid.length > 24)) ||
+           (ra.rnote !== undefined && (typeof ra.rnote !== 'string' || ra.rnote.length > 40)) ||
+           (ra.rtarget !== undefined && !intOk(ra.rtarget, 1, 600)) ||
+           (ra.rrev !== undefined && !(ra.rrev === 1 && typeof ra.rlid === 'string' && ra.rlid)))
+          return Promise.resolve({ ok: false, why: 'tampered' });
+      }
       // LE-16: canon 5 is a closed shape. Unknown keys anywhere, a break
       // carrying a lid, fractional instants, or a subject name/colour the
       // exporter could never have written are tampering, not tolerance —
@@ -9439,7 +9683,7 @@
       });
       if(fracBad) return Promise.resolve({ ok: false, why: 'tampered' });
       if(data.active !== null && data.active !== undefined){
-        var aa5 = data.active, actKeys = { type: 1, sid: 1, s: 1, target: 1, targetHit: 1, note: 1, lid: 1, rev: 1, upd: 1 };
+        var aa5 = data.active, actKeys = { type: 1, sid: 1, s: 1, target: 1, targetHit: 1, note: 1, lid: 1, rev: 1, upd: 1, rlid: 1, rnote: 1, rtarget: 1, rrev: 1 };   // ST-7
         if(!aa5 || typeof aa5 !== 'object' ||
            (aa5.type !== 'study' && aa5.type !== 'break') ||
            !intOk(aa5.s, 946684800000, stampBound) ||
@@ -9620,7 +9864,7 @@
         counts: { subjects: st.subjects.length, sessions: st.sessions.length, breaks: st.breaks.length, lessons: (st.lessons || []).length, exams: (st.exams || []).length },
         subjects: st.subjects.map(copySubjOut), sessions: st.sessions.map(copyRecOut), breaks: st.breaks.map(copyRecOut),
         lessons: (st.lessons || []).map(canonLesson), exams: (st.exams || []).map(canonExam),
-        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid, rev: st.active.rev, upd: st.active.upd } : null,   // F3: rev rides inside canon 5; DI-12: upd too
+        active: st.active ? { type: st.active.type, sid: st.active.sid, s: st.active.s, target: st.active.target, targetHit: st.active.targetHit, note: st.active.note, lid: st.active.lid, rev: st.active.rev, upd: st.active.upd, rlid: st.active.rlid, rnote: st.active.rnote, rtarget: st.active.rtarget, rrev: st.active.rrev } : null,   // F3: rev rides inside canon 5; DI-12: upd too; ST-7: resume stash too
         // A08: the clear stamp travels with the file, so restoring a backup
         // cannot bring back a timer this build had already closed.
         clearedAt: STORAGE.numStamp(st.clearedAt, 0),
@@ -10403,10 +10647,24 @@
   })();
 
   document.getElementById('tgtSave').addEventListener('click', function(){
-    var custom = parseInt(String(document.getElementById('tgtCustom').value || '').trim(), 10);
-    var mins = (isFinite(custom) && custom > 0) ? custom : tgtPick;
-    if(mins && (mins < 1 || mins > 600)){ showToast('الهدف من 1 لـ 600 دقيقة'); return; }
-    setTarget(mins || 0);
+    // ST-15: strict integer, like goals (U16). parseInt turned 40.5 into
+    // 40 silently, and -5 / non-numeric / Arabic-Indic digits fell through
+    // to tgtPick=0 and CLEARED the target with a success toast. A typed
+    // value that is not a whole number in range is a field error and the
+    // existing target is untouched.
+    var rawCustom = String(document.getElementById('tgtCustom').value || '').trim();
+    if(rawCustom){
+      var custom = strictInt(rawCustom);
+      if(!isFinite(custom) || custom < 1 || custom > 600){
+        fieldError('tgtCustom', 'tgtErr', 'الهدف رقم صحيح من 1 لـ 600 دقيقة');
+        return;
+      }
+      fieldError('tgtCustom', 'tgtErr', '');
+      setTarget(custom);
+      return;
+    }
+    fieldError('tgtCustom', 'tgtErr', '');
+    setTarget(tgtPick || 0);
   });
   // Typing a custom duration drops the preset highlight, so the sheet never
   // shows two answers at once.
@@ -10526,6 +10784,9 @@
     else if(screen === 'subjects') renderSubjects();
     else render();
     paintedSig = screenSig();
+    // ST-12: a remote start/stop landing on any screen acquires/releases
+    // the wake lock, not only a home render or a visibility edge.
+    syncWakeLock();
     startTick();
   }
 
@@ -10608,9 +10869,26 @@
     paintedSig = '';
     refreshScreen();
   });
+  // ST-13: the note debounce is 400ms; a kill inside that window used to
+  // lose the tail because pagehide flushed only queued persists. Capture
+  // the field, write the mirror synchronously (save does), then flush.
+  function flushLiveNote(){
+    try{
+      if(!state || !state.active) return;
+      var el = document.getElementById('liveNote');
+      var changed = false;
+      if(el){
+        var v = String(el.value || '').slice(0, 40);
+        if(v !== (state.active.note || '')){ state.active.note = v; state.active.upd = STORAGE.updNow(); changed = true; }
+      }
+      if(noteTimer){ clearTimeout(noteTimer); noteTimer = null; changed = true; }
+      if(changed) save(state);
+    }catch(e){}
+  }
+  window.addEventListener('pagehide', function(){ flushLiveNote(); flushPersist(); });
   document.addEventListener('visibilitychange', function(){
     syncWakeLock();
-    if(document.hidden) hiddenAt = Date.now();
+    if(document.hidden){ hiddenAt = Date.now(); flushLiveNote(); }
     startTick();
     if(!document.hidden) scheduleStale();
   });
@@ -13508,6 +13786,227 @@
             });
           });
         });
+      });
+    });
+
+    /* ---- Batch 2 (v24.8.28): statistics, calendar, timer, live UI ---- */
+
+    // ST-1: future records do not inflate best/days; the threshold cache
+    // bit reads clipped today, so crossing 5m live moves current even with
+    // a future record tonight.
+    step(function(){
+      return scratch(function(){
+        var t0 = midnight(Date.now());
+        function rec(id, dayOff, h){ var d = addDays(t0, dayOff); return { id: id, sid: 's1', s: d + h * HOUR, e: d + (h + 1) * HOUR, upd: 1 }; }
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.sessions = [rec('a', -2, 10), rec('b', -1, 10), rec('c', 0, 10), rec('d', 1, 10)];
+        var atYesterdayNoon = streaks(st, addDays(t0, -1) + 12 * HOUR);
+        // live crossing: today has a future record tonight + 4m completed,
+        // a running session crosses the 5m threshold between two reads.
+        var st2 = STORAGE.emptyState(); st2.subjects = oneSubj();
+        st2.sessions = [rec('y', -1, 10),
+          { id: 't4', sid: 's1', s: t0 + 8 * HOUR, e: t0 + 8 * HOUR + 4 * 60000, upd: 1 },
+          { id: 'fut', sid: 's1', s: t0 + 20 * HOUR, e: t0 + 21 * HOUR, upd: 1 }];
+        var fakeNow = Math.max(Date.now(), t0 + 9 * HOUR);
+        st2.active = { type: 'study', sid: 's1', s: fakeNow - 30000, upd: fakeNow - 30000, iid: 'b2streak' };
+        store = st2; mem = st2; state = st2; hydrated = true;
+        rollupState = rollupRebuild(st2); allTimeRebuild(st2); rev++; accCacheClear();
+        var beforeCross = streaks(st2, fakeNow).current;
+        var afterCross = streaks(st2, fakeNow + 90000).current;
+        add('b2-streak-future-clip',
+          atYesterdayNoon.current === 2 && atYesterdayNoon.best === 2 && atYesterdayNoon.days === 2 &&
+          beforeCross === 1 && afterCross === 2,
+          'at yesterday noon ' + JSON.stringify(atYesterdayNoon) + ' (expect 2/2/2), live crossing ' +
+          beforeCross + ' -> ' + afterCross + ' (expect 1 -> 2)');
+      });
+    });
+
+    // ST-6: future overlaps are not double-counted yet; a future-ending
+    // record contributes only its elapsed overlap.
+    step(function(){
+      var t0 = midnight(Date.now()), now = t0 + 12 * HOUR;
+      function rec(id, s, e){ return { id: id, sid: 's1', s: s, e: e, upd: 1 }; }
+      var st = STORAGE.emptyState(); st.subjects = oneSubj();
+      st.sessions = [
+        rec('a', t0 + 8 * HOUR, t0 + 9 * HOUR),
+        rec('b', t0 + 8 * HOUR + 1800000, t0 + 9 * HOUR + 1800000),
+        rec('c', addDays(t0, 7) + 8 * HOUR, addDays(t0, 7) + 9 * HOUR),
+        rec('d', addDays(t0, 7) + 8 * HOUR + 1800000, addDays(t0, 7) + 9 * HOUR + 1800000),
+        rec('e', t0 + 11 * HOUR, t0 + 13 * HOUR),
+        rec('f', t0 + 11 * HOUR + 1800000, t0 + 12 * HOUR + 1800000)
+      ];
+      var ov = findOverlaps(st, now);
+      add('b2-overlap-future-clip', ov.ms === 3600000 && ov.recs === 4,
+        'overlap ' + (ov.ms / 60000) + 'm / ' + ov.recs + ' recs (expect 60m / 4: today pair 30m + elapsed part 30m, next week excluded)');
+    });
+
+    // ST-3/ST-4/ST-5: sessions rows clip the future, count by start day,
+    // and the live row obeys the filter while its minutes tick in the total.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now(), t0 = midnight(now);
+        var st = STORAGE.emptyState();
+        st.subjects = oneSubj().concat([{ id: 's2', name: 'فيزياء', color: '#7fb3e8', goal: null, weeklyGoal: null, archived: false, upd: 1 }]);
+        st.sessions = [
+          { id: 'cross', sid: 's1', s: addDays(t0, -1) + 23 * HOUR, e: t0 + HOUR, upd: 1 },
+          { id: 'fut', sid: 's1', s: now - HOUR, e: now + HOUR, upd: 1 },
+          { id: 'tom', sid: 's1', s: addDays(t0, 1) + 10 * HOUR, e: addDays(t0, 1) + 11 * HOUR, upd: 1 }
+        ];
+        st.active = { type: 'study', sid: 's2', s: now - 1800000, upd: now - 1800000, iid: 'b2live' };
+        store = st; mem = st; state = st; hydrated = true;
+        sesFilter = null; sesDay = null; sesOverlap = false;
+        renderSessions();
+        var rows = document.querySelectorAll('.sesRow[data-open]');
+        var futRow = null, tomRow = false;
+        for(var i = 0; i < rows.length; i++){
+          if(rows[i].getAttribute('data-open') === 'fut') futRow = rows[i];
+          if(rows[i].getAttribute('data-open') === 'tom') tomRow = true;
+        }
+        var futMs = futRow ? parseInt(futRow.getAttribute('data-ms'), 10) : -1;
+        var liveShown = !!document.querySelector('.liveRow');
+        var totTxt = document.getElementById('sesTot').textContent;
+        // filter to s1: the s2 live row must hide
+        sesFilter = 's1'; renderSessions();
+        var liveHiddenByFilter = !document.querySelector('.liveRow');
+        // yesterday view: cross counts there (start day), minutes slice 1h;
+        // today view: cross minutes slice but does not count again.
+        sesFilter = null; sesDay = dayKey(addDays(t0, -1)); renderSessions();
+        var yTot = document.getElementById('sesTot').textContent;
+        sesDay = dayKey(t0); renderSessions();
+        var tTot = document.getElementById('sesTot').textContent;
+        sesDay = null; sesFilter = null;
+        add('b2-sessions-clip-count-live',
+          futMs > 0 && futMs <= HOUR + 5000 && !tomRow && liveShown && liveHiddenByFilter,
+          'future row data-ms ' + futMs + ' (expect ~1h, not 2h), tomorrow row shown: ' + tomRow +
+          ', live shown unfiltered: ' + liveShown + ', hidden by s1 filter: ' + liveHiddenByFilter +
+          ', total "' + totTxt + '", yesterday "' + yTot + '", today "' + tTot + '"');
+      });
+    });
+
+    // ST-7: break -> resume restores lid/note/target; a counted review
+    // segment does not restore rev (no double ladder advance), a junk one does.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now();
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.lessons = [{ id: 'L1', sid: 's1', title: 'الكسور', status: 'doing', ord: 1024, createdAt: 1, upd: 1, doneAt: null }];
+        st.active = { type: 'study', sid: 's1', s: now - 1800000, lid: 'L1', note: 'حل مسائل', target: 45, upd: now - 1800000, iid: 'b2res' };
+        store = st; mem = st; state = st; hydrated = true;
+        toggleBreak();
+        var brk = state.active;
+        var stashed = !!(brk && brk.type === 'break' && brk.rlid === 'L1' && brk.rnote === 'حل مسائل' && brk.rtarget === 45);
+        // the stash survives normalize (reload/import shape)
+        var norm = STORAGE.normalizeState(JSON.parse(JSON.stringify(state)));
+        var normKept = !!(norm && norm.active && norm.active.rlid === 'L1' && norm.active.rtarget === 45);
+        toggleBreak();
+        var resumed = state.active;
+        var restored = !!(resumed && resumed.type === 'study' && resumed.lid === 'L1' &&
+          resumed.note === 'حل مسائل' && resumed.target === 45);
+        add('b2-resume-stash', stashed && normKept && restored,
+          'stashed on break: ' + stashed + ', survives normalize: ' + normKept + ', restored on resume: ' + restored);
+      });
+    });
+
+    // ST-7: the resume stash is inside canon 5 — a genuine file verifies,
+    // editing/dropping the stash is tampering.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now();
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.lessons = [{ id: 'L1', sid: 's1', title: 'الكسور', status: 'doing', ord: 1024, createdAt: 1, upd: 1, doneAt: null }];
+        st.active = { type: 'break', sid: 's1', s: now - 300000, upd: now - 300000, iid: 'b2canon',
+          rlid: 'L1', rnote: 'حل مسائل', rtarget: 45 };
+        store = st; mem = st; state = st; hydrated = true;
+        var body = exportBody();
+        var canonState = STORAGE.normalizeState(body) || st;
+        return canonicalStateV5Chunked(canonState, body.dayGoal, body.weekGoal, body.active,
+          body.settings, body.clearedAt, body.counts, SCHEMA)
+        .then(function(canon){ return sha256Hex(canon); })
+        .then(function(hex){
+          body.integrity = 'sha256-' + hex;
+          return verifyImport(JSON.parse(JSON.stringify(body))).then(function(good){
+            var tampered = JSON.parse(JSON.stringify(body));
+            tampered.active.rtarget = 99;
+            return verifyImport(tampered).then(function(bad1){
+              var dropped = JSON.parse(JSON.stringify(body));
+              delete dropped.active.rlid;
+              return verifyImport(dropped).then(function(bad2){
+                add('b2-resume-canon',
+                  good.ok === true && bad1.ok === false && bad2.ok === false &&
+                  body.active.rlid === 'L1' && body.active.rtarget === 45,
+                  'genuine: ' + good.ok + ', rtarget edited: ' + bad1.ok + ', rlid dropped: ' + bad2.ok);
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // ST-10: fixed-clock callers get live minutes as of their now, and
+    // items carry lid (live and future-clipped).
+    step(function(){
+      var t0 = midnight(Date.now());
+      var st = STORAGE.emptyState(); st.subjects = oneSubj();
+      st.sessions = [{ id: 'x', sid: 's1', s: t0 + 8 * HOUR, e: t0 + 12 * HOUR, lid: 'L1', note: 'n', upd: 1 }];
+      st.active = { type: 'study', sid: 's1', s: t0 + 9 * HOUR, lid: 'L2', note: 'live', upd: 1, iid: 'b2clk' };
+      var ps = periodStats(st, t0, addDays(t0, 1), t0 + 10 * HOUR, true);
+      var items = ps.study.items || [];
+      var xItem = null, liveItem = null;
+      items.forEach(function(it){ if(it.id === 'x') xItem = it; if(it.id === '__live') liveItem = it; });
+      add('b2-fixed-clock-and-lid',
+        !!xItem && xItem.lid === 'L1' && xItem.ms === 2 * HOUR &&
+        !!liveItem && liveItem.lid === 'L2' && liveItem.ms === HOUR,
+        'items ' + JSON.stringify(items.map(function(it){ return it.id + ':' + (it.lid || '-') + ':' + (it.ms / 60000) + 'm'; })));
+    });
+
+    // ST-15/UI-16: strict target/goal with field errors; saveEnd refuses a
+    // future end and confirms a sub-15s record explicitly.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now();
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.active = { type: 'study', sid: 's1', s: now - 600000, target: 30, upd: now - 600000, iid: 'b2tgt' };
+        store = st; mem = st; state = st; hydrated = true;
+        openTargetSheet();
+        var inp = document.getElementById('tgtCustom');
+        var badVals = ['40.5', '-5', '٤٠', '1e3', '0', '601'];
+        var allRefused = true;
+        badVals.forEach(function(v){
+          inp.value = v;
+          document.getElementById('tgtSave').click();
+          if(!state.active || state.active.target !== 30) allRefused = false;
+          if(inp.getAttribute('aria-invalid') !== 'true') allRefused = false;
+        });
+        var errShown = !!(document.getElementById('tgtErr') && document.getElementById('tgtErr').textContent);
+        closeSheet();
+        // goal field error
+        openGoalSheet();
+        document.getElementById('goalMin').value = '40.5';
+        document.getElementById('weekGoalMin').value = '';
+        saveGoal();
+        var goalErr = document.getElementById('goalMin').getAttribute('aria-invalid') === 'true' &&
+          !!document.getElementById('goalErr').textContent;
+        closeSheet();
+        add('b2-target-goal-strict', allRefused && errShown && goalErr,
+          'bad targets refused, existing 30 kept, aria-invalid set: ' + allRefused +
+          ', target error shown: ' + errShown + ', goal field error: ' + goalErr);
+      });
+    });
+
+    // ST-11: a clock slide stamps upd so another tab cannot revert it.
+    step(function(){
+      return scratch(function(){
+        var now = Date.now();
+        var st = STORAGE.emptyState(); st.subjects = oneSubj();
+        st.active = { type: 'study', sid: 's1', s: now - 600000, upd: now - 600000, iid: 'b2guard' };
+        store = st; mem = st; state = st; hydrated = true;
+        var anchor0 = monoAnchor;
+        monoAnchor = { wall: now - 3600000, perf: monoHas ? performance.now() : 0 };
+        var drift = guardClock();
+        monoAnchor = anchor0;
+        add('b2-guardclock-stamps-upd',
+          Math.abs(drift) >= 60000 && state.active.upd > now - 600000,
+          'drift ' + drift + 'ms, active.upd stamped: ' + (state.active.upd > now - 600000));
       });
     });
 

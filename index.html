@@ -143,7 +143,7 @@
 
 <div class="sheet" id="shTarget" role="dialog" aria-modal="true" aria-labelledby="tgtTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="tgtTitle">هدف الجلسة</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
-  <p class="sheetNote">اختار مدة الهدف، والتطبيق ينبهك لما توصلها. الوقت بيكمل عادي بعد الهدف لو كمّلت.</p>
+  <p class="sheetNote">اختار مدة الهدف، والتطبيق ينبهك لما توصلها. الوقت بيكمل عادي بعد الهدف لو كمّلت. لو قفلت الموبايل أو التطبيق، التنبيه ممكن يتأخر لحد ما ترجع — حسب الجهاز.</p>
   <div class="picks" id="tgtPicks" role="group" aria-label="مدة هدف الجلسة">
     <button class="pick" type="button" data-t="15">15 دقيقة</button>
     <button class="pick" type="button" data-t="25">25 دقيقة</button>
@@ -154,15 +154,17 @@
     <button class="pick wide" type="button" data-t="0">من غير هدف</button>
   </div>
   <button class="pick wide" type="button" id="sndToggle" aria-pressed="true"><span class="sndDot"></span><span class="nm" id="sndLabel">صوت التنبيه: شغّال</span></button>
-  <div class="field"><label for="tgtCustom">مدة مخصصة بالدقايق</label><input id="tgtCustom" type="number" inputmode="numeric" min="1" max="600" step="5" autocomplete="off" placeholder="مثلاً 40"></div>
+  <div class="field"><label for="tgtCustom">مدة مخصصة بالدقايق</label><input id="tgtCustom" type="text" inputmode="numeric" autocomplete="off" placeholder="مثلاً 40" aria-describedby="tgtErr"></div>
+  <div class="err" id="tgtErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn pri" type="button" id="tgtSave">حفظ</button>
 </div>
 
 <div class="sheet" id="shGoal" role="dialog" aria-modal="true" aria-labelledby="goalTitle" aria-hidden="true" inert>
   <div class="top"><h2 id="goalTitle">هدف اليوم الكلي</h2><button class="x" type="button" data-close aria-label="إغلاق">&times;</button></div>
   <p class="sheetNote">هدف مذاكرة كلي لليوم، جانب أهداف المواد.</p>
-  <div class="field"><label for="goalMin">بالدقايق (240 = 4 ساعات)</label><input id="goalMin" type="number" inputmode="numeric" min="1" max="1440" step="15" autocomplete="off" placeholder="سيبه فاضي من غير هدف"></div>
-  <div class="field"><label for="weekGoalMin">هدف الأسبوع الكلي بالدقايق (اختياري)</label><input id="weekGoalMin" type="number" inputmode="numeric" min="1" max="10080" step="30" autocomplete="off" placeholder="مثلاً 1500 = 25 ساعة"></div>
+  <div class="field"><label for="goalMin">بالدقايق (240 = 4 ساعات)</label><input id="goalMin" type="text" inputmode="numeric" autocomplete="off" placeholder="سيبه فاضي من غير هدف" aria-describedby="goalErr"></div>
+  <div class="field"><label for="weekGoalMin">هدف الأسبوع الكلي بالدقايق (اختياري)</label><input id="weekGoalMin" type="text" inputmode="numeric" autocomplete="off" placeholder="مثلاً 1500 = 25 ساعة" aria-describedby="goalErr"></div>
+  <div class="err" id="goalErr" role="alert" aria-live="assertive"></div>
   <button class="bigBtn pri" type="button" id="goalSave">حفظ</button>
   <button class="bigBtn danger hidden" type="button" id="goalClear">مسح الهدف</button>
 </div>
