@@ -1315,8 +1315,15 @@ window.MZK_ASSIST_FACTORY = function(deps){
     if(sub.archived) r.chips.push({ t: S('افتح المواد', 'Open subjects'), op: 'subjects' });
     else r.chips.push({ t: S('افتح الدروس', 'Open lessons'), op: 'lessons', sid: sub.id });
     if(prog.next && !sub.archived){
-      r.chips.push({ t: S('ابدأ «' + prog.next.title + '»', 'Start the next lesson'),
-        op: 'start', sid: sub.id, lid: prog.next.id });
+      // LE-10: a flagged «محتاج مراجعة» next lesson starts as a REVIEW
+      // session, so stopping advances the ladder instead of asking
+      // «خلصت الدرس؟» over a review that just happened.
+      if(prog.next.status === 'review')
+        r.chips.push({ t: S('ابدأ مراجعة «' + prog.next.title + '»', 'Start reviewing the next lesson'),
+          op: 'review', sid: sub.id, lid: prog.next.id });
+      else
+        r.chips.push({ t: S('ابدأ «' + prog.next.title + '»', 'Start the next lesson'),
+          op: 'start', sid: sub.id, lid: prog.next.id });
     }
   }
 
@@ -1431,34 +1438,44 @@ window.MZK_ASSIST_FACTORY = function(deps){
     });
     return out;
   }
+  // LE-11: an exact mirror of the app's examPlan, including the edges
+  // that used to diverge internally: a past weekly/lessons exam has NO
+  // plan (kind null, no negative remaining), status exists only while
+  // the exam is today-or-ahead, and planStart at/after the exam date
+  // expects the whole target (behind), not zero (ahead). The b4 parity
+  // diagnostic locks kind/status/line against the app over a fixture
+  // table, past/today/restart included.
   function bExamPlan(st, e, now){
     var daysLeft = bExamDaysLeft(e.date, now);
-    var plan = { daysLeft: daysLeft, kind: 'countdown', studiedMins: 0,
+    var plan = { daysLeft: daysLeft, kind: null, studiedMins: 0,
       remainingMins: null, perDayMins: null, remainingLessons: null,
       perDayLessons: null, status: null };
     if(e.targetMins){
-      // A14: same fallback as the app's examPlan — a missing planStart
-      // starts the plan at creation, not at the epoch.
-      var planStart = e.planStart || e.createdAt || now;
       var to = Math.min(now, deps.addDays(e.date, 1));
-      var stats = deps.periodStats(st, planStart, to, now);
+      var from = e.planStart || e.createdAt || 0;
+      var stats = to > from ? deps.periodStats(st, from, to, now) : null;
       plan.kind = 'target';
-      plan.studiedMins = Math.floor(((stats.study.bySubj[e.sid] || 0)) / 60000);
+      plan.studiedMins = stats ? Math.floor(((stats.study.bySubj[e.sid] || 0)) / 60000) : 0;
       plan.remainingMins = Math.max(0, e.targetMins - plan.studiedMins);
-      if(daysLeft > 0) plan.perDayMins = Math.ceil(plan.remainingMins / daysLeft);
-      var span = e.date - planStart, expected = 0;
-      if(span > 0) expected = e.targetMins * Math.max(0, Math.min(1, (now - planStart) / span));
-      if(expected <= 0) plan.status = plan.studiedMins > 0 ? 'ahead' : 'on';
-      else if(plan.studiedMins > expected * 1.1) plan.status = 'ahead';
-      else if(plan.studiedMins < expected * 0.9) plan.status = 'behind';
-      else plan.status = 'on';
+      if(daysLeft > 0) plan.perDayMins = Math.ceil(plan.remainingMins / Math.max(1, daysLeft));
+      if(daysLeft >= 0){
+        var start = e.planStart || e.createdAt || now;
+        var totalWin = e.date - start;
+        var expected = totalWin > 0
+          ? e.targetMins * Math.max(0, Math.min(1, (now - start) / totalWin)) : e.targetMins;
+        if(expected <= 0) plan.status = plan.studiedMins > 0 ? 'ahead' : 'on';
+        else if(plan.studiedMins > expected * 1.1) plan.status = 'ahead';
+        else if(plan.studiedMins < expected * 0.9) plan.status = 'behind';
+        else plan.status = 'on';
+      }
       return plan;
     }
+    if(daysLeft < 0) return plan;
     var sub = (st.subjects || []).filter(function(x){ return x.id === e.sid; })[0];
     if(sub && sub.weeklyGoal){
       plan.kind = 'weekly';
       plan.remainingMins = Math.ceil(sub.weeklyGoal * daysLeft / 7);
-      if(daysLeft > 0) plan.perDayMins = Math.ceil(plan.remainingMins / daysLeft);
+      if(daysLeft > 0) plan.perDayMins = Math.ceil(plan.remainingMins / Math.max(1, daysLeft));
       return plan;
     }
     var list = bLessonsOf(st, e.sid);
@@ -1466,26 +1483,30 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var prog = bLessonProg(list);
       plan.kind = 'lessons';
       plan.remainingLessons = prog.total - prog.done;
-      if(daysLeft > 0) plan.perDayLessons = Math.ceil(plan.remainingLessons / daysLeft);
+      if(daysLeft > 0) plan.perDayLessons = Math.ceil(plan.remainingLessons / Math.max(1, daysLeft));
     }
     return plan;
   }
   function bExamStatusLabel(status){
-    return status === 'ahead' ? 'متقدم' : status === 'behind' ? 'متأخر شوية' : 'ماشي على الخطة';
+    return status === 'ahead' ? 'متقدم' : status === 'behind' ? 'متأخر شوية' : status === 'on' ? 'ماشي على الخطة' : '';
   }
   // F1: word-for-word the app's examPlanLine, so both surfaces agree.
   function bExamPlanLine(plan){
+    if(!plan || !plan.kind) return '';
     if(plan.kind === 'target'){
       if(plan.daysLeft <= 0)
         return plan.remainingMins > 0
           ? 'فاضل ' + deps.fmtDur(plan.remainingMins * 60000) + ' من الهدف'
           : 'وصلت لهدف الخطة';
-      if(plan.remainingMins <= 0) return 'وصلت لهدف الخطة · ' + bExamStatusLabel(plan.status);
-      return 'محتاج حوالي ' + deps.fmtDur(plan.perDayMins * 60000) + ' في اليوم · ' +
-        bExamStatusLabel(plan.status);
+      if(plan.remainingMins <= 0) return 'وصلت لهدف الخطة' +
+        (plan.status ? ' · ' + bExamStatusLabel(plan.status) : '');
+      return 'محتاج حوالي ' + deps.fmtDur(plan.perDayMins * 60000) + ' في اليوم' +
+        (plan.status ? ' · ' + bExamStatusLabel(plan.status) : '');
     }
-    if(plan.kind === 'weekly' && plan.daysLeft > 0)
+    if(plan.kind === 'weekly'){
+      if(plan.daysLeft <= 0) return '';
       return 'محتاج حوالي ' + deps.fmtDur(plan.perDayMins * 60000) + ' في اليوم (من هدفك الأسبوعي)';
+    }
     if(plan.kind === 'lessons'){
       if(plan.remainingLessons <= 0) return 'خلصت دروس المادة';
       if(plan.daysLeft <= 0) return 'فاضل ' + deps.lessonCount(plan.remainingLessons);
@@ -1865,7 +1886,10 @@ window.MZK_ASSIST_FACTORY = function(deps){
       var inQueue = lsub && !lsub.archived &&
         (les.status === 'review' || (les.status === 'done' && due !== null && due <= today));
       var val, note, valEn, noteEn;
-      if(step >= 5 && due === null){
+      // LE-6: the flag wins over graduation, exactly as the sheet line —
+      // a graduated lesson flagged again is in today's queue with a start
+      // chip, so the answer must not say its reviews are finished.
+      if(step >= 5 && due === null && les.status !== 'review'){
         val = 'خلصت مراجعاته'; valEn = 'Reviews finished';
         note = 'درس «' + les.title + '» خلصت مراجعاته، مفيش مراجعة جاية متجدولة.';
         noteEn = 'Its reviews are finished; none scheduled.';
@@ -4377,7 +4401,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     st.dayGoal = 0; st.weekGoal = 0; st.lastExport = 0;
     return st;
   }
-  // S2.5/F1 + Arena A + audit26 batch 3: 269 cases. Every case (and every sequence turn) declares
+  // S2.5/F1 + Arena A + audit26 batch 3 + LE-10: 270 cases. Every case (and every sequence turn) declares
   // intent, period (kind[:offset]) and subject (null asserts none), and the
   // exact chips as {op, sid, mins, lid?, q?}. The diagnostics runner fails a case that
   // is missing any of those fields, an unknown fixture, or any xfail.
@@ -4545,6 +4569,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "خلصت كام درس فيزياء؟", "fx": "F12", "intent": "lessons-progress", "period": "all", "subject": "q2", "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null, "lid": "l4"}], "contains": ["1/3", "القوى", "فاضل 2"]},
     {"q": "ايه اللي فاضل في كيميا؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q3", "chips": [{"op": "lessons", "sid": "q3", "mins": null}, {"op": "start", "sid": "q3", "mins": null, "lid": "l7"}], "contains": ["الروابط", "و2 كمان", "7 من 8"]},
     {"q": "دروسي وصلت لفين؟", "fx": "F12", "intent": "lessons-summary", "period": "all", "subject": null, "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "start", "sid": "q2", "mins": null, "lid": "l4"}], "contains": ["4/13", "فيزياء", "1/3", "كيميا", "1/8"], "notContains": ["تاريخ"]},
+    {"q": "خلصت كام درس فيزياء؟", "fx": "F13", "intent": "lessons-progress", "period": "all", "subject": "q2", "chips": [{"op": "lessons", "sid": "q2", "mins": null}, {"op": "review", "sid": "q2", "mins": null, "lid": "r3"}], "contains": ["1/2", "القوى", "محتاج مراجعة"]},
     {"q": "خلصت كام درس أحياء؟", "fx": "F12", "intent": "lessons-progress", "period": "all", "subject": "q4", "chips": [{"op": "lessons", "sid": "q4", "mins": null}], "contains": ["لسه مضفتش دروس لأحياء"], "notContains": ["0/0"]},
     {"q": "ايه اللي فاضل في رياضيات؟", "fx": "F12", "intent": "lessons-remaining", "period": "all", "subject": "q1", "chips": [{"op": "lessons", "sid": "q1", "mins": null}], "contains": ["خلصت كل دروس رياضيات", "2/2"]},
     {"q": "خلصت كام درس فيزياء؟", "fx": "F9", "intent": "ambiguous", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": "p1", "mins": null, "q": "خلصت كام درس فيزياء؟"}, {"op": "ask", "sid": "p2", "mins": null, "q": "خلصت كام درس فيزياء؟"}], "contains": ["تقصد أنهي مادة"]},
@@ -4675,9 +4700,18 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.29',
+    version: 'v24.8.30',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
+    // LE-11: the mirrored exam plan, exposed so a diagnostic can lock it
+    // against the app's own computation over past/today/restart fixtures.
+    examPlan: function(st, e, now){
+      var p = bExamPlan(st, e, now);
+      return { kind: p.kind, status: p.status, daysLeft: p.daysLeft,
+        studiedMins: p.studiedMins, remainingMins: p.remainingMins,
+        perDayMins: p.perDayMins, remainingLessons: p.remainingLessons,
+        perDayLessons: p.perDayLessons, line: bExamPlanLine(p) };
+    },
     knowledgeBuilds: function(){ return knBuilds; }
   };
 };

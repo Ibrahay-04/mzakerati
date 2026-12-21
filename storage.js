@@ -226,6 +226,29 @@
       var hi=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1).getTime();
       return (ms-lo<=hi-ms)?lo:hi;
     }
+    // LE-3: snapDay recovers the intended day only while the zone moved
+    // <12h; Cairo -> Honolulu/Niue silently moved a Jun 15 exam to Jun 14,
+    // and the shifted date then persisted through re-export. The calendar
+    // day now travels beside the epoch (`dateDay` / `revDueDay`,
+    // YYYY-MM-DD) and wins whenever it is present and valid: the epoch is
+    // re-derived as THIS zone's midnight of that day. Records written
+    // before the field existed keep the snapDay behaviour, and gain the
+    // field from the snapped day so the next export carries it.
+    function dayKeyOf(ms){
+      var d = new Date(ms);
+      function p(n){ return n < 10 ? '0' + n : String(n); }
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    }
+    function parseDayKey(str){
+      if(typeof str !== 'string') return null;
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+      if(!m) return null;
+      var y = +m[1], mo = +m[2], d = +m[3];
+      if(mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      var dt = new Date(y, mo - 1, d);
+      if(dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+      return dt.getTime();
+    }
     function normalize(raw){
       S.normalizeCalls++;
       var report = {
@@ -381,6 +404,16 @@
       function cleanList(arr, allowNullSid, allowLid){
         var out = [];
         if(!Array.isArray(arr)) return out;
+        // LE-18: bound the work before any per-record pass. The app itself
+        // caps history at 250,000 records, so a longer list is hostile or
+        // corrupt; scanning/sorting millions of tiny objects inside the
+        // 64 MiB file cap froze the import before the confirm could show.
+        // The tail is kept (exports are oldest-first) and the excess is
+        // reported as capped, never silently swallowed.
+        if(arr.length > 300000){
+          report.dropped.capped += arr.length - 300000;
+          arr = arr.slice(arr.length - 300000);
+        }
         // U-13: bound the work a hostile file can ask for, at a number the app
         // itself cannot reach, and when a file is larger than that, keep the
         // newest records: they are the ones the user can still act on. The old
@@ -469,6 +502,14 @@
       var lessons = [], renamedLid = Object.create(null);
       var perSubjLessons = Object.create(null), maxOrd = Object.create(null);
       var srcLessons = Array.isArray(raw.lessons) ? raw.lessons : [];
+      // LE-18: pre-cap the loop itself (kept cap is 2,000; 20,000 leaves
+      // room for invalid rows ahead of valid ones). The unexamined tail is
+      // counted in the report, so the import confirm names it.
+      if(srcLessons.length > 20000){
+        report.dropped.lessons += srcLessons.length - 20000;
+        report.dropped.capped += srcLessons.length - 20000;
+        srcLessons = srcLessons.slice(0, 20000);
+      }
       for(var li = 0; li < srcLessons.length; li++){
         var L0 = srcLessons[li];
         if(!L0 || typeof L0 !== 'object'){ report.dropped.lessons++; continue; }
@@ -507,14 +548,21 @@
         // spring-forward day is 01:00) inside [2000, now + 5 years].
         var lstep = (typeof L0.revStep === 'number' && isFinite(L0.revStep) &&
           Math.floor(L0.revStep) === L0.revStep && L0.revStep >= 0 && L0.revStep <= 5) ? L0.revStep : 0;
-        var ldue = null;
-        if(typeof L0.revDue === 'number' && isFinite(L0.revDue) && Math.floor(L0.revDue) === L0.revDue &&
+        var ldue = null, ldueDay = null;
+        // LE-3: the declared calendar day wins over the epoch, so a due
+        // day written in Cairo is the same calendar day in Honolulu.
+        var ldayMs = parseDayKey(L0.revDueDay);
+        if(ldayMs !== null && ldayMs >= 946684800000 && ldayMs <= now + 5 * 366 * 86400000){
+          ldue = ldayMs;
+          ldueDay = L0.revDueDay;
+        }else if(typeof L0.revDue === 'number' && isFinite(L0.revDue) && Math.floor(L0.revDue) === L0.revDue &&
            L0.revDue >= 946684800000 && L0.revDue <= now + 5 * 366 * 86400000){
           ldue = snapDay(L0.revDue);   // L08: timezone move snaps, never drops
           // LE-17: recheck after the snap, like the exam date below. A due
           // day at the +5y cap could snap past it and the file this app
           // wrote then failed its own import.
           if(ldue < 946684800000 || ldue > now + 5 * 366 * 86400000) ldue = null;
+          else ldueDay = dayKeyOf(ldue);
         }
         var llast = null;
         if(typeof L0.revLast === 'number' && isFinite(L0.revLast) && Math.floor(L0.revLast) === L0.revLast &&
@@ -522,7 +570,7 @@
         perSubjLessons[lsid] = (perSubjLessons[lsid] || 0) + 1;
         lessons.push({ id: lid2, sid: lsid, title: ltitle, status: lstatus, ord: lord,
           createdAt: lcreated, upd: lupd, doneAt: ldone,
-          revStep: lstep, revDue: ldue, revLast: llast });
+          revStep: lstep, revDue: ldue, revDueDay: ldueDay, revLast: llast });
       }
       // F2: a repaired lesson id takes its session links with it.
       for(var sj = 0; sj < sessions.length; sj++){
@@ -538,19 +586,34 @@
       // losing the exam over an optional field would be the bigger loss.
       var exams = [];
       var srcExams = Array.isArray(raw.exams) ? raw.exams : [];
+      // LE-18: same pre-cap as lessons (kept cap is 200).
+      if(srcExams.length > 2000){
+        report.dropped.exams += srcExams.length - 2000;
+        report.dropped.capped += srcExams.length - 2000;
+        srcExams = srcExams.slice(0, 2000);
+      }
       for(var ei = 0; ei < srcExams.length; ei++){
         var E0 = srcExams[ei];
         if(!E0 || typeof E0 !== 'object'){ report.dropped.exams++; continue; }
         var esid = knownSid(E0.sid);
         if(!esid || esid === OLD_SID){ report.dropped.exams++; continue; }
-        var edate = E0.date;
-        if(typeof edate !== 'number' || !isFinite(edate) || Math.floor(edate) !== edate ||
-           edate < 946684800000 || edate > now + 5 * 366 * 86400000){
-          report.dropped.exams++; continue;
-        }
-        edate = snapDay(edate);
-        if(edate < 946684800000 || edate > now + 5 * 366 * 86400000){
-          report.dropped.exams++; continue;
+        // LE-3: the declared calendar day wins over the epoch (see
+        // revDueDay above); the epoch is only the pre-field fallback.
+        var edayMs = parseDayKey(E0.dateDay);
+        var edate = E0.date, edateDay = null;
+        if(edayMs !== null && edayMs >= 946684800000 && edayMs <= now + 5 * 366 * 86400000){
+          edate = edayMs;
+          edateDay = E0.dateDay;
+        }else{
+          if(typeof edate !== 'number' || !isFinite(edate) || Math.floor(edate) !== edate ||
+             edate < 946684800000 || edate > now + 5 * 366 * 86400000){
+            report.dropped.exams++; continue;
+          }
+          edate = snapDay(edate);
+          if(edate < 946684800000 || edate > now + 5 * 366 * 86400000){
+            report.dropped.exams++; continue;
+          }
+          edateDay = dayKeyOf(edate);
         }
         if(exams.length >= 200){ report.dropped.exams++; report.dropped.capped++; continue; }
         var rawEid = String(E0.id === null || E0.id === undefined ? '' : E0.id);
@@ -570,7 +633,7 @@
         var eplan = (typeof E0.planStart === 'number' && isFinite(E0.planStart) &&
           Math.floor(E0.planStart) === E0.planStart &&
           E0.planStart > 0) ? Math.min(E0.planStart, now) : ecreated;   // LE-4: cap, like every other stamp
-        exams.push({ id: eid, sid: esid, date: edate, title: etitle,
+        exams.push({ id: eid, sid: esid, date: edate, dateDay: edateDay, title: etitle,
           targetMins: etarget, planStart: eplan, createdAt: ecreated, upd: eupd });
       }
       report.kept.exams = exams.length;
@@ -607,6 +670,13 @@
             // session after a reload still advances the ladder. It means
             // nothing without its lesson link.
             if(at === 'study' && live.lid && a.rev === 1) live.rev = 1;
+            // LE-2: when a running session was marked as a review partway
+            // through, revAt is the marking instant; the ladder measures
+            // the review from there, not from the session start. It means
+            // nothing without the marker, and never predates the start.
+            if(live.rev === 1 && typeof a.revAt === 'number' && isFinite(a.revAt) &&
+               Math.floor(a.revAt) === a.revAt && a.revAt >= live.s && a.revAt <= now + 60000)
+              live.revAt = Math.min(a.revAt, now);
             // ST-7: a break carries the interrupted sitting's context.
             if(at === 'break'){
               if(typeof a.rlid === 'string' && a.rlid && a.rlid.length <= 24)
