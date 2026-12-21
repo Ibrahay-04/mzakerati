@@ -149,8 +149,8 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.28** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
-- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 197-case corpus.
+- **This build is v24.8.29** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which now proves purity by comparing the real stores' content before and after; the same run puts the assistant through its 269-case corpus.
 - **A shell, a stylesheet, six scripts and a service worker**: `index.html` (212 lines, 18,093 bytes on disk), `styles.css` (1,617 lines, 100,096 bytes), `app.js` (16,083 lines, 875,553 bytes), `assistant.js` (3,996 lines, 293,374 bytes), `storage.js` (801 lines, 43,015 bytes), `ui.js` (349 lines, 19,381 bytes), `pwa.js` (72 lines, 2,885 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (192 lines, 8,654 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
@@ -175,7 +175,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.28. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.29. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -289,7 +289,7 @@ Two engines answer, and the ownership is declared rather than implied:
 - One intent is split by reading: `total` over all time belongs to `new` as `total:all`, and `total` over a named period stays on `legacy`.
 - Every reply carries `r.engine`, so any answer can be traced to the engine that produced it.
 
-`BOT_CORPUS` holds 184 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
+`BOT_CORPUS` holds 269 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins, lid?, q?}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
 
 ### Diagnostics and safe mode
 
@@ -325,7 +325,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.28**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.29**. The three most recent releases are open; the rest are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.29: offline-assistant batch (audit of v24.8.26, batch 3 of 6)
+
+- Cache `mzakerati-v24.8.29`: follow-ups keep the topic they follow — «واللي فات؟» moves to the previous week/month, «والنهارده؟» returns to today keeping the subject, top/least, lessons and exam follow-ups stay on their topic, and attached-و forms («والاسبوع؟», «وكيميا؟») parse. Negated commands («اوعى تبدا», «مش عايز استراحة», «لا توقف», «متبداش/متوقفش») acknowledge and change nothing; «وقف رياضيات وابدأ فيزياء» starts the last-named subject. Two-subject sums, exclusions («من غير/ما عدا») and compound tracked+untracked questions answer both parts; comparisons name both windows with figures; «متوسط مذاكرتي في اليوم» is the all-time daily rate. Weekday answers aggregate all time unless a window is named, and weekday/worst-day/top-subject ties name every tied side. Dates: named months and month numbers resolve to their own month («شهر 12 اللي فات» in December is December of the previous year), named and numeric ranges keep both endpoints, reversed ranges and future dates are refused plainly, «يوم السبت اللي فات» on a Saturday is the Saturday before, «يوم الحد» is Sunday, ISO dates parse, and «من يومين/من 3 ايام» asks which meaning instead of guessing. Night is one definition everywhere in the assistant: the evening it started on, 17:00–04:00, so a 23:00–01:00 session belongs to last night; calendar totals beside it are labelled as calendar. Subject scope is honoured or declared all-subjects for peak hours, best day, rest ratio, records, activities, break count and median. Possessive grades/pages/sleep forms still refuse, a sleep plan refuses as untracked, and a compound sleep+study question answers the study part while declaring the sleep part unrecorded. «هراجع…» verb forms, tomorrow's reviews (including carried-over due items), exam/lesson/review list phrasings answer, and a stated exam countdown that disagrees with the registered exam is named, with the plan computed on the registered date. On an empty store the plan commands no work step, methods are labelled a default suggestion, and «ابدا» points at adding a subject. New answers: streak-break timing, consecutive days, longest break, monthly average (total over calendar months since the first record, defined in the answer), daily median, shortest session, and subject-weekly/daily goal projection labelled as projection. Provenance traces every figure: distribution percentages, exam dates/countdowns and goal remainders derive from their sources, and a value with several sources keeps them all. Starting a session/break/review from a chip announces the displaced session and whether it was saved; closing and reopening the assistant keeps transcript, chips and context together (context preservation is fixed in code; chip-click and reopen behaviour were not browser-verified for this batch). Corpus grown 197 → 269 cases with every batch-3 acceptance question verbatim; three `b3-*` diagnostics checks added (provenance, night attribution, context follow-ups). Statistics definitions, storage, DB v4 and schema/canon 5 unchanged; old backups still import.
 
 ### v24.8.28: statistics, calendar, timer and live-UI batch (audit of v24.8.26, batch 2 of 6)
 
