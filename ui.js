@@ -129,6 +129,22 @@
         })(list[i]);
       }
     }
+    // AS-17: a chip that displaces a running session announces it —
+    // «وقفت رياضيات وحفظتها» — instead of only naming the new action.
+    // The announcement is proved by re-reading the store: a new record
+    // means saved, no new record means the sub-15s discard.
+    function displacedNote(before, recBefore){
+      if(!before) return '';
+      var st = deps.load();
+      var recAfter = (st.sessions || []).length + (st.breaks || []).length;
+      var who = before.type === 'break' ? 'الاستراحة' : deps.subjectName(st, before.sid);
+      return recAfter > recBefore ? 'وقفت ' + who + ' وحفظتها. '
+                                  : 'وقفت ' + who + '، بس ما اتحفظتش لأنها أقل من 15 ثانية. ';
+    }
+    function recCountNow(){
+      var st = deps.load();
+      return (st.sessions || []).length + (st.breaks || []).length;
+    }
     // S2.5: a chip announces only what re-reading the store proves happened.
     function doChip(c){
       deps.haptic(8);
@@ -139,10 +155,12 @@
           setChips(subjectStartChips());
           return;
         }
+        var beforeStart = deps.load().active, recBeforeStart = recCountNow();
+        var displacedStart = (beforeStart && !(beforeStart.type === 'study' && beforeStart.sid === c.sid)) ? beforeStart : null;
         deps.startSubject(c.sid, c.lid || null);
         var a1 = deps.load().active;
         if(a1 && a1.type === 'study' && a1.sid === c.sid && (!c.lid || a1.lid === c.lid)){
-          sayLang('بدأت ' + deps.subjectName(deps.load(), c.sid), 'Started ' + deps.subjectName(deps.load(), c.sid));
+          sayLang(displacedNote(displacedStart, recBeforeStart) + 'بدأت ' + deps.subjectName(deps.load(), c.sid), 'Started ' + deps.subjectName(deps.load(), c.sid));
           setChips([{ t: S('هدف 25 د', '25m target'), op: 'target', mins: 25, sid: c.sid },
                     { t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
         }else{
@@ -222,7 +240,7 @@
         return;
       }
       if(c.op === 'break'){
-        var ab = deps.load().active;
+        var ab = deps.load().active, recBeforeBreak = recCountNow();
         if(ab && ab.type === 'break'){
           // never toggle a running break off while claiming to start one
           sayLang('الاستراحة شغالة أصلاً.', 'A break is already running.');
@@ -234,7 +252,8 @@
         if(a4 && a4.type === 'break'){
           if(c.mins) deps.setTarget(c.mins);
           var a5 = deps.load().active;
-          sayLang('بدأت استراحة' + (c.mins && a5 && a5.target === c.mins ? ' ' + c.mins + ' د' : ''),
+          sayLang(displacedNote(ab && ab.type === 'study' ? ab : null, recBeforeBreak) +
+                  'بدأت استراحة' + (c.mins && a5 && a5.target === c.mins ? ' ' + c.mins + ' د' : ''),
                   'Break started' + (c.mins && a5 && a5.target === c.mins ? ' for ' + c.mins + 'm' : ''));
           setChips([{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
         }else{
@@ -248,10 +267,12 @@
       if(c.op === 'review'){
         // F3: start the review session; announce only what re-reading the
         // store proves — a running timer on that lesson, marked as review.
+        var beforeRev = deps.load().active, recBeforeRev = recCountNow();
         if(startReview && c.sid && c.lid) startReview(c.sid, c.lid);
         var a6 = deps.load().active;
         if(a6 && a6.type === 'study' && a6.sid === c.sid && a6.lid === c.lid && a6.rev === 1){
-          sayLang('بدأت مراجعة ' + deps.subjectName(deps.load(), c.sid),
+          sayLang(displacedNote(beforeRev && !(beforeRev.type === 'study' && beforeRev.sid === c.sid && beforeRev.lid === c.lid) ? beforeRev : null, recBeforeRev) +
+                  'بدأت مراجعة ' + deps.subjectName(deps.load(), c.sid),
                   'Started the review for ' + deps.subjectName(deps.load(), c.sid));
           setChips([{ t: S('إيقاف وحفظ', 'Stop & save'), op: 'stop' }]);
         }else{
@@ -334,7 +355,10 @@
                   { t: S('اقترح خطة', 'Suggest a plan'), op: 'ask', q: 'اقترح خطة' },
                   { t: S('ازاي أحفظ أسرع؟', 'How do I remember faster?'), op: 'ask', q: 'ازاي احفظ اسرع؟' }]);
       }
-      ctx.period = null; ctx.subject = null; ctx.intent = null; ctx.turns = 0;
+      // AS-18: the transcript and last chips survive closing the sheet, so
+      // the context must survive too — a follow-up after reopening keeps
+      // its period/subject/intent instead of silently starting over.
+      // (First open already starts from the empty ctx above.)
     });
     document.addEventListener('mzk-lang', function(){ try{ replayBot(); }catch(e){} });
     var sendBtn = document.getElementById('botSend');

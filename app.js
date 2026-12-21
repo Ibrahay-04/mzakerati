@@ -78,7 +78,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.28';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.29';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -14010,6 +14010,71 @@
       });
     });
 
+    /* ---- Batch 3 (v24.8.29): offline assistant ---- */
+
+    // AS-15: every number in these answers traces to a derivation, and a
+    // value with several sources lists them all.
+    step(function(){
+      var now = new Date(2026, 11, 19, 23, 30).getTime();
+      var cases = [
+        { q: 'توزيع المواد', fx: 'F1' },
+        { q: 'امتى اقرب امتحان؟', fx: 'F14' },
+        { q: 'هدف رياضيات كام؟', fx: 'F1' }
+      ];
+      var untraced = [], multi = false;
+      cases.forEach(function(c){
+        rev++; accCacheClear();
+        var st = botFx(c.fx, now);
+        var r = botAnswer(c.q, st, now, {});
+        var prov = BOT && BOT.provenance ? BOT.provenance(r, st, now) : [];
+        prov.forEach(function(x){
+          if(!x.src) untraced.push(c.q + ':' + x.value);
+          if(x.sources && x.sources.length > 1) multi = true;
+        });
+      });
+      add('b3-provenance-traced', untraced.length === 0 && multi,
+        'untraced: ' + (untraced.join(', ') || 'none') + ', multi-source value listed: ' + multi);
+    });
+
+    // AS-8: the night belongs to the evening it started on.
+    step(function(){
+      var now = new Date(2026, 11, 19, 23, 30).getTime();
+      rev++; accCacheClear();
+      var st = botFx('F7', now);
+      var y = botPlain(botAnswer('ذاكرت رياضيات بالليل امبارح؟', st, now, {}), false);
+      rev++; accCacheClear();
+      var t = botPlain(botAnswer('ذاكرت رياضيات بالليل النهارده؟', st, now, {}), false);
+      add('b3-night-attribution', y.indexOf('2س') > -1 && t.indexOf('مفيش') > -1,
+        'yesterday night: ' + y.slice(0, 60) + ' | today night: ' + t.slice(0, 60));
+    });
+
+    // AS-1: elliptical follow-ups advance; the previous intent is honoured.
+    step(function(){
+      var now = new Date(2026, 11, 19, 23, 30).getTime();
+      function seq(qs, fx){
+        rev++; accCacheClear();
+        var st = botFx(fx || 'F1', now);
+        var ctx = { period: null, subject: null, intent: null, turns: 0 }, last = null;
+        qs.forEach(function(q){
+          rev++; accCacheClear();
+          last = botAnswer(q, st, now, ctx);
+          ctx = { period: BOT.windowFor(last.slots, st, now),
+                  subject: last.slots ? last.slots.subject : null,
+                  intent: last.intent, turns: ctx.turns + 1 };
+        });
+        return last;
+      }
+      var wk = seq(['ذاكرت قد ايه الاسبوع ده؟', 'واللي فات؟']);
+      var les = seq(['خلصت كام درس فيزياء؟', 'واللي فاضل؟'], 'F12');
+      var ex = seq(['امتى اقرب امتحان؟', 'وفاضل قد ايه؟'], 'F14');
+      add('b3-context-followups',
+        wk.intent === 'total' && wk.slots.offset === -1 &&
+        botPlain(wk, false).indexOf('7س 55د') > -1 &&
+        les.intent === 'lessons-remaining' &&
+        ex.intent === 'exam-next' && botPlain(ex, false).indexOf('فاضل 7 أيام') > -1,
+        'week follow-up ' + wk.intent + ':' + wk.slots.offset + ', lessons ' + les.intent + ', exam ' + ex.intent);
+    });
+
     return chain;
   }
 
@@ -15457,7 +15522,7 @@
       // must declare intent, period and subject (null included) and the exact
       // chips; a missing field, an unknown fixture, or any xfail is a failure.
       var now = new Date(2026, 11, 19, 23, 30).getTime(), pass = 0, fails = [];
-      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1, F12: 1, F13: 1, F14: 1 };   // F1: F14 carries exams
+      var KNOWN_FX = { F1: 1, F2: 1, F3: 1, F4: 1, F5: 1, F6: 1, F7: 1, F8: 1, F9: 1, F10: 1, F11: 1, F12: 1, F13: 1, F14: 1, F15: 1 };   // F1: F14 carries exams
       function has(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
       function checkTurn(t, r, label){
         var bad = [];
@@ -16056,6 +16121,7 @@
       getSesDay: function(){ return sesDay; }, getSesOverlap: function(){ return sesOverlap; },
       bumpRev: function(){ rev++; accCacheClear(); },
       botAnswer: function(q, st, now, ctx){ return botAnswer(q, st || load(), now || Date.now(), ctx || {}); },
+      botProvenance: function(r, st, now){ return BOT && BOT.provenance ? BOT.provenance(r, st || load(), now || Date.now()) : []; },
       botPlain: botPlain, botHtml: botHtml, botCorpus: BOT_CORPUS, botFx: botFx, botPeriod: botPeriod,
       botKnowledge: botKnowledge, methods: BOT_METHODS,
       // U-15: the intent table's coverage, so a check can prove every keyword
