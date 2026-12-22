@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.33';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.34';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -1594,9 +1594,33 @@
             if(out.active){
               var aa = out.active, activeOk = aa && typeof aa === 'object' &&
                 (aa.type === 'study' || aa.type === 'break') &&
-                typeof aa.s === 'number' && isFinite(aa.s) && aa.s > 946684800000 && aa.s <= nowMs + 60000 &&
+                typeof aa.s === 'number' && isFinite(aa.s) && aa.s > 946684800000 &&
                 (aa.sid === null || aa.sid === undefined || typeof aa.sid === 'string');
               if(!activeOk){ out.active = null; quarantine.push(['meta-active', null]); }
+              // Cloud D-01: a timer starting in the future means the device
+              // clock moved backwards, not corruption. Keep it untouched and
+              // say so; quarantining it deleted the sitting permanently.
+              else if(aa.s > nowMs + 60000){
+                try{ showToast('ساعة الجهاز شكلها متأخرة عن بداية المؤقّت — المؤقّت محفوظ زي ما هو، ظبّط الساعة'); }catch(e){}
+                var cleanFuture = { type: aa.type, sid: aa.sid || null, s: Math.round(aa.s) };
+                if(typeof aa.note === 'string' && aa.note.trim()) cleanFuture.note = aa.note.trim().slice(0, 40);
+                var tgF = STORAGE.numOrNull(aa.target, 1, 600);
+                if(tgF) cleanFuture.target = tgF;
+                if(aa.targetHit === true) cleanFuture.targetHit = true;
+                var auF = STORAGE.numStamp(aa.upd, 0); if(auF) cleanFuture.upd = auF;
+                if(aa.type === 'study' && typeof aa.lid === 'string' && aa.lid && aa.lid.length <= 24) cleanFuture.lid = aa.lid;
+                if(aa.type === 'study' && cleanFuture.lid && aa.rev === 1) cleanFuture.rev = 1;
+                if(aa.type === 'break'){
+                  if(typeof aa.rlid === 'string' && aa.rlid && aa.rlid.length <= 24) cleanFuture.rlid = aa.rlid;
+                  if(typeof aa.rnote === 'string' && aa.rnote.trim()) cleanFuture.rnote = aa.rnote.trim().slice(0, 40);
+                  var rtgF = STORAGE.numOrNull(aa.rtarget, 1, 600);
+                  if(rtgF) cleanFuture.rtarget = rtgF;
+                  if(cleanFuture.rlid && aa.rrev === 1) cleanFuture.rrev = 1;
+                }
+                if(typeof aa.iid === 'string' && aa.iid && aa.iid.length <= 24) cleanFuture.iid = aa.iid;
+                else cleanFuture.iid = ('l' + Math.round(aa.s).toString(36) + (aa.sid || '')).slice(0, 24);
+                out.active = cleanFuture;
+              }
               else{
                 var cleanActive = { type: aa.type, sid: aa.sid || null, s: Math.round(aa.s) };
                 if(typeof aa.note === 'string' && aa.note.trim()) cleanActive.note = aa.note.trim().slice(0, 40);
@@ -2707,7 +2731,7 @@
         var legacy = legacyParse();
         var src = null;
         if(old && typeof old === 'object'){
-          var full = STORAGE.normalize(old);
+          var full = STORAGE.normalize(old, { keepFuture: true });
           if(full && full.newer){ readOnlyNewer = true; return { newer: true }; }
           var norm = full ? full.state : null;
           // v15 recovery: a blank stored record with a full legacy key is a
@@ -2785,7 +2809,7 @@
       });
       pendingClosed = pendingClosedList[pendingClosedList.length - 1] || null;
       // the mirror has no history yet: totals stay 0 until IndexedDB answers
-      return STORAGE.normalizeState(partial);
+      return STORAGE.normalizeState(partial, { keepFuture: true });
     }catch(e){ return null; }
   }
 
@@ -2800,7 +2824,7 @@
       if(raw === null) return null;
       var parsed = JSON.parse(raw);
       absorbFallbackMeta(parsed);
-      var norm = STORAGE.normalizeState(parsed);
+      var norm = STORAGE.normalizeState(parsed, { keepFuture: true });
       return norm ? applyTombstones(norm) : norm;
     }catch(e){ return null; }
   }
@@ -2843,7 +2867,7 @@
     try{ migrated = !!localStorage.getItem(MIGRATED_KEY); }catch(e){}
     // A pre-migration legacy key is migrateV1ToV2's job, not a fallback payload.
     if(!migrated && !meta.tomb && !meta.epoch) return null;
-    var fb = STORAGE.normalizeState(parsed);
+    var fb = STORAGE.normalizeState(parsed, { keepFuture: true });
     if(!fb) return null;
     var idbEpoch = epochStored || 0;
     // DI-6: a payload stamped before a replace is pre-replace history.
@@ -3019,7 +3043,7 @@
     var out, prevRaw = null, prev = null;
     try{
       var raw = localStorage.getItem(KEY);
-      if(raw !== null){ prevRaw = JSON.parse(raw); prev = STORAGE.normalizeState(prevRaw); }
+      if(raw !== null){ prevRaw = JSON.parse(raw); prev = STORAGE.normalizeState(prevRaw, { keepFuture: true }); }
     }catch(e){ prev = null; prevRaw = null; }
     var prevMeta = fallbackMetaOf(prevRaw);
     var wasReplace = !!(replaceNextWrite && replaceNextWrite.state === st);   // DI-14: bound to this state only
@@ -3539,7 +3563,7 @@
     if(key === null) return Promise.resolve(false);
     return STORAGE.dbGet('snapshots', key).then(function(rec){
       if(!rec || rec.__error || !rec.state) return false;
-      var st = STORAGE.normalizeState(rec.state);
+      var st = STORAGE.normalizeState(rec.state, { keepFuture: true });
       if(!st) return false;
       // R1.5: a pre-restore snapshot that did not land is not a safety net, and
       // a null flush was read as success. The restore asks first, like every
@@ -3775,7 +3799,7 @@
   // it is the mirror (subjects + live timer); after, it is the real object.
   function load(){
     if(store) return store;
-    store = mirrorRead() || (mem && STORAGE.normalize(mem)) || STORAGE.emptyState();
+    store = mirrorRead() || (mem && STORAGE.normalizeState(mem, { keepFuture: true })) || STORAGE.emptyState();
     lastActiveS = (store.active && store.active.s) || 0;
     return store;
   }
@@ -10596,7 +10620,7 @@
   }
   function exportBody(){
     var raw = state || STORAGE.emptyState();
-    var st = STORAGE.normalizeState(raw) || raw;
+    var st = STORAGE.normalizeState(raw, { keepFuture: true }) || raw;   // Cloud D-02: export every stored record
     var cleanSettings = settingsFromBackup(settingsCopy());
     cleanSettings.v = 1;
     if(cleanSettings.migrated === undefined) cleanSettings.migrated = 1;
@@ -16019,6 +16043,22 @@
       var sorted = order.slice().sort(function(a, b){ return a - b; });
       add('STORAGE.normalize-dedupe', ids.length === 3 && Object.keys(uniq).length === 3 && dEq(order, sorted),
         ids.length + ' records, ' + Object.keys(uniq).length + ' distinct ids, insertion order kept');
+    })();
+
+    // --- Cloud D-01/D-02: own data survives a backwards clock; foreign stays strict ---
+    (function(){
+      var now = Date.now();
+      var fx = { v: SCHEMA, subjects: [{ id: 'n1', name: 'رياضيات', color: '#D2AE62', archived: false }],
+        sessions: [{ id: 'f1', sid: 'n1', s: now + 3 * DAY, e: now + 3 * DAY + HOUR, upd: now }],
+        breaks: [], active: { type: 'study', sid: 'n1', s: now + 5 * 60000, upd: now } };
+      var strict = STORAGE.normalize(fx);
+      var kept = STORAGE.normalize(fx, { keepFuture: true });
+      var ok = strict.state.sessions.length === 0 && !strict.state.active &&
+        kept.state.sessions.length === 1 && !!kept.state.active &&
+        kept.state.active.s === now + 5 * 60000;
+      add('cloud-clock-keep-future', ok,
+        'strict: ' + strict.state.sessions.length + ' session(s), active ' + !!strict.state.active +
+        '; keepFuture: ' + kept.state.sessions.length + ' session(s), active ' + !!kept.state.active);
     })();
 
     // --- merge-union: two states, disjoint ids, one colliding ---

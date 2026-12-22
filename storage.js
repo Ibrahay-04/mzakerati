@@ -249,7 +249,12 @@
       if(dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
       return dt.getTime();
     }
-    function normalize(raw){
+    function normalize(raw, opts){
+      // Cloud D-01/D-02: opts.keepFuture is for this device's own stored
+      // data and its export. A clock set backwards must not turn the
+      // user's own timer/records into corruption. Foreign files (import
+      // verification) keep the strict future filter.
+      var keepFuture = !!(opts && opts.keepFuture);
       S.normalizeCalls++;
       var report = {
         kept: { subjects: 0, sessions: 0, breaks: 0, lessons: 0, exams: 0 },
@@ -439,13 +444,13 @@
           var en = typeof t.e === 'number' && isFinite(t.e) ? Math.round(t.e) : null;
           if(st === null || en === null){ report.dropped.badShape++; continue; }
           if(st < 946684800000){ report.dropped.before2000++; continue; }   // before 2000: a broken clock
-          if(st > now + deps.DAY){ report.dropped.future++; continue; }          // in the future
+          if(!keepFuture && st > now + deps.DAY){ report.dropped.future++; continue; }   // in the future
           if(en <= st){ report.dropped.endBeforeStart++; continue; }
           if(en - st > deps.MAX_KEEP){ report.dropped.tooLong++; continue; }
           // A10: a record that ends after the device's clock is not a record of
           // something that happened. It was accepted, and it then sat in every
           // total until that date arrived.
-          if(en > now + deps.DAY){ report.dropped.future++; continue; }
+          if(!keepFuture && en > now + deps.DAY){ report.dropped.future++; continue; }
           var sid = knownSid(t.sid);
           if(!sid){
             if(allowNullSid) sid = null;                 // a general break has no subject
@@ -647,7 +652,7 @@
         var a = raw.active;
         var at = (a.type === 'break') ? 'break' : 'study';
         var as = typeof a.s === 'number' && isFinite(a.s) ? Math.round(a.s) : null;
-        if(as !== null && as > 946684800000 && as <= now + 60000){
+        if(as !== null && as > 946684800000 && (keepFuture || as <= now + 60000)){
           var asid = knownSid(a.sid);
           var live = null;
           // D-09: a running timer whose subject was deleted is the same case as
@@ -707,8 +712,8 @@
       if(srcVer < deps.SCHEMA) st = migrateState(st, srcVer);
       return { state: st, report: report };
     }
-    function normalizeState(raw){
-      var r = normalize(raw);
+    function normalizeState(raw, opts){
+      var r = normalize(raw, opts);
       return r ? r.state : null;
     }
     function migrateState(st, fromVersion){
