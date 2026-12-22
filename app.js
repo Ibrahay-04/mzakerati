@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.34';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.35';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -11905,6 +11905,26 @@
         absorbTomb(tombStored);
         res.state = applyTombstones(res.state);
         pendingClosedList = []; pendingClosed = null;
+      }else if(store && !mutatedBeforeHydrate){
+        // Cloud D-03: a change followed by an immediate reload/kill inside
+        // the 140ms persist debounce was lost: save() wrote the mirror
+        // synchronously, but boot discarded it for the older disk state
+        // (only pendingClosed survived). Merge the mirror's subjects,
+        // lessons, exams and active timer into the disk state here.
+        // mergeStates is upd-gated and tombstone-aware, and clearedAt
+        // keeps a stopped timer stopped, so a stale mirror cannot undo
+        // another tab's newer edit, delete or clear. Sessions/breaks are
+        // not in the mirror (pendingClosed below carries just-closed
+        // ones), so an edit to an old session inside the window can
+        // still be lost — that residue is documented, not hidden.
+        var mirrorPart = { v: SCHEMA, subjects: store.subjects || [], sessions: [], breaks: [],
+          lessons: store.lessons || [], exams: store.exams || [],
+          active: store.active || null, clearedAt: store.clearedAt || 0 };
+        var mergedMirror = mergeStates(mirrorPart, res.state);
+        if(stateSig(mergedMirror) !== stateSig(res.state)){
+          res.state = mergedMirror;
+          deferredPersist = true;
+        }
       }else if(mutatedBeforeHydrate && store){
         // A04: a tap that landed inside the hydration window used to keep only
         // its live timer; a session stopped in that window was dropped when the
@@ -16059,6 +16079,27 @@
       add('cloud-clock-keep-future', ok,
         'strict: ' + strict.state.sessions.length + ' session(s), active ' + !!strict.state.active +
         '; keepFuture: ' + kept.state.sessions.length + ' session(s), active ' + !!kept.state.active);
+    })();
+
+    // --- Cloud D-03: mirror merge at boot is upd/tombstone/clear gated ---
+    (function(){
+      var now = Date.now();
+      var disk = { v: SCHEMA, subjects: [{ id: 's1', name: 'قديم', color: '#D2AE62', archived: false, upd: now - 10000 }],
+        sessions: [], breaks: [], lessons: [], exams: [], active: null, clearedAt: now - 5000 };
+      var mirror = { v: SCHEMA, subjects: [{ id: 's1', name: 'جديد', color: '#D2AE62', archived: false, upd: now },
+          { id: 's2', name: 'مضافة', color: '#7FB3E8', archived: false, upd: now }],
+        sessions: [], breaks: [], lessons: [], exams: [],
+        active: { type: 'study', sid: 's2', s: now - 60000, upd: now - 60000 }, clearedAt: 0 };
+      var mg = mergeStates(mirror, disk);
+      var names = mg.subjects.map(function(x){ return x.name; }).sort().join(',');
+      // a timer cleared after it started must not come back from the mirror
+      var disk2 = { v: SCHEMA, subjects: disk.subjects, sessions: [], breaks: [], lessons: [], exams: [],
+        active: null, clearedAt: now };
+      var mg2 = mergeStates(mirror, disk2);
+      var ok = names === 'جديد,مضافة' && !!mg.active && !mg2.active;
+      add('cloud-mirror-boot-merge', ok,
+        'subjects after merge: ' + names + ', timer kept: ' + !!mg.active +
+        ', cleared timer stays cleared: ' + !mg2.active);
     })();
 
     // --- merge-union: two states, disjoint ids, one colliding ---
