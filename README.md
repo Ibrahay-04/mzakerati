@@ -156,9 +156,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.32** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.33** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which proves purity by hashing the real stores' content before and after (snapshot bodies are compared by key plus their metadata rows, not re-read whole); the same run puts the assistant through its 270-case corpus. Checks that cannot assert on the current device report **skip**, never a vacuous pass.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (223 lines, 19,686 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,735 lines, 967,733 bytes), `assistant.js` (4,735 lines, 360,391 bytes), `storage.js` (871 lines, 46,889 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,053 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,735 lines, 967,733 bytes), `assistant.js` (4,735 lines, 360,391 bytes), `storage.js` (871 lines, 46,889 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -182,7 +182,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.32. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.33. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -196,7 +196,7 @@ Read these in this order and the rest follows. The structure below is the one th
 
 | File | Size | What it owns |
 | --- | --- | --- |
-| `index.html` | 223 lines (19,686 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
+| `index.html` | 227 lines (20,053 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
 | `styles.css` | 1,646 lines (102,595 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
 | `app.js` | 17,735 lines (967,733 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 106 lines (4,374 bytes) | Service-worker registration and the update bar. |
@@ -333,7 +333,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.32**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.33**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.33: no fallback flash on load or refresh
+
+- Cache `mzakerati-v24.8.33`: the static Arabic fallback inside `#app` (the «مذاكرتي بيفتح…» explanation shown if a module never arrives) is now invisible for the first second and fades in only if the first render has not replaced it by then, so a normal load or refresh no longer flashes that text for a fraction of a second. The fallback text, its never-clear-site-data warning and the `noscript` message are unchanged; the delay is a small inline style block in `index.html`, so it still applies if `styles.css` itself is the file that fails. Corpus unchanged at 270. DB v4, schema/canon 5 and statistics definitions unchanged; old backups still import.
 
 ### v24.8.32: performance at cap, diagnostics honesty and README truth (audit of v24.8.26, batch 6 of 6)
 

@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.32';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.33';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson

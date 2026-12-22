@@ -49,13 +49,17 @@
 <meta name="apple-mobile-web-app-title" content="مذاكرتي">
 <title>مذاكرتي</title>
 <link rel="stylesheet" href="./styles.css">
+<!-- v24.8.33: keep the static fallback below invisible for the first
+     second so a normal load/refresh does not flash it before the first
+     render replaces it; if a module never arrives it fades in and stays. -->
+<style>.bootFallback{opacity:0;animation:bootFallbackIn .3s ease 1s forwards}@keyframes bootFallbackIn{to{opacity:1}}</style>
 </head>
 <body>
 <div id="app" role="main"><!-- UI-20: static fallback, replaced by the first render. If app.js
      (or a module it needs) never arrives, this legible Arabic explanation
      with inline styles is what shows instead of a blank page and a dead
      assistant button. Never advise clearing site data: it erases history. -->
-<div role="alert" style="max-width:32rem;margin:18vh auto;padding:0 1.4rem;background:#0F1114;color:#f4efe6;text-align:center;line-height:1.9;font-family:sans-serif">
+<div class="bootFallback" role="alert" style="max-width:32rem;margin:18vh auto;padding:0 1.4rem;background:#0F1114;color:#f4efe6;text-align:center;line-height:1.9;font-family:sans-serif">
 <h1 style="font-size:1.15rem;margin:0 0 .7rem">مذاكرتي بيفتح…</h1>
 <p style="margin:0">لو الشاشة دي فضلت موجودة، يبقى ملف من ملفات التطبيق موصلش. اتأكد إن النت شغال وحدّث الصفحة.</p>
 <p style="margin:.8rem 0 0;font-weight:700">متامسحش بيانات الموقع ولا بيانات التصفح: ده هيمسح تاريخ مذاكرتك المحفوظ على الجهاز.</p>
