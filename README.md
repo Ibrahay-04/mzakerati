@@ -156,9 +156,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.35** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
-- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which proves purity by hashing the real stores' content before and after (snapshot bodies are compared by key plus their metadata rows, not re-read whole); the same run puts the assistant through its 270-case corpus. Checks that cannot assert on the current device report **skip**, never a vacuous pass.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,053 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,816 lines, 973,500 bytes), `assistant.js` (4,735 lines, 360,391 bytes), `storage.js` (876 lines, 47,269 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **This build is v24.8.36** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which proves purity by hashing the real stores' content before and after (snapshot bodies are compared by key plus their metadata rows, not re-read whole); the same run puts the assistant through its 279-case corpus. Checks that cannot assert on the current device report **skip**, never a vacuous pass.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,053 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,816 lines, 973,500 bytes), `assistant.js` (4,821 lines, 369,207 bytes), `storage.js` (876 lines, 47,269 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -182,7 +182,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.35 Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.36. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -203,7 +203,7 @@ Read these in this order and the rest follows. The structure below is the one th
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
 | `storage.js` | 876 lines (47,269 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
 | `ui.js` | 390 lines (21,958 bytes) | `window.MZK_UI_FACTORY()`: the assistant sheet wiring, messages, chips, input and transcript replay. |
-| `assistant.js` | 4,735 lines (360,391 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
+| `assistant.js` | 4,821 lines (369,207 bytes) | `window.MZK_ASSIST_FACTORY(deps)`: the assistant, as a pure function of a state snapshot. No DOM, no storage, no network. |
 | `sw.js` | 199 lines (9,185 bytes) | The precache list, cache-first navigation and assets from the current version's cache only, and the cache name. |
 | `manifest.webmanifest` | 33 lines (1,286 bytes) | Install metadata, the statistics shortcut, splash colours, and the install screenshot below. |
 | `screenshot-home.png` | 132,632 bytes | The manifest install screenshot (390×844). Deliberately not precached: the offline shell does not need it. |
@@ -297,7 +297,7 @@ Two engines answer, and the ownership is declared rather than implied:
 - One intent is split by reading: `total` over all time belongs to `new` as `total:all`, and `total` over a named period stays on `legacy`.
 - Every reply carries `r.engine`, so any answer can be traced to the engine that produced it.
 
-`BOT_CORPUS` holds 270 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins, lid?, q?}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
+`BOT_CORPUS` holds 279 cases. Every case — and every turn of a sequence — declares intent, period, subject (null asserts none) and the exact chips as `{op, sid, mins, lid?, q?}`, plus the fixture it runs against; most cases also declare facts the answer must contain. The diagnostics' `assistant-corpus` check runs it at a fixed Saturday 23:30 and prints the count; a missing field, an unknown fixture, or any xfail fails the check.
 
 ### Diagnostics and safe mode
 
@@ -333,7 +333,13 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.35**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.36**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.36: assistant: exclusion, unknown subjects, relative periods, follow-up
+
+
+
+- Cache `mzakerati-v24.8.36`: «من غير رياضيات ولا فيزياء» now excludes and names every named subject, not only the first; an excluded or asked subject that does not exist («تاريخ» with no such subject) is answered honestly with the subjects that do exist instead of the all-subjects total, and «كيمياء» matches an existing «كيميا»; «من 3 ايام» clarifies however many filler words surround it, «من اسبوع/شهر/شهرين» clarifies instead of silently answering the current week/month («الشهرين اللي فاتوا» unchanged), and «واللي قبله؟» after «امبارح» moves to the day before instead of repeating yesterday. Corpus 270 to 279 cases, all passing in the Node harness (Africa/Cairo). DB v4, schema/canon 5 unchanged; old backups still import.
 
 ### v24.8.35: durability: an immediate reload no longer loses the last change
 
@@ -443,7 +449,6 @@ Latest release **v24.8.35**. The v24.8.x and v24.7 releases are open; v24.6.9 an
 - One subject matcher for total, count, goal, start and trend: two-letter names, «رياضيات» finding «الرياضيات», the longest name winning, and numbered subjects resolving exactly, with ambiguity chips carrying the subject id instead of re-asking by name. Conversation context comes from the reply's slots exactly, so a general question clears the subject and dated answers keep their window.
 - The plan honours the general weekly goal, an achieved goal says so and suggests rest instead of more minutes, a new subject's session length is labelled a default, rest is counted between sessions from one source, a horizon longer than the week explains how the weekly goal renews, projection uses the actual rate including today and answers yes or no, «وقف» during a break names the break, and sleep guidance is reachable without inventing sleep data.
 - One statistics definition inside the assistant: minutes clipped to the window, count by start, average over overlapping sessions, longest as the longest clipped contribution, the running session counted and future records never «last time». Empty stores say no data instead of inventing a weekday or a percentage, ties name everyone tied, trend respects subject and period, distribution rows reconcile with the total (archived marked, the rest in «أخرى», percentages shown), the streak break is the first missed day, «اكبر فجوه» answers, and tags/records respect and label their window. Aligning the statistics screen and rollup to the same definitions is the next round (S3).
-- Chips verify their effect before announcing it, a plan chip with no subject asks for one, a break chip never stops a running break, typed text survives a failed reply, placeholder marking cannot collide with literal user text, and provenance is built only when asked. The corpus is 160 cases, each asserting intent, period, subject and exact chips, with fixtures for archived subjects, empty stores, midnight crossing, ties, numbered subjects and dated history.
 
 ### v24.8.12: diagnostics cannot harm live data, and every write shares one queue
 
@@ -464,7 +469,6 @@ Latest release **v24.8.35**. The v24.8.x and v24.7 releases are open; v24.6.9 an
 ### v24.8.9: one definition per figure, and names that cannot break the markup
 
 - Cache `mzakerati-v24.8.9`: the assistant answers the question's own window and subject everywhere — «اطول جلسه في رياضيات» is about رياضيات, «كام مره ذاكرت النهارده؟» is a count and not a total, «ايه ترند المذاكرة؟» reaches the trend, and «اسوا يوم» reaches the smallest day. The trend and the projection count their days the same way the plan does.
-- A subject name that is also markup can no longer break a reply: names are marked in one pass with placeholders and the longest name wins, so a subject called «span» or «data-raw» is text and the HTML stays well-formed (new check `bot-mark-names`). A renderer that throws now shows the answer as plain text and records the error instead of losing the question.
 - The assistant corpus is 121 cases and every one of them asserts intent, period and subject, not only the words in the answer.
 
 ### v24.8.8: the plan spends a weekly goal inside the week, and the start hour is one pass
