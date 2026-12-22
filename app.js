@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.36';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.37';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -12693,7 +12693,7 @@
       var fx = STORAGE.emptyState();
       fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 },
         { id: 's2', name: 'كيميا', color: '#4FB39B', goal: null, weeklyGoal: null, archived: true, upd: 1 }];
-      var base = midnight(Date.now());
+      var base = addDays(midnight(Date.now()), -1);   // Cloud T-02: yesterday, never future
       fx.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, upd: 1 }];
       return scratch(function(){
         return seed(fx).then(function(){
@@ -12706,7 +12706,7 @@
               if(!(rows[i].tabIndex >= 0)) noTab++;
               var r = rows[i].getBoundingClientRect();
               if(r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight){
-                var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                var hit = diagHit(r.left + r.width / 2, r.top + r.height / 2);
                 if(!hit || (hit !== rows[i] && !rows[i].contains(hit))){
                   noHit++;
                   blockers.push(hit ? hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') +
@@ -13061,7 +13061,7 @@
       return scratch(function(){
         var fx = STORAGE.emptyState();
         fx.subjects = [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }];
-        var base = midnight(Date.now());
+        var base = addDays(midnight(Date.now()), -1);   // Cloud T-02: never future
         fx.sessions = [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 9 * HOUR, upd: 1 },
                        { id: 'r2', sid: 's1', s: addDays(base, -1) + 8 * HOUR, e: addDays(base, -1) + 9 * HOUR, upd: 1 }];
         return seed(fx).then(function(){
@@ -13081,6 +13081,11 @@
 
     // V18-22: going back and forth between two screens does not pile up history.
     step(function(){
+      // Cloud T-03: normalize first — a leftover sheet entry from an
+      // earlier check popping mid-cycle read as depth loss (1 -> 0).
+      closeSheet(true);
+      if(histTop() && histTop().kind === 'sheet') popOwnHistory();
+      return new Promise(function(res){ setTimeout(res, 250); }).then(function(){
       var h0 = history.length;
       screen = 'home'; refreshScreen();
       var painted = [];
@@ -13102,6 +13107,7 @@
           'histDepth ' + d0 + ' -> ' + histDepth + ' across two Home->Sessions->back cycles (history.length ' +
           h0 + ' -> ' + h2 + '), painted ' + painted.join('/'));
         screen = 'home'; refreshScreen();
+      });
       });
     });
 
@@ -13981,9 +13987,9 @@
                   body4.integrity = 'sha256-' + hex4;
                   return verifyImport(body4).then(function(oldOk){
                     add('f2-backup-canon5',
-                      chunked === sync && good.ok === true && bad.ok === false &&
+                      (Array.isArray(chunked) ? chunked.join('') : chunked) === sync && good.ok === true && bad.ok === false &&
                       downRes.ok === false && oldOk.ok === true,
-                      'chunked==sync: ' + (chunked === sync) + ', canon5 verifies: ' + good.ok +
+                      'chunked==sync: ' + ((Array.isArray(chunked) ? chunked.join('') : chunked) === sync) + ', canon5 verifies: ' + good.ok +
                       ', tampered lesson refused: ' + !bad.ok + ', downgrade to 4 refused: ' + !downRes.ok +
                       ', canon4 file still verifies: ' + oldOk.ok);
                   });
@@ -14357,9 +14363,9 @@
                       bodyB.integrity = 'sha256-' + hexB;
                       return verifyImport(bodyB).then(function(stageB){
                         add('f1-backup-canon5-exams',
-                          chunked === sync && good.ok === true && tDate && tTitle && tTarget &&
+                          (Array.isArray(chunked) ? chunked.join('') : chunked) === sync && good.ok === true && tDate && tTitle && tTarget &&
                             tCount && stageB.ok === true,
-                          'chunked==sync: ' + (chunked === sync) + ', canon5 with exams verifies: ' + good.ok +
+                          'chunked==sync: ' + ((Array.isArray(chunked) ? chunked.join('') : chunked) === sync) + ', canon5 with exams verifies: ' + good.ok +
                           ', tampered date/title/target/count refused: ' +
                           [tDate, tTitle, tTarget, tCount].join('/') +
                           ', Stage-B exams:[] schema-4 file imports: ' + stageB.ok);
@@ -15492,10 +15498,13 @@
     step(function(){
       var ids = ['shLessons', 'shExams', 'shExamEdit', 'shReviews'];
       var checked = 0, bad = [];
-      for(var i = 0; i < ids.length; i++){
-        var sh = document.getElementById(ids[i]);
-        if(!sh) continue;
+      var chain = Promise.resolve();
+      ids.forEach(function(id){ chain = chain.then(function(){
+        var sh = document.getElementById(id);
+        if(!sh) return null;
         openSheet(sh);
+        // Cloud T-03: let the sheet animation finish before hit-testing.
+        return new Promise(function(res){ setTimeout(res, 350); }).then(function(){
         var list = sh.querySelectorAll('button,input,textarea');
         for(var j = 0; j < list.length; j++){
           var el = list[j];
@@ -15504,22 +15513,25 @@
           if(r.width < 43.5 || r.height < 43.5){
             // a pseudo hit area may still cover it: hit-test the 44 box
             var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-            var hit = document.elementFromPoint(cx, Math.max(0, cy - 21));
-            var hit2 = document.elementFromPoint(cx, cy + 21);
+            var hit = diagHit(cx, Math.max(0, cy - 21));
+            var hit2 = diagHit(cx, cy + 21);
             checked++;
             if(!(hit === el || el.contains(hit)) && !(hit2 === el || el.contains(hit2)))
-              bad.push(ids[i] + ' ' + (el.id || el.className) + ' ' +
+              bad.push(id + ' ' + (el.id || el.className) + ' ' +
                 Math.round(r.width) + 'x' + Math.round(r.height));
           }else checked++;
         }
         closeSheet(true);
-      }
+        });
+      }); });
+      return chain.then(function(){
       if(histTop() && histTop().kind === 'sheet') popOwnHistory();
       return new Promise(function(res){ setTimeout(res, 200); }).then(function(){
         add('b5-hit-areas-sheets', checked > 0 && bad.length === 0,
           checked + ' controls in lessons/exams/exam-edit/reviews sheets, unhit: ' +
           (bad.length ? bad.slice(0, 4).join(' / ') : 'none'));
         screen = 'home'; refreshScreen();
+      });
       });
     });
 
@@ -15754,6 +15766,17 @@
     return chain;
   }
 
+  // Cloud T-03: hit tests must see the real controls, not the diagnostics
+  // lock overlay that covers the screen for the whole run. The overlay
+  // keeps blocking the user; only the synchronous hit test looks past it.
+  function diagHit(x, y){
+    var ov = document.getElementById('diagLockOverlay');
+    var prev = ov ? ov.style.pointerEvents : '';
+    if(ov) ov.style.pointerEvents = 'none';
+    var hit = document.elementFromPoint(x, y);
+    if(ov) ov.style.pointerEvents = prev;
+    return hit;
+  }
   function runDiagnosticsInner(){
     var out = [], chain = Promise.resolve();
     var savedRev = rev;
@@ -16726,7 +16749,7 @@
       var t = dayHeadText('الأربع 16 ديسمبر', 120 * 60000, 10 * 60000);
       var t2 = dayHeadText('الأربع 16 ديسمبر', 120 * 60000, 0);
       // v18 (V18-28): the rendered header, read out of the sessions screen.
-      var base = midnight(Date.now()), store0 = store, rev0 = rev;
+      var base = addDays(midnight(Date.now()), -1), store0 = store, rev0 = rev;   // Cloud T-02
       var fx = { v: SCHEMA, subjects: [{ id: 's1', name: 'رياضيات', color: '#D2AE62', goal: null, weeklyGoal: null, archived: false, upd: 1 }],
         sessions: [{ id: 'r1', sid: 's1', s: base + 8 * HOUR, e: base + 10 * HOUR, upd: 1 }],
         breaks: [{ id: 'k1', sid: 's1', s: base + 10 * HOUR, e: base + 10 * HOUR + 10 * 60000, upd: 1 }], active: null };
@@ -17503,7 +17526,20 @@
     // S1.1: a real pending edit lands first. Diagnostics never cancel it,
     // and every queued write drains before the scratch swap and again
     // before the real database is restored.
-    diagRunning = flushPersist().then(function(){ return drainQueues(); }).then(function(){
+    // Cloud R-01: never start against a half-read store. Wait (bounded)
+    // for boot hydration; if the read failed, say so instead of running.
+    diagRunning = new Promise(function(res){
+      var tries = 0;
+      (function poll(){
+        if(hydrated || readFailed) return res(hydrated);
+        if(++tries > 150) return res(false);
+        setTimeout(poll, 100);
+      })();
+    }).then(function(ok){
+      if(!ok) return { pass: 0, fail: 1, skip: 0, total: 1,
+        results: [{ name: 'diagnostics-hydration', ok: false, skip: false,
+          detail: 'boot hydration did not finish (readFailed=' + !!readFailed + '); diagnostics did not run against a half-read store' }] };
+      return flushPersist().then(function(){ return drainQueues(); }).then(function(){
       lsBefore = lsDump();
       // DI-7: kill-safety marker carrying the pre-run keys (see boot).
       try{ if(lsBefore) localStorage.setItem('study.diagLock', JSON.stringify(lsBefore)); }catch(e){}
@@ -17561,6 +17597,7 @@
       try{ localStorage.removeItem('study.diagLock'); }catch(e2){}
       if(globals0) diagRestoreGlobals(globals0);
       return { pass: 0, fail: 1, results: [{ name: 'diagnostics-crashed', ok: false, detail: String((e && e.message) || e) }] };
+    });
     });
     return diagRunning;
   }
