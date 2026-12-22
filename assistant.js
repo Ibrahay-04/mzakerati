@@ -179,6 +179,23 @@ window.MZK_ASSIST_FACTORY = function(deps){
     'تاريخ': ['history'], 'برمجه': ['programming', 'coding'], 'برمجة': ['programming', 'coding'], 'علوم': ['science']
   };
 
+  // Cloud A-02: common subject names the app may not have. Naming one that
+  // is not a subject here must be answered honestly, never with the
+  // all-subjects total dressed as that subject's time.
+  var B_KNOWN_SUBJ = ['كيمياء','كيميا','تاريخ','جغرافيا','فلسفه','منطق','احصاء','محاسبه','اقتصاد',
+    'قانون','طب','هندسه','برمجه','علوم','رياضيات','فيزياء','احياء','عربي','انجليزي','فرنساوي',
+    'الماني','جيولوجيا','نحو','بلاغه','ادب','حاسوب','كمبيوتر','تسويق','اداره','صيدله','تمريض'];
+  function bUnknownSubjWord(t, st){
+    var toks = botTokens(t);
+    var have = {};
+    ((st && st.subjects) || []).forEach(function(s){ have[botNorm(s.name)] = 1; });
+    if(have['كيميا']) have['كيمياء'] = 1;   // alias of an existing subject
+    for(var i = 0; i < toks.length; i++){
+      var w = bStripArt(toks[i].replace(/^[وفبل]/, ''));
+      if(B_KNOWN_SUBJ.indexOf(w) > -1 && !have[w]) return w;
+    }
+    return null;
+  }
   // S2.2: ONE subject matcher for every branch. A name matches as a whole
   // token sequence (article-insensitive, so «رياضيات» finds «الرياضيات»),
   // every part counts including a trailing number («فيزياء 1» is not
@@ -203,6 +220,9 @@ window.MZK_ASSIST_FACTORY = function(deps){
           if(!bTokEq(toks[j + k], parts[k])){ ok = false; break; }
         }
         if(ok){ at = j; break; }
+      }
+      if(at < 0 && nm === 'كيميا'){
+        for(j = 0; j < toks.length; j++) if(bTokEq(toks[j], 'كيمياء')){ at = j; parts = ['كيمياء']; break; }
       }
       if(at < 0){
         var ens = B_EN_SUBJ[nm] || B_EN_SUBJ[list[i].name] || null;
@@ -1583,7 +1603,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     }
     var ellip = false;
     if(!per && ctx && ctx.period && short){
-      if(bIn(t, ['اللي فات', 'واللي فات', 'الماضي', 'اللي فاتت', 'واللي فاتت']) && ctx.period.kind){
+      if(bIn(t, ['اللي فات', 'واللي فات', 'الماضي', 'اللي فاتت', 'واللي فاتت', 'اللي قبله', 'اللي قبلها', 'واللي قبله', 'واللي قبلها', 'قبله', 'قبلها']) && ctx.period.kind){
         per = bPrevWindow(ctx.period, st, now);
       }else{
         per = ctx.period;
@@ -1655,23 +1675,62 @@ window.MZK_ASSIST_FACTORY = function(deps){
       }
       return bRefuse(untrackedWhat);
     }
-    // AS-3: exclusion must never invert, and two named subjects sum (or
-    // break down) instead of silently answering the first one only.
-    var exclSub = null;
-    if(subs.length && bIn(t, ['من غير', 'ما عدا', 'ماعدا', 'عدا', 'بدون'])) exclSub = subs[0].sub;
-    if(exclSub && !bIn(t, ['ابدا', 'ابدأ', 'وقف', 'خطه', 'خطة'])){
-      var ew = per || { kind: 'day', offset: 0, from: deps.midnight(now), to: deps.addDays(deps.midnight(now), 1),
-        label: 'النهاردة', labelEn: 'today', basis: 'النهاردة' };
-      var eps2 = deps.periodStats(st, ew.from, ew.to, now);
-      var exclMs = Math.max(0, eps2.study.ms - (eps2.study.bySubj[exclSub.id] || 0));
-      r = bHead('total', ew.label + ' من غير ' + exclSub.name, ew.labelEn + ' without ' + exclSub.name,
-        deps.fmtDur(exclMs), enDur(exclMs), null, null);
-      bRow(r, 'كل المواد', 'All subjects', deps.fmtDur(eps2.study.ms), enDur(eps2.study.ms));
-      bRow(r, exclSub.name, exclSub.name, deps.fmtDur(eps2.study.bySubj[exclSub.id] || 0), enDur(eps2.study.bySubj[exclSub.id] || 0));
-      bNote(r, deps.fmtDur(exclMs) + ' في ' + ew.basis + ' من غير ' + exclSub.name + '.',
-        enDur(exclMs) + ' in ' + ew.labelEn + ' without ' + exclSub.name + '.');
-      r.slots = { period: ew.kind, offset: ew.offset || 0, subject: null, compound: true, from: ew.from, to: ew.to, label: ew.label, labelEn: ew.labelEn };
-      return r;
+    // AS-3 + Cloud A-01/A-02: exclusion must never invert, every named
+    // subject is excluded (not only the first), and an excluded or asked
+    // subject that does not exist is named honestly instead of ignored
+    // or answered with the all-subjects total.
+    var exclPhrase = bIn(t, ['من غير', 'ما عدا', 'ماعدا', 'عدا', 'بدون']);
+    if(exclPhrase && !bIn(t, ['ابدا', 'ابدأ', 'وقف', 'خطه', 'خطة'])){
+      var unknownExcl = subs.length ? null : bUnknownSubjWord(t, st);
+      if(unknownExcl){
+        var ru = botReply('honest', 'list');
+        ru.head = { label: S('مفيش مادة بالاسم ده', 'No subject with that name'), value: null, unit: null };
+        bNote(ru, 'مفيش عندك مادة اسمها «' + unknownExcl + '»، فمش هقدر أستبعدها من الحساب. المواد اللي عندك: ' +
+          (st.subjects || []).filter(function(x){ return !x.archived; }).map(function(x){ return x.name; }).join('، ') + '.',
+          'You have no subject called that, so it cannot be excluded.');
+        ru.chips.push({ t: S('ذاكرت قد ايه النهارده؟', 'How much today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' });
+        ru.slots = { period: per ? per.kind : 'day', offset: per ? (per.offset || 0) : 0, subject: null };
+        return ru;
+      }
+      if(subs.length){
+        var ew = per || { kind: 'day', offset: 0, from: deps.midnight(now), to: deps.addDays(deps.midnight(now), 1),
+          label: 'النهاردة', labelEn: 'today', basis: 'النهاردة' };
+        var eps2 = deps.periodStats(st, ew.from, ew.to, now);
+        var exclMs = eps2.study.ms, exclNames = [];
+        subs.forEach(function(x){
+          exclMs -= (eps2.study.bySubj[x.sub.id] || 0);
+          exclNames.push(x.sub.name);
+        });
+        exclMs = Math.max(0, exclMs);
+        var exclLabel = exclNames.join(' و ');
+        r = bHead('total', ew.label + ' من غير ' + exclLabel, ew.labelEn + ' without ' + exclLabel,
+          deps.fmtDur(exclMs), enDur(exclMs), null, null);
+        bRow(r, 'كل المواد', 'All subjects', deps.fmtDur(eps2.study.ms), enDur(eps2.study.ms));
+        subs.forEach(function(x){
+          bRow(r, x.sub.name, x.sub.name, deps.fmtDur(eps2.study.bySubj[x.sub.id] || 0), enDur(eps2.study.bySubj[x.sub.id] || 0));
+        });
+        bNote(r, deps.fmtDur(exclMs) + ' في ' + ew.basis + ' من غير ' + exclLabel + '.',
+          enDur(exclMs) + ' in ' + ew.labelEn + ' without ' + exclLabel + '.');
+        r.slots = { period: ew.kind, offset: ew.offset || 0, subject: null, compound: true, from: ew.from, to: ew.to, label: ew.label, labelEn: ew.labelEn };
+        return r;
+      }
+    }
+    // Cloud A-02: «ذاكرت تاريخ قد ايه» with no such subject answered the
+    // all-subjects total. A known subject word with no matching subject
+    // is an honest no-such-subject, in a total-shaped question.
+    if(!sub && !subs.length && bIn(t, ['ذاكرت', 'مذاكره', 'مذاكرتي']) && bIn(t, ['قد ايه', 'قد إيه', 'اد ايه', 'كام'])){
+      var unknownAsk = bUnknownSubjWord(t, st);
+      if(unknownAsk){
+        var ra2 = botReply('honest', 'list');
+        ra2.head = { label: S('مفيش مادة بالاسم ده', 'No subject with that name'), value: null, unit: null };
+        bNote(ra2, 'مفيش عندك مادة اسمها «' + unknownAsk + '». المواد اللي عندك: ' +
+          (st.subjects || []).filter(function(x){ return !x.archived; }).map(function(x){ return x.name; }).join('، ') +
+          '. لو قصدك مجموع كل المواد، اسأل «ذاكرت قد ايه» من غير اسم مادة.',
+          'You have no subject called that. Ask without a subject name for the overall total.');
+        ra2.chips.push({ t: S('ذاكرت قد ايه النهارده؟', 'How much today?'), op: 'ask', q: 'ذاكرت قد ايه النهارده؟' });
+        ra2.slots = { period: per ? per.kind : 'day', offset: per ? (per.offset || 0) : 0, subject: null };
+        return ra2;
+      }
     }
     if(subs.length > 1 && bIn(t, ['ذاكرت', 'قد ايه', 'قد إيه', 'كام']) &&
        !bIn(t, ['ولا', 'قارن', 'مقارنه', 'مقارنة', 'اكتر من', 'احسن من', 'افضل من', 'ابدا', 'ابدأ', 'وقف', 'بين'])){
@@ -2123,16 +2182,33 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // AS-7: «من يومين / من 3 ايام» is ambiguous (that day, or since then);
     // clarify instead of silently answering today.
     var relDays = /(?:^|\s)من\s+(يومين|(\d{1,3})\s*(يوم|ايام))(?:\s|$)/.exec(t);
-    if(relDays && toks.length <= 5){
+    if(relDays && t.indexOf('اليوم نفسه') < 0){   // Cloud A-03: filler words must not change the reading
       var rdN = relDays[2] ? parseInt(relDays[2], 10) : 2;
       var rcl = botReply('clarify', 'list');
       rcl.head = { label: S('تقصد إيه؟', 'Which did you mean?'), value: null, unit: null };
       bNote(rcl, '«من ' + (rdN === 2 ? 'يومين' : rdN + ' ايام') + '» ممكن تبقى اليوم نفسه أو الفترة من ساعتها لحد النهاردة.',
         'That can mean that day itself, or the span since then.');
-      rcl.chips.push({ t: S('اليوم نفسه', 'That day'), op: 'ask', q: rdN === 2 ? 'ذاكرت اول امبارح قد ايه؟' : 'ذاكرت من ' + rdN + ' ايام قد ايه؟' });
+      rcl.chips.push({ t: S('اليوم نفسه', 'That day'), op: 'ask', q: rdN === 2 ? 'ذاكرت اول امبارح قد ايه؟' : 'ذاكرت قد ايه في اليوم نفسه من ' + rdN + ' ايام؟' });
       rcl.chips.push({ t: S('آخر ' + rdN + ' أيام', 'The last ' + rdN + ' days'), op: 'ask', q: 'ذاكرت اخر ' + rdN + ' ايام قد ايه؟' });
       rcl.slots = { period: 'clarify', subject: null };
       return rcl;
+    }
+    // Cloud A-03: «من اسبوع / من شهر / من شهرين» is the same ambiguity:
+    // that long ago, or for that long. It used to silently answer the
+    // current week/month. «الشهرين اللي فاتوا» keeps its exact window.
+    var relSpan = /(?:^|\s)من\s+(اسبوعين|اسبوع|شهرين|شهر|سنه)(?:\s|$)/.exec(t);
+    if(relSpan && !bIn(t, ['اللي فات', 'اللي فاتت', 'اللي فاتوا', 'اخر', 'آخر'])){
+      var rsW = relSpan[1];
+      var rsDays = rsW === 'اسبوع' ? 7 : (rsW === 'اسبوعين' ? 14 : (rsW === 'شهر' ? 30 : (rsW === 'شهرين' ? 60 : 365)));
+      var rcs = botReply('clarify', 'list');
+      rcs.head = { label: S('تقصد إيه؟', 'Which did you mean?'), value: null, unit: null };
+      bNote(rcs, '«من ' + rsW + '» ممكن تبقى من ' + rsW + ' لحد النهاردة، أو الفترة اللي قبلها. اختار قصدك.',
+        'That can mean the span since then, or the period before it.');
+      rcs.chips.push({ t: S('آخر ' + rsDays + ' يوم', 'The last ' + rsDays + ' days'), op: 'ask', q: 'ذاكرت اخر ' + rsDays + ' ايام قد ايه؟' });
+      rcs.chips.push({ t: S(rsW === 'شهر' || rsW === 'شهرين' ? 'الشهر اللي فات' : 'الأسبوع اللي فات', 'The previous period'),
+        op: 'ask', q: rsW === 'شهر' || rsW === 'شهرين' ? 'ذاكرت قد ايه الشهر اللي فات؟' : 'ذاكرت قد ايه الاسبوع اللي فات؟' });
+      rcs.slots = { period: 'clarify', subject: null };
+      return rcs;
     }
     // R2.2: «اخر 0 يوم» is not a window. It is asked about, with a way out,
     // instead of falling through to «مش فاهم السؤال».
@@ -4419,7 +4495,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     st.dayGoal = 0; st.weekGoal = 0; st.lastExport = 0;
     return st;
   }
-  // S2.5/F1 + Arena A + audit26 batch 3 + LE-10: 270 cases. Every case (and every sequence turn) declares
+  // S2.5/F1 + Arena A + audit26 batch 3 + LE-10: 279 cases. Every case (and every sequence turn) declares
   // intent, period (kind[:offset]) and subject (null asserts none), and the
   // exact chips as {op, sid, mins, lid?, q?}. The diagnostics runner fails a case that
   // is missing any of those fields, an unknown fixture, or any xfail.
@@ -4658,7 +4734,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "شهر 12 اللي فات", "fx": "F1", "intent": "total", "period": "month", "subject": null, "chips": [], "contains": ["ديسمبر 2025", "0د"]},
     {"q": "من 15 ديسمبر لـ 10 ديسمبر", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["النطاق ده معكوس"]},
     {"q": "من يومين", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت اول امبارح قد ايه؟"}, {"op": "ask", "sid": null, "mins": null, "q": "ذاكرت اخر 2 ايام قد ايه؟"}], "contains": ["تقصد إيه؟"]},
-    {"q": "من 3 ايام", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت من 3 ايام قد ايه؟"}, {"op": "ask", "sid": null, "mins": null, "q": "ذاكرت اخر 3 ايام قد ايه؟"}], "contains": ["تقصد إيه؟"]},
+    {"q": "من 3 ايام", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه في اليوم نفسه من 3 ايام؟"}, {"op": "ask", "sid": null, "mins": null, "q": "ذاكرت اخر 3 ايام قد ايه؟"}], "contains": ["تقصد إيه؟"]},
     {"q": "يوم الحد", "fx": "F1", "intent": "total", "period": "date", "subject": null, "chips": [], "contains": ["الأحد 13 ديسمبر", "50د"]},
     {"q": "2026/12/19", "fx": "F1", "intent": "total", "period": "date", "subject": null, "chips": [], "contains": ["19 ديسمبر 2026", "2س"]},
     {"q": "ذاكرت بالليل امبارح؟", "fx": "F7", "intent": "daypart", "period": "day:-1", "subject": null, "chips": [], "contains": ["2س", "الليل بيتحسب على اليوم اللي بدأ فيه"]},
@@ -4695,6 +4771,16 @@ window.MZK_ASSIST_FACTORY = function(deps){
     {"q": "لو كملت بمعدلي هوصل لهدف اليوم؟", "fx": "F1", "intent": "projection", "period": "day", "subject": null, "chips": [{"op": "goal", "sid": null, "mins": null}], "contains": ["إسقاط هدف اليوم", "مفيش هدف يومي"]},
     {"q": "توزيع المواد", "fx": "F1", "intent": "rank", "period": "all", "subject": null, "chips": [], "contains": ["49%", "24%"]},
     {"q": "هدف رياضيات كام؟", "fx": "F1", "intent": "goal-subject", "period": "day", "subject": "q1", "chips": [], "contains": ["90 دقيقة", "الباقي", "10د"]},
+    // Cloud A-01..A-04 (v24.8.36): every acceptance question verbatim.
+    {"q": "ذاكرت قد ايه الأسبوع ده من غير رياضيات ولا فيزياء", "fx": "F1", "intent": "total", "period": "week", "subject": null, "chips": [], "contains": ["من غير رياضيات و فيزياء", "0د"]},
+    {"q": "ذاكرت قد ايه الأسبوع ده من غير رياضيات وفيزياء", "fx": "F1", "intent": "total", "period": "week", "subject": null, "chips": [], "contains": ["من غير رياضيات و فيزياء", "0د"]},
+    {"q": "ذاكرت قد ايه من غير تاريخ النهارده؟", "fx": "F1", "intent": "honest", "period": "day", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مفيش عندك مادة اسمها «تاريخ»"]},
+    {"q": "ذاكرت تاريخ قد ايه الأسبوع ده", "fx": "F1", "intent": "honest", "period": "week", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه النهارده؟"}], "contains": ["مفيش عندك مادة اسمها «تاريخ»"], "notContains": ["2س"]},
+    {"q": "ذاكرت كيمياء قد ايه النهارده؟", "fx": "F1", "intent": "subject-total", "period": "day", "subject": "q3", "chips": [{"op": "ask", "sid": null, "mins": null, "q": "كيميا كل الوقت"}], "contains": ["كيميا"]},
+    {"q": "ذاكرت قد ايه من 3 ايام", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه في اليوم نفسه من 3 ايام؟"}, {"op": "ask", "sid": null, "mins": null, "q": "ذاكرت اخر 3 ايام قد ايه؟"}], "contains": ["تقصد إيه؟"]},
+    {"q": "ذاكرت قد ايه من اسبوع", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت اخر 7 ايام قد ايه؟"}, {"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه الاسبوع اللي فات؟"}], "contains": ["تقصد إيه؟"]},
+    {"q": "ذاكرت قد ايه من شهرين", "fx": "F1", "intent": "clarify", "period": "clarify", "subject": null, "chips": [{"op": "ask", "sid": null, "mins": null, "q": "ذاكرت اخر 60 ايام قد ايه؟"}, {"op": "ask", "sid": null, "mins": null, "q": "ذاكرت قد ايه الشهر اللي فات؟"}], "contains": ["تقصد إيه؟"]},
+    {"fx": "F1", "turns": [{"q": "ذاكرت قد ايه امبارح", "intent": "total", "period": "day:-1", "subject": null, "chips": [{"op": "stats", "sid": null, "mins": null}, {"op": "sessions", "sid": null, "mins": null}], "contains": ["أمس", "1س 5د"]}, {"q": "واللي قبله؟", "intent": "total", "period": "day:-2", "subject": null, "chips": [], "contains": ["1س 10د"], "notContains": ["أمس · 1س 5د"]}]},
   ];
 
   // ---- the seam: everything the app is allowed to call ---------------------
@@ -4718,7 +4804,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.35',
+    version: 'v24.8.36',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     // LE-11: the mirrored exam plan, exposed so a diagnostic can lock it
