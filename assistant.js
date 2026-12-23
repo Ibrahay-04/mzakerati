@@ -4804,7 +4804,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.37',
+    version: 'v24.8.38',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     // LE-11: the mirrored exam plan, exposed so a diagnostic can lock it

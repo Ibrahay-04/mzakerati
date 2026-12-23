@@ -156,9 +156,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.37** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.38** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which proves purity by hashing the real stores' content before and after (snapshot bodies are compared by key plus their metadata rows, not re-read whole); the same run puts the assistant through its 279-case corpus. Checks that cannot assert on the current device report **skip**, never a vacuous pass.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,053 bytes on disk), `styles.css` (1,646 lines, 102,595 bytes), `app.js` (17,853 lines, 975,549 bytes), `assistant.js` (4,821 lines, 369,207 bytes), `storage.js` (876 lines, 47,269 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,053 bytes on disk), `styles.css` (1,702 lines, 107,174 bytes), `app.js` (18,625 lines, 1,018,626 bytes), `assistant.js` (4,821 lines, 369,207 bytes), `storage.js` (876 lines, 47,269 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -182,7 +182,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.37. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.38. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -197,8 +197,8 @@ Read these in this order and the rest follows. The structure below is the one th
 | File | Size | What it owns |
 | --- | --- | --- |
 | `index.html` | 227 lines (20,053 bytes) | The shell: head metadata, the sheet markup, and the script tags in load order. |
-| `styles.css` | 1,646 lines (102,595 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
-| `app.js` | 17,853 lines (975,549 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
+| `styles.css` | 1,702 lines (107,174 bytes) | The whole stylesheet, moved out of `index.html` verbatim in v24.8.16. |
+| `app.js` | 18,625 lines (1,018,626 bytes) | Every screen, the statistics, export and import, and the diagnostics. It owns the live app state. |
 | `pwa.js` | 106 lines (4,374 bytes) | Service-worker registration and the update bar. |
 | `lang.js` | 15 lines (614 bytes) | The `window.MZK_LANG` pass-through stub left by the removed English layer. |
 | `storage.js` | 876 lines (47,269 bytes) | `window.MZK_STORAGE(deps)`: the database handle, the schema, the record validators, the state normaliser, migrations and stamps. It does not own the live state. |
@@ -333,7 +333,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.37**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.38**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.38: self-comparison statistics (no social layer)
+
+- Cache `mzakerati-v24.8.38`: a new screen, «مقارنة مع نفسك», opens from a card at the top of the statistics screen and comes back to it at the same scroll offset. Ten cards: best day/week/month, longest session, longest streak; today's position among his own last 90 days with the +10/+30/+60-minute percentiles; the distribution of his own days; week streaks and qualifying weeks; his average start time, start curve, best and most-used start window; a month heat calendar that follows the month tab; this month against last month and against his best month; per-weekday averages; each subject's best day; and rest against his own habit. Every comparison is inside his own history: no students, no groups, no ranks, no sharing, no network. Figures come from the existing records only: DB v4, schema/canon 5, the existing cards, the copied summary and the infographic are unchanged, and old backups still import. The screen is computed once per minute per revision and cached, so the 30-second statistics repaint while a timer runs stays cheap and never moves the reader. Additions beyond the brief: a median "usual day" with the studied-day average, a consistency percentage measured from the first recorded day in the window, current-week progress toward the 3-day rule, the minutes left to reach the best month, the top five subjects instead of three, a heat legend, roving keyboard focus with arrow keys on the calendar, and the running session counted in the longest-session, subject and start-time figures. The assistant version literal moves with `APP_VERSION` and the cache name, as the boot check requires. No new diagnostics check; the cross-checks live in the release notes of the implementing branch, not in the suite.
 
 ### v24.8.37: diagnostics: honest checks at any hour
 

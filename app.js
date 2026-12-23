@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.37';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.38';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -106,6 +106,27 @@
   var DAY = 86400000;
   var HOUR = 3600000;
   var STREAK_MIN = 5 * 60000;   // a day needs five real minutes to count as a streak day
+  /* v24.8.38 — self-comparison statistics. Every window here is a number of
+     CALENDAR days, never milliseconds: Cairo has 23-hour and 25-hour days and
+     a millisecond window silently reads one day as two. */
+  var ADV_WINDOW = 90;            // the comparison window, in days
+  var ADV_MIN_DAYS = 7;           // fewer studied days than this: say so, do not compare
+  var ADV_START_WINDOW = 30;      // rhythm window, in days
+  var ADV_START_BUCKET = 30;      // minutes per start-time bucket
+  var ADV_START_MIN_DAYS = 5;     // a start window needs this many days to be called his
+  var ADV_WEEK_MIN_DAYS = 3;      // a week counts as a study week with 3 such days
+  var ADV_DIST_BOUNDS = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
+  var ADV_WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5];          // Saturday first, like startOfWeek()
+  var ADV_WEEK_SHORT = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];  // سبت، أحد، اتنين، تلات، أربع، خميس، جمعة
+  var ADV_HEAT = ['rgba(210,174,98,.18)', 'rgba(210,174,98,.34)', 'rgba(210,174,98,.52)',
+                  'rgba(210,174,98,.72)', 'rgba(210,174,98,.92)'];
+  var ADV_HEAT_MAX = [29, 59, 119, 239];               // minutes; level 5 is 240+
+  var advCache = { key: '', val: null };
+  /* The view switch. false: renderStats() paints the statistics screen.
+     true: it paints the self-comparison screen instead. There is no other
+     route, no history entry and no second page. */
+  var advView = false;
+  var advReturnY = 0;              // the statistics screen's scroll offset, held while the other screen is open
   var MAX_SES = 16 * HOUR;      // longer than this in one go is a typo, not a study session
   var MAX_KEEP = 24 * HOUR;     // nothing stored longer than this can be real
   var LONG_RUN = 3 * HOUR;      // a session still open after 3 hours gets flagged
@@ -3947,7 +3968,7 @@
   var accCacheRecords = 0;   // D02: retained cost of cached entries, not list lengths
   var accCacheOrder = [], accCacheCost = Object.create(null);
   var accWithLiveCalls = 0;   // diagnostics: the ticker must not come through here
-  function accCacheClear(){ accCache = Object.create(null); accCacheN = 0; accCacheRecords = 0; accCacheOrder = []; accCacheCost = Object.create(null); allCache = null; ovCache = { rev: -1, val: null }; actCache = { key: '', val: null }; futureMemoClear(); examPrefixCache = { rev: -1, bySid: null }; sesPassCache = null; }
+  function accCacheClear(){ accCache = Object.create(null); accCacheN = 0; accCacheRecords = 0; accCacheOrder = []; accCacheCost = Object.create(null); allCache = null; ovCache = { rev: -1, val: null }; actCache = { key: '', val: null }; futureMemoClear(); examPrefixCache = { rev: -1, bySid: null }; sesPassCache = null; advCache = { key: '', val: null }; }
   // A10: a map keyed by a subject id is a null-prototype object. On a plain one,
   // a subject called «__proto__» or «toString» did not land in the map at all,
   // and its minutes disappeared from every total that read the map.
@@ -6236,7 +6257,7 @@
   }
 
   /* ---------- stats screen ---------- */
-  function openStats(){ screen = 'stats'; periodOffset = 0; pushSheetHistory('screen:stats'); renderStats(); focusScreenStart(); }
+  function openStats(){ screen = 'stats'; periodOffset = 0; advView = false; pushSheetHistory('screen:stats'); renderStats(); focusScreenStart(); }
 
   // The Health-style trend pill: an arrow and the change, nothing to read twice.
   function trendPill(nowMs, prevMs){
@@ -6350,6 +6371,753 @@
     document.fonts.ready.then(function(){ syncChartGutter(); });
   }
 
+  /* ---------- v24.8.38: self-comparison statistics ---------- */
+  function advWeekCount(n){
+    n = Math.round(n) || 0;
+    if(n === 2) return 'أسبوعين';
+    return n + ' ' + arUnit(n, 'أسبوع', 'أسبوعين', 'أسابيع', 'أسبوع');
+  }
+  function advClockLabel(mins){
+    var h = Math.floor(mins / 60) % 24, m = Math.round(mins) % 60;
+    var ap = h < 12 ? 'ص' : 'م', hh = h % 12; if(hh === 0) hh = 12;
+    return hh + ':' + pad(m) + ' ' + ap;
+  }
+  function advBucketLabel(b){
+    return advClockLabel(b * ADV_START_BUCKET) + ' – ' + advClockLabel(b * ADV_START_BUCKET + ADV_START_BUCKET);
+  }
+  function advBinOf(ms){
+    var m = ms / 60000;
+    for(var i = 0; i < ADV_DIST_BOUNDS.length; i++) if(m < ADV_DIST_BOUNDS[i]) return i;
+    return ADV_DIST_BOUNDS.length;
+  }
+  function advHeatLevel(ms){
+    if(ms <= 0) return 0;
+    var m = ms / 60000;
+    for(var i = 0; i < ADV_HEAT_MAX.length; i++) if(m <= ADV_HEAT_MAX[i]) return i + 1;
+    return 5;
+  }
+  // Percentile inside his own days. Denominator: days with any study at all.
+  // `value` replaces today's own figure when the caller asks "what if I add N".
+  function advPercentile(days, todayKey, value){
+    var n = 0, c = 0, i, m;
+    for(i = 0; i < days.length; i++){
+      m = days[i].key === todayKey ? value : days[i].ms;
+      if(m <= 0) continue;
+      n++;
+      if(m < value) c++;
+    }
+    return n > 0 ? Math.round((c / n) * 100) : 0;
+  }
+
+  function advKeyFromDayNumber(n){
+    var d = new Date(n * DAY);
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  }
+  function advMedianMs(vals){
+    if(!vals.length) return 0;
+    var a = vals.slice().sort(function(x, y){ return x - y; });
+    var mid = Math.floor(a.length / 2);
+    return a.length % 2 ? a[mid] : Math.round((a[mid - 1] + a[mid]) / 2);
+  }
+  // Start times live on a clock face: 11:50 م and 12:10 ص average to midnight,
+  // not to noon. Ordinary daytime starts keep the plain arithmetic mean; only
+  // a rhythm that actually wraps past midnight is shifted before averaging.
+  function advStartMean(mins){
+    if(!mins.length) return null;
+    var lo = mins[0], hi = mins[0], i, sum = 0;
+    for(i = 0; i < mins.length; i++){
+      if(mins[i] < lo) lo = mins[i];
+      if(mins[i] > hi) hi = mins[i];
+    }
+    var wrap = hi - lo > 720;
+    for(i = 0; i < mins.length; i++) sum += wrap && mins[i] < 720 ? mins[i] + 1440 : mins[i];
+    return Math.round(sum / mins.length) % 1440;
+  }
+
+  function advStats(st, now){
+    st = st || store || STORAGE.emptyState();
+    now = now || Date.now();
+    var live = st === store;
+    var calKey = statsKind === 'month' && statsRange ? dayKey(statsRange.from) : 'current';
+    var key = rev + '|' + calKey + '|' + dayKey(now) + '|' + Math.floor(now / 60000);
+    if(live && advCache.key === key && advCache.val) return advCache.val;
+
+    // dayTotals() already clips at `now` AND already includes the running
+    // session (accAll adds it through accWithLive). Never add it again.
+    var dayMap = dayTotals(st, now);
+    var brkMap = accAll(st, 'break', now).byDay;
+    var todayKey = dayKey(now);
+    var todayMid = midnight(now);
+    var todayMs = dayMap[todayKey] || 0;
+    var start90 = addDays(todayMid, -(ADV_WINDOW - 1));
+
+    // explicit day arrays, so a zero day is a real entry and not a missing key
+    var days90 = [], days30 = [], i, k, ms;
+    for(i = 0; i < ADV_WINDOW; i++){
+      k = dayKey(addDays(start90, i));
+      days90.push({ key: k, ms: dayMap[k] || 0, brk: brkMap[k] || 0 });
+      if(i >= ADV_WINDOW - ADV_START_WINDOW) days30.push({ key: k, ms: dayMap[k] || 0 });
+    }
+    var studied90 = 0, studied30 = 0, studiedVals = [], studiedTotal90 = 0;
+    for(i = 0; i < days90.length; i++) if(days90[i].ms > 0){ studied90++; studiedVals.push(days90[i].ms); studiedTotal90 += days90[i].ms; }
+    for(i = 0; i < days30.length; i++) if(days30[i].ms > 0) studied30++;
+    var medianDayMs = advMedianMs(studiedVals);
+    var avgStudiedDayMs = studied90 ? Math.round(studiedTotal90 / studied90) : 0;
+
+    var keys = Object.keys(dayMap); keys.sort();          // 'YYYY-MM-DD' sorts by date
+    var allKeys = [];
+    for(i = 0; i < keys.length; i++) if(keys[i] <= todayKey) allKeys.push(keys[i]);
+
+    // ---- best day / week / month (ties: the EARLIEST period wins) ----------
+    var bestDay = null, weekAgg = Object.create(null), monthAgg = Object.create(null), wkeys = [], mkeys = [];
+    for(i = 0; i < allKeys.length; i++){
+      k = allKeys[i]; ms = dayMap[k] || 0;
+      if(ms <= 0) continue;
+      if(!bestDay || ms > bestDay.ms) bestDay = { key: k, ms: ms };
+      var wk = dayKey(startOfWeek(parseDay(k)));
+      if(weekAgg[wk] === undefined){ weekAgg[wk] = 0; wkeys.push(wk); }
+      weekAgg[wk] += ms;
+      var mk = k.slice(0, 7);
+      if(monthAgg[mk] === undefined){ monthAgg[mk] = 0; mkeys.push(mk); }
+      monthAgg[mk] += ms;
+    }
+    wkeys.sort(); mkeys.sort();
+    var bestWeek = null, bestMonth = null;
+    for(i = 0; i < wkeys.length; i++){
+      var wv = weekAgg[wkeys[i]];
+      if(!bestWeek || wv > bestWeek.ms)
+        bestWeek = { key: wkeys[i], from: parseDay(wkeys[i]), to: addDays(parseDay(wkeys[i]), 6), ms: wv };
+    }
+    for(i = 0; i < mkeys.length; i++){
+      var mv = monthAgg[mkeys[i]];
+      if(!bestMonth || mv > bestMonth.ms)
+        bestMonth = { key: mkeys[i], y: +mkeys[i].slice(0, 4), m: +mkeys[i].slice(5, 7) - 1, ms: mv };
+    }
+
+    // ---- longest single session ever --------------------------------------
+    var list = st.sessions || [], longest = null;
+    for(i = 0; i < list.length; i++){
+      var r = list[i];
+      if(!r || r.s >= now) continue;
+      var e2 = Math.min(r.e, now);
+      if(e2 <= r.s) continue;
+      if(!longest || (e2 - r.s) > longest.ms) longest = { ms: e2 - r.s, s: r.s, sid: r.sid };
+    }
+    if(st.active && st.active.type === 'study' && st.active.s < now){
+      var liveDur = now - st.active.s;
+      if(!longest || liveDur > longest.ms) longest = { ms: liveDur, s: st.active.s, sid: st.active.sid };
+    }
+
+    // ---- longest day streak (same STREAK_MIN rule as streaks()) -----------
+    var nums = [], run = 0, bestRun = 0, prevNum = null, bestRunEnd = null;
+    for(i = 0; i < allKeys.length; i++) if((dayMap[allKeys[i]] || 0) >= STREAK_MIN) nums.push(dayNumber(allKeys[i]));
+    nums.sort(function(a, b){ return a - b; });
+    for(i = 0; i < nums.length; i++){
+      if(prevNum !== null && nums[i] === prevNum + 1) run++; else run = 1;
+      if(run > bestRun){ bestRun = run; bestRunEnd = nums[i]; }
+      prevNum = nums[i];
+    }
+
+    // ---- today's position among his own last 90 days ----------------------
+    var todayPct = advPercentile(days90, todayKey, todayMs);
+    var after = {
+      m10: advPercentile(days90, todayKey, todayMs + 10 * 60000),
+      m30: advPercentile(days90, todayKey, todayMs + 30 * 60000),
+      m60: advPercentile(days90, todayKey, todayMs + 60 * 60000)
+    };
+    var hourToBest = bestDay && bestDay.ms > 0
+      ? Math.min(100, Math.round(((todayMs + 3600000) / bestDay.ms) * 100)) : 0;
+    var todayOfBest = bestDay && bestDay.ms > 0
+      ? Math.min(100, Math.round((todayMs / bestDay.ms) * 100)) : 0;
+
+    // ---- distribution of his own days (90-day window) ---------------------
+    var dist = [], distTop = 0, topBin = -1, topCount = -1;
+    for(i = 0; i <= ADV_DIST_BOUNDS.length; i++) dist.push(0);
+    for(i = 0; i < days90.length; i++){
+      if(days90[i].ms <= 0) continue;
+      var b = advBinOf(days90[i].ms);
+      dist[b]++;
+      if(dist[b] > distTop) distTop = dist[b];
+    }
+    for(i = 0; i < dist.length; i++) if(dist[i] > topCount){ topCount = dist[i]; topBin = i; }
+
+    // ---- weeks ------------------------------------------------------------
+    var weekQual = Object.create(null);
+    for(i = 0; i < allKeys.length; i++){
+      if((dayMap[allKeys[i]] || 0) < STREAK_MIN) continue;
+      var wq = dayKey(startOfWeek(parseDay(allKeys[i])));
+      weekQual[wq] = (weekQual[wq] || 0) + 1;
+    }
+    function weekOk(wk){ return (weekQual[wk] || 0) >= ADV_WEEK_MIN_DAYS; }
+    var thisWeekKey = dayKey(startOfWeek(now));
+    var thisWeekQualDays = weekQual[thisWeekKey] || 0;
+    var curWeekRun = 0, walkKey = thisWeekKey;
+    if(!weekOk(walkKey)) walkKey = dayKey(startOfWeek(addDays(parseDay(walkKey), -7)));
+    while(weekOk(walkKey) && curWeekRun < 520){
+      curWeekRun++;
+      walkKey = dayKey(startOfWeek(addDays(parseDay(walkKey), -7)));
+    }
+    var wn = [], bestWeekRun = 0, prevWn = null, rw = 0;
+    for(var wk2 in weekQual) if(weekQual[wk2] >= ADV_WEEK_MIN_DAYS) wn.push(dayNumber(wk2));
+    wn.sort(function(a, b){ return a - b; });
+    for(i = 0; i < wn.length; i++){
+      if(prevWn !== null && wn[i] === prevWn + 7) rw++; else rw = 1;
+      if(rw > bestWeekRun) bestWeekRun = rw;
+      prevWn = wn[i];
+    }
+    // the last 12 calendar weeks, bounded by the first record
+    var weeksBack = 12, weeksCounted = 0, weeksQual = 0, weeksEmpty = 0;
+    var firstKeyAll = null;
+    for(i = 0; i < allKeys.length; i++) if((dayMap[allKeys[i]] || 0) > 0){ firstKeyAll = allKeys[i]; break; }
+    for(i = 0; i < weeksBack; i++){
+      var wkKey = dayKey(startOfWeek(addDays(parseDay(thisWeekKey), -7 * i)));
+      if(!firstKeyAll || wkKey < dayKey(startOfWeek(parseDay(firstKeyAll)))) break;
+      weeksCounted++;
+      var wsum = 0, dd;
+      for(dd = 0; dd < 7; dd++){
+        var dk2 = dayKey(addDays(parseDay(wkKey), dd));
+        if(dk2 > todayKey) break;
+        wsum += dayMap[dk2] || 0;
+      }
+      if(weekOk(wkKey)) weeksQual++;
+      if(wsum <= 0) weeksEmpty++;
+    }
+    var activeWindowDays = firstKeyAll
+      ? Math.max(0, Math.min(ADV_WINDOW, dayNumber(todayKey) - Math.max(dayNumber(firstKeyAll), dayNumber(dayKey(start90))) + 1)) : 0;
+    var consistencyPct = activeWindowDays ? Math.round((studied90 / activeWindowDays) * 100) : 0;
+
+    // ---- rhythm: first session start of each day (30-day window) ----------
+    var starts = Object.create(null);
+    for(i = 0; i < list.length; i++){
+      var rr = list[i];
+      if(!rr || rr.s >= now) continue;
+      var sk = dayKey(rr.s);
+      if(starts[sk] === undefined || rr.s < starts[sk]) starts[sk] = rr.s;
+    }
+    if(st.active && st.active.type === 'study' && st.active.s < now){
+      var liveStartKey = dayKey(st.active.s);
+      if(starts[liveStartKey] === undefined || st.active.s < starts[liveStartKey]) starts[liveStartKey] = st.active.s;
+    }
+    var startMins = [], buckets = [], bSum = [], bDays = [];
+    for(i = 0; i < 48; i++){ buckets.push(0); bSum.push(0); bDays.push(0); }
+    for(i = 0; i < days30.length; i++){
+      var dk3 = days30[i].key;
+      if(starts[dk3] === undefined) continue;
+      var mins = Math.round((starts[dk3] - midnight(starts[dk3])) / 60000);
+      if(mins < 0 || mins > 1439) continue;
+      startMins.push(mins);
+      var bb = Math.floor(mins / ADV_START_BUCKET);
+      buckets[bb]++;
+      bSum[bb] += days30[i].ms; bDays[bb]++;
+    }
+    var avgStart = advStartMean(startMins);
+    var bestStart = null, stableStart = null;
+    for(i = 0; i < 48; i++){
+      if(!bDays[i]) continue;
+      if(!stableStart || bDays[i] > stableStart.days || (bDays[i] === stableStart.days && i < stableStart.b))
+        stableStart = { b: i, days: bDays[i] };
+      if(bDays[i] >= ADV_START_MIN_DAYS){
+        var bAvg = Math.round(bSum[i] / bDays[i]);
+        if(!bestStart || bAvg > bestStart.avgMs || (bAvg === bestStart.avgMs && bDays[i] > bestStart.days))
+          bestStart = { b: i, days: bDays[i], avgMs: bAvg };
+      }
+    }
+    var meanBucket = avgStart === null ? null : Math.min(47, Math.floor(avgStart / ADV_START_BUCKET));
+
+    // ---- calendar month (follows the month tab) ---------------------------
+    var calAnchor = statsKind === 'month' ? (statsRange ? statsRange.from : now) : now;
+    var calDate = new Date(calAnchor);
+    var calY = calDate.getFullYear(), calM = calDate.getMonth();
+    var calFirst = new Date(calY, calM, 1).getTime();
+    var calLast = new Date(calY, calM + 1, 0).getTime();
+    var cells = [], monthMs = 0, monthBest = null;
+    for(var t = startOfWeek(calFirst); t <= addDays(startOfWeek(calLast), 6); t = addDays(t, 1)){
+      var ck = dayKey(t), cms = dayMap[ck] || 0;
+      var inMonth = new Date(t).getMonth() === calM && new Date(t).getFullYear() === calY;
+      if(inMonth && ck <= todayKey){
+        monthMs += cms;
+        if(cms > 0 && (!monthBest || cms > monthBest.ms)) monthBest = { key: ck, ms: cms };
+      }
+      cells.push({ key: ck, day: new Date(t).getDate(), ms: cms,
+        level: inMonth && ck <= todayKey ? advHeatLevel(cms) : 0,
+        inMonth: inMonth, future: ck > todayKey, today: ck === todayKey });
+    }
+
+    // ---- month comparison and last-30-vs-previous-30 ----------------------
+    var cmpM = periodCompare(st, 'month', 0, now, false);
+    var sumRange = function(arr, a, b){ var s = 0; for(var j = a; j < b; j++) s += arr[j].ms; return s; };
+    var last30 = sumRange(days90, ADV_WINDOW - 30, ADV_WINDOW);
+    var prev30 = sumRange(days90, ADV_WINDOW - 60, ADV_WINDOW - 30);
+    var pctOfBestMonth = bestMonth && bestMonth.ms > 0
+      ? Math.min(100, Math.round((cmpM.cur.study.ms / bestMonth.ms) * 100)) : 0;
+
+    // ---- weekdays (90-day window, zero days included) ---------------------
+    var wdSum = [0, 0, 0, 0, 0, 0, 0], wdCount = [0, 0, 0, 0, 0, 0, 0], wdAvg = [0, 0, 0, 0, 0, 0, 0];
+    for(i = 0; i < days90.length; i++){
+      var dw = new Date(parseDay(days90[i].key)).getDay();
+      wdSum[dw] += days90[i].ms; wdCount[dw]++;
+    }
+    for(i = 0; i < 7; i++) wdAvg[i] = wdCount[i] ? Math.round(wdSum[i] / wdCount[i]) : 0;
+
+    // ---- per subject: all time, best day, share in the selected period ----
+    var subjAll = Object.create(null), subjDay = Object.create(null), subjBest = Object.create(null);
+    function addSubjectSegment(sid1, segS, segE){
+      if(segE <= segS) return;
+      subjAll[sid1] = (subjAll[sid1] || 0) + (segE - segS);
+      var curSeg = segS;
+      while(curSeg < segE){
+        var segEnd = Math.min(segE, addDays(midnight(curSeg), 1));
+        var sd = sid1 + '|' + dayKey(curSeg);
+        subjDay[sd] = (subjDay[sd] || 0) + (segEnd - curSeg);
+        curSeg = segEnd;
+      }
+    }
+    for(i = 0; i < list.length; i++){
+      var s1 = list[i];
+      if(!s1 || s1.s >= now) continue;
+      addSubjectSegment(s1.sid || '__none', s1.s, Math.min(s1.e, now));
+    }
+    if(st.active && st.active.type === 'study' && st.active.s < now)
+      addSubjectSegment(st.active.sid || '__none', st.active.s, now);
+    for(var sd2 in subjDay){
+      var cut = sd2.lastIndexOf('|'), sid2 = sd2.slice(0, cut), dk4 = sd2.slice(cut + 1);
+      if(!subjBest[sid2] || subjDay[sd2] > subjBest[sid2].ms) subjBest[sid2] = { key: dk4, ms: subjDay[sd2] };
+    }
+
+    // ---- rest: period share, 90-day habit, leanest month ------------------
+    var study90 = 0, brk90 = 0;
+    for(i = 0; i < days90.length; i++){ study90 += days90[i].ms; brk90 += days90[i].brk; }
+    var habitRestPct = (study90 + brk90) > 0 ? Math.round((brk90 / (study90 + brk90)) * 100) : 0;
+    var monthBrk = Object.create(null), monthStudyDays = Object.create(null);
+    for(i = 0; i < allKeys.length; i++){
+      var mk2 = allKeys[i].slice(0, 7);
+      monthBrk[mk2] = (monthBrk[mk2] || 0) + (brkMap[allKeys[i]] || 0);
+      if((dayMap[allKeys[i]] || 0) > 0) monthStudyDays[mk2] = (monthStudyDays[mk2] || 0) + 1;
+    }
+    var leanest = null;
+    for(i = 0; i < mkeys.length; i++){
+      var mkk = mkeys[i], mStudy = monthAgg[mkk] || 0, mBrk = monthBrk[mkk] || 0;
+      if(!mStudy || (monthStudyDays[mkk] || 0) < 5) continue;
+      var perHour = Math.round(mBrk / (mStudy / HOUR));
+      if(!leanest || perHour < leanest.perHour)
+        leanest = { y: +mkk.slice(0, 4), m: +mkk.slice(5, 7) - 1, perHour: perHour, studyDays: monthStudyDays[mkk] };
+    }
+
+    var out = {
+      todayKey: todayKey, todayMs: todayMs, dayMap: dayMap,
+      studied90: studied90, studied30: studied30,
+      medianDayMs: medianDayMs, avgStudiedDayMs: avgStudiedDayMs,
+      activeWindowDays: activeWindowDays, consistencyPct: consistencyPct,
+      thisWeekQualDays: thisWeekQualDays, nowY: new Date(now).getFullYear(), daysWithStudy: allKeys.length ? (function(){
+        var n2 = 0; for(var z = 0; z < allKeys.length; z++) if((dayMap[allKeys[z]] || 0) > 0) n2++; return n2;
+      })() : 0,
+      bestDay: bestDay, bestWeek: bestWeek, bestMonth: bestMonth, longest: longest,
+      longestStreak: { len: bestRun, endKey: bestRunEnd === null ? null : advKeyFromDayNumber(bestRunEnd) },
+      todayPct: todayPct, after: after, hourToBest: hourToBest, todayOfBest: todayOfBest,
+      dist: dist, distTop: distTop, topBin: topBin,
+      curWeekRun: curWeekRun, bestWeekRun: bestWeekRun,
+      weeksCounted: weeksCounted, weeksQual: weeksQual, weeksEmpty: weeksEmpty,
+      avgStart: avgStart, startBuckets: buckets, meanBucket: meanBucket,
+      bestStart: bestStart, stableStart: stableStart, startDays: startMins.length,
+      calY: calY, calM: calM, cells: cells, monthMs: monthMs, monthBest: monthBest,
+      cmpM: cmpM, last30: last30, prev30: prev30, pctOfBestMonth: pctOfBestMonth,
+      wdAvg: wdAvg, wdCount: wdCount,
+      subjAll: subjAll, subjBest: subjBest,
+      habitRestPct: habitRestPct, brk90: brk90, study90: study90, leanest: leanest,
+      hasData: (st.sessions || []).length > 0 || (st.breaks || []).length > 0 || !!st.active
+    };
+    if(live) advCache = { key: key, val: out };
+    return out;
+  }
+
+  // One SVG curve, used by the day distribution and the start-time rhythm.
+  // Points are evenly spaced; the y axis is scaled to the biggest value.
+  function advCurveSvg(vals, opts){
+    opts = opts || {};
+    var w = 300, h = 96, pad2 = 6, i, n = vals.length, max = 1;
+    for(i = 0; i < n; i++) if(vals[i] > max) max = vals[i];
+    function px2(i2){ return n > 1 ? pad2 + (i2 / (n - 1)) * (w - pad2 * 2) : w / 2; }
+    function py2(v){ return h - pad2 - (v / max) * (h - pad2 * 2); }
+    var line = '';
+    for(i = 0; i < n; i++) line += (i ? 'L' : 'M') + px2(i).toFixed(1) + ' ' + py2(vals[i]).toFixed(1);
+    var svg = '<svg viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' +
+      '<path d="' + line + 'L' + w + ' ' + h + 'L0 ' + h + 'Z" fill="rgba(210,174,98,.16)"/>' +
+      '<path d="' + line + '" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>';
+    if(opts.mean !== null && opts.mean !== undefined)
+      svg += '<line x1="' + px2(opts.mean).toFixed(1) + '" y1="' + pad2 + '" x2="' + px2(opts.mean).toFixed(1) +
+             '" y2="' + h + '" stroke="rgba(233,230,220,.45)" stroke-width="1" stroke-dasharray="3 3"/>';
+    if(opts.marker !== null && opts.marker !== undefined)
+      svg += '<circle cx="' + px2(opts.marker).toFixed(1) + '" cy="' + py2(vals[opts.marker] || 0).toFixed(1) +
+             '" r="3.2" fill="var(--gold-bright)"/>';
+    return svg + '</svg>';
+  }
+
+  function advBestCard(A){
+    var st = state, rows = '';
+    function row(k, v, sub){
+      rows += '<div class="advRow"><span class="advK">' + k + '</span><span class="advV">' + v + '</span>' +
+              '<span class="advS">' + sub + '</span></div>';
+    }
+    if(A.bestDay) row('أحسن يوم', fmtDur(A.bestDay.ms), fmtDayLong(parseDay(A.bestDay.key)));
+    if(A.bestWeek) row('أحسن أسبوع', fmtDur(A.bestWeek.ms),
+      'من ' + fmtDayShort(A.bestWeek.from) + ' لـ ' + fmtDayShort(A.bestWeek.to));
+    if(A.bestMonth) row('أحسن شهر', fmtDur(A.bestMonth.ms), MONTHS[A.bestMonth.m] + ' ' + A.bestMonth.y);
+    if(A.longest) row('أطول جلسة', fmtDur(A.longest.ms),
+      fmtDayLong(A.longest.s) + ' · ' + (A.longest.sid ? raw(esc(subjectName(st, A.longest.sid))) : 'مادة قديمة'));
+    if(A.longestStreak && A.longestStreak.len)
+      row('أطول سلسلة', dayCount(A.longestStreak.len), 'آخر يوم فيها: ' + fmtDayLong(parseDay(A.longestStreak.endKey)));
+    if(A.medianDayMs > 0)
+      row('يومك المعتاد', fmtDur(A.medianDayMs),
+        'الوسيط في آخر 90 يوم · متوسط يوم المذاكرة ' + fmtDur(A.avgStudiedDayMs));
+    var foot;
+    if(!A.bestDay) foot = 'لسه مفيش جلسات مذاكرة مسجلة.';
+    else if(A.todayMs <= 0) foot = 'النهاردة لسه صفر. أحسن يوم عندك <b>' + fmtDur(A.bestDay ? A.bestDay.ms : 0) + '</b>.';
+    else if(A.bestDay && A.bestDay.key === A.todayKey) foot = 'أحسن يوم عندك هو النهاردة.';
+    else foot = 'النهاردة <b>' + pctHtml(A.todayOfBest) + '</b> من أحسن يوم عندك.';
+    return '<div class="card"><h2 class="cardTitle">أفضل نسخة منك</h2>' +
+           (rows ? '<div class="inset">' + rows + '</div>' : '') +
+           '<div class="peak">' + foot + '</div></div>';
+  }
+
+  function advTodayCard(A){
+    if(A.studied90 < ADV_MIN_DAYS)
+      return '<div class="card"><h2 class="cardTitle">موقعك النهاردة بين أيامك</h2>' +
+             '<div class="empty plain" style="margin-top:0">محتاج 7 أيام فيها مذاكرة على الأقل عشان أقارنك بنفسك.</div></div>';
+    var big = A.todayMs <= 0
+      ? 'لسه مفيش مذاكرة النهاردة. أول 10 دقايق تحطك أحسن من <b>' + pctHtml(A.after.m10) + '</b> من أيامك.'
+      : 'النهاردة أحسن من <b>' + pctHtml(A.todayPct) + '</b> من أيامك';
+    var html = '<div class="card"><h2 class="cardTitle">موقعك النهاردة بين أيامك</h2>' +
+      '<div class="advBig">' + big + '</div>' +
+      '<div class="subT">محسوبة على آخر 90 يوم، منهم ' + dayCount(A.studied90) + ' فيها مذاكرة.</div>' +
+      '<div class="advTiles">' +
+        '<div class="advTile"><div class="t">+10 دقايق</div><div class="v">' + pctHtml(A.after.m10) + '</div></div>' +
+        '<div class="advTile"><div class="t">+30 دقيقة</div><div class="v">' + pctHtml(A.after.m30) + '</div></div>' +
+        '<div class="advTile"><div class="t">+60 دقيقة</div><div class="v">' + pctHtml(A.after.m60) + '</div></div>' +
+      '</div>';
+    if(A.bestDay) html += '<div class="peak">ساعة زيادة النهاردة توصلك لـ <b>' + pctHtml(A.hourToBest) + '</b> من أحسن يوم عندك.</div>';
+    return html + '</div>';
+  }
+
+  function advDistCard(A){
+    if(A.studied90 < ADV_MIN_DAYS)
+      return '<div class="card"><h2 class="cardTitle">توزيع أيامك</h2>' +
+             '<div class="empty plain" style="margin-top:0">محتاج 7 أيام فيها مذاكرة على الأقل عشان أرسم توزيعك.</div></div>';
+    var marker = A.todayMs > 0 ? advBinOf(A.todayMs) : null;
+    var html = '<div class="card"><h2 class="cardTitle">توزيع أيامك</h2>' +
+      '<div class="subT">كل يوم من آخر 90 يوم على المنحنى، حسب دقايقه.</div>' +
+      '<div class="advCurve" dir="ltr" role="img" aria-label="منحنى توزيع أيام المذاكرة في آخر 90 يوم">' + advCurveSvg(A.dist, { marker: marker }) + '</div>' +
+      '<div class="advLegend"><span>0 دقيقة</span><span>12 ساعة وأكتر</span></div>';
+    var top = A.topBin, cap;
+    if(top === 0) cap = 'أكتر أيامك أقل من 15 دقيقة: ' + dayCount(A.dist[0]) + '.';
+    else if(top === ADV_DIST_BOUNDS.length) cap = 'أكتر أيامك فوق 12 ساعة: ' + dayCount(A.dist[top]) + '.';
+    else cap = 'أكتر أيامك بين <b>' + fmtDur(ADV_DIST_BOUNDS[top - 1] * 60000) + '</b> و<b>' +
+               fmtDur(ADV_DIST_BOUNDS[top] * 60000) + '</b>: ' + dayCount(A.dist[top]) + '.';
+    return html + '<div class="peak">' + cap + '</div>' +
+      '<div class="subT">أيام فيهم مذاكرة: <b>' + A.studied90 + '</b> من 90.</div>' +
+      '<div class="subT">انتظامك من أول يوم مسجل في الفترة: <b>' + pctHtml(A.consistencyPct) +
+      '</b> (' + dayCount(A.studied90) + ' من ' + dayCount(A.activeWindowDays) + ').</div></div>';
+  }
+
+  function advWeeksCard(A){
+    var rows = '';
+    function row(k, v, sub){
+      rows += '<div class="advRow"><span class="advK">' + k + '</span><span class="advV">' + v + '</span>' +
+              (sub ? '<span class="advS">' + sub + '</span>' : '') + '</div>';
+    }
+    var left = Math.max(0, ADV_WEEK_MIN_DAYS - A.thisWeekQualDays);
+    row('الأسبوع ده', dayCount(A.thisWeekQualDays),
+      left ? 'فاضل ' + dayCount(left) + ' فيهم 5 دقايق مذاكرة على الأقل ويتحسب أسبوع مذاكرة.'
+           : 'فيهم 5 دقايق مذاكرة على الأقل، واتحسب أسبوع مذاكرة خلاص.');
+    row('أسابيع متواصلة', advWeekCount(A.curWeekRun), '');
+    if(A.bestWeekRun) row('أطول سلسلة أسابيع', advWeekCount(A.bestWeekRun), '');
+    if(A.weeksCounted){
+      row('أسابيع فيها 3 أيام مذاكرة', A.weeksQual + ' من ' + A.weeksCounted, '');
+      row('أسابيع فاضية', A.weeksEmpty + ' من ' + A.weeksCounted, '');
+    }
+    return '<div class="card"><h2 class="cardTitle">أسابيعك</h2><div class="inset">' + rows + '</div>' +
+      '<div class="sNote">الأسبوع بيبدأ السبت وينتهي الجمعة، وبيتحسب لو فيه 3 أيام فيهم 5 دقايق مذاكرة على الأقل.</div></div>';
+  }
+
+  function advRhythmCard(A){
+    if(A.studied30 < ADV_MIN_DAYS || !A.startDays)
+      return '<div class="card"><h2 class="cardTitle">إيقاع يومك</h2>' +
+             '<div class="empty plain" style="margin-top:0">محتاج 7 أيام فيها مذاكرة على الأقل في آخر 30 يوم عشان أرسم إيقاعك.</div></div>';
+    var rows = '';
+    function row(k, v, sub){
+      rows += '<div class="advRow"><span class="advK">' + k + '</span><span class="advV">' + v + '</span>' +
+              '<span class="advS">' + sub + '</span></div>';
+    }
+    if(A.bestStart)
+      row('أحسن نافذة بدء عندك', advBucketLabel(A.bestStart.b),
+        'متوسط يومك فيها ' + fmtDur(A.bestStart.avgMs) + ' على ' + dayCount(A.bestStart.days) + '.');
+    else
+      row('أحسن نافذة بدء عندك', '—', 'لسه مفيش نافذة ثابتة عندك.');
+    if(A.stableStart)
+      row('أكتر نافذة بتفضّلها', advBucketLabel(A.stableStart.b),
+        dayCount(A.stableStart.days) + ' · ' +
+        pctHtml(Math.round((A.stableStart.days / A.startDays) * 100)) + ' من أيام البدء.');
+    return '<div class="card"><h2 class="cardTitle">إيقاع يومك</h2>' +
+      '<div class="advBig">متوسط وقت البدء: <b>' + advClockLabel(A.avgStart) + '</b></div>' +
+      '<div class="subT">محسوب على أول بداية في ' + dayCount(A.startDays) + '.</div>' +
+      '<div class="advCurve" dir="ltr" role="img" aria-label="منحنى أوقات بدء المذاكرة في آخر 30 يوم">' +
+        advCurveSvg(A.startBuckets, { mean: A.meanBucket }) + '</div>' +
+      '<div class="advLegend advLegend3"><span>12 ص</span><span>12 م</span><span>12 ص</span></div>' +
+      '<div class="inset" style="margin-top:12px">' + rows + '</div></div>';
+  }
+
+  function advCalendarCard(A){
+    var html = '<div class="card"><div class="cardTitle" style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+      '<h2 class="cardTitleText">تقويم ' + MONTHS[A.calM] + (A.calY === A.nowY ? '' : ' ' + A.calY) + '</h2>' +
+      '<span class="subT" style="margin:0">إجمالي الشهر <b>' + fmtDur(A.monthMs) + '</b></span></div>' +
+      '<div class="advGrid">';
+    var i, focusKey = null;
+    for(i = 0; i < A.cells.length; i++){
+      if(A.cells[i].today && A.cells[i].inMonth) focusKey = A.cells[i].key;
+      else if(!focusKey && A.cells[i].inMonth) focusKey = A.cells[i].key;
+    }
+    for(i = 0; i < 7; i++) html += '<div class="advDow">' + ADV_WEEK_SHORT[i] + '</div>';
+    for(i = 0; i < A.cells.length; i++){
+      var c = A.cells[i];
+      var cls = 'advCell' + (c.inMonth ? '' : ' out') + (c.future ? ' future' : '') +
+                (c.today ? ' today' : '') + (c.level ? ' l' + c.level : ' off');
+      var style = c.level ? ' style="background:' + ADV_HEAT[c.level - 1] + '"' : '';
+      html += '<div class="' + cls + '" data-advday="' + esc(c.key) + '" data-advms="' + c.ms + '"' +
+        ' role="button" tabindex="' + (c.key === focusKey ? '0' : '-1') + '" aria-label="' +
+        esc(fmtDayLong(parseDay(c.key)) + ' — ' + (c.ms > 0 ? fmtDur(c.ms) : 'مفيش مذاكرة')) + '"' + style + '>' +
+        (c.inMonth ? c.day : '') + '</div>';
+    }
+    html += '</div><div class="advHeatLegend"><span>أقل</span>';
+    for(i = 0; i < ADV_HEAT.length; i++) html += '<i style="background:' + ADV_HEAT[i] + '"></i>';
+    html += '<span>أكثر</span></div>';
+    html += '<div class="read" id="advCalRead" aria-live="polite">دوس على أي يوم تشوف وقته.</div>';
+    html += A.monthBest
+      ? '<div class="peak">أحسن يوم في الشهر: <b>' + fmtDayLong(parseDay(A.monthBest.key)) + '</b> — <b>' + fmtDur(A.monthBest.ms) + '</b>.</div>'
+      : '<div class="peak">مفيش مذاكرة في الشهر ده.</div>';
+    return html + '</div>';
+  }
+
+  function advMonthCard(A){
+    var M = A.cmpM, prevMs = M.prev ? M.prev.study.ms : 0;
+    var html = '<div class="card"><h2 class="cardTitle">الشهر ده مقابل اللي فات</h2>' +
+      '<div class="advBig">الشهر ده <b>' + fmtDur(M.cur.study.ms) + '</b> · نفس الفترة من الشهر اللي فات <b>' +
+      fmtDur(prevMs) + '</b></div><div style="margin-top:8px">' + trendPill(M.cur.study.ms, M.prev ? prevMs : null) + '</div>';
+    if(A.bestMonth){
+      html += '<div class="subT" style="margin-top:12px">وصلت <b>' + pctHtml(A.pctOfBestMonth) +
+        '</b> من أحسن شهر عندك (' + fmtDur(A.bestMonth.ms) + ' في ' + MONTHS[A.bestMonth.m] + ' ' + A.bestMonth.y + ').</div>' +
+        '<div class="advProg"><i style="width:' + A.pctOfBestMonth + '%"></i></div>';
+      var leftMs = A.bestMonth.ms - M.cur.study.ms;
+      if(leftMs > 0)
+        html += '<div class="subT">فاضل <b>' + fmtDur(leftMs) + '</b> وتوصل لأحسن شهر عندك.</div>';
+    }
+    html += '<div class="advRow" style="margin-top:12px"><span class="advK">آخر 30 يوم</span>' +
+      '<span class="advV">' + fmtDur(A.last30) + '</span>' +
+      '<span class="advS">الـ30 يوم اللي قبلهم ' + fmtDur(A.prev30) + '</span></div>';
+    return html + '</div>';
+  }
+
+  function advWeekdayCard(A){
+    if(A.studied90 < ADV_MIN_DAYS)
+      return '<div class="card"><h2 class="cardTitle">أيام الأسبوع</h2>' +
+             '<div class="empty plain" style="margin-top:0">محتاج 7 أيام فيها مذاكرة على الأقل عشان أقارن أيام الأسبوع.</div></div>';
+    var max = 1, i, best = null, worst = null, order = ADV_WEEK_ORDER;
+    for(i = 0; i < 7; i++) if(A.wdAvg[i] > max) max = A.wdAvg[i];
+    for(i = 0; i < order.length; i++){
+      var d = order[i];
+      if(best === null || A.wdAvg[d] > A.wdAvg[best]) best = d;
+      if(worst === null || A.wdAvg[d] < A.wdAvg[worst]) worst = d;
+    }
+    var html = '<div class="card"><h2 class="cardTitle">أيام الأسبوع</h2>' +
+      '<div class="subT">متوسط يومك في كل يوم من أيام الأسبوع، آخر 90 يوم.</div><div class="advBars">';
+    for(i = 0; i < order.length; i++){
+      var dd = order[i], w = A.wdAvg[dd] > 0 ? Math.max(2, Math.round((A.wdAvg[dd] / max) * 100)) : 0;
+      html += '<div class="advBar"><span class="nm">' + DAYS[dd] + '</span>' +
+        '<span class="track"><i style="width:' + w + '%"></i></span>' +
+        '<span class="val">' + fmtDur(A.wdAvg[dd]) + '</span></div>';
+    }
+    html += '</div><div class="peak">أقوى يوم عندك: <b>' + DAYS[best] + '</b> · أضعف يوم عندك: <b>' + DAYS[worst] + '</b>.</div>';
+    return html + '</div>';
+  }
+
+  function advSubjectCard(A, st, cmp){
+    var ids = [], i, sid;
+    for(sid in A.subjAll) if(A.subjAll[sid] > 0) ids.push(sid);
+    if(!ids.length) return '';
+    ids.sort(function(a, b){
+      var d = A.subjAll[b] - A.subjAll[a];
+      if(d) return d;
+      return String(subjectName(st, a)).localeCompare(String(subjectName(st, b)));
+    });
+    ids = ids.slice(0, 5);
+    var total = cmp.cur.study.ms || 0, rows = '';
+    for(i = 0; i < ids.length; i++){
+      sid = ids[i];
+      var share = total > 0 ? Math.round(((cmp.cur.study.bySubj[sid] || 0) / total) * 100) : 0;
+      var bd = A.subjBest[sid];
+      rows += '<div class="advRow"><span class="advK">' + (sid === '__none' ? 'مادة قديمة' : raw(esc(subjectName(st, sid)))) +
+        '</span><span class="advV">' + fmtDur(A.subjAll[sid]) + '</span><span class="advS">' +
+        (bd ? 'أحسن يوم: ' + fmtDayShort(parseDay(bd.key)) + ' (' + fmtDur(bd.ms) + ')' : '') +
+        ' · نصيبه في الفترة: ' + pctHtml(share) + '</span></div>';
+    }
+    return '<div class="card"><h2 class="cardTitle">المواد مقابل أفضل نسخة</h2><div class="inset">' + rows + '</div>' +
+      '<div class="sNote">الترتيب بأكبر وقت في تاريخك، مش في الفترة.</div></div>';
+  }
+
+  function advRestCard(A, cmp){
+    var total = cmp.cur.study.ms + cmp.cur.brk.ms;
+    if(A.brk90 === 0 && cmp.cur.brk.ms === 0)
+      return '<div class="card"><h2 class="cardTitle">الراحة مقابل عادتك</h2>' +
+             '<div class="empty plain" style="margin-top:0">مفيش راحات مسجلة لحد دلوقتي.</div></div>';
+    var restPct = total > 0 ? Math.round((cmp.cur.brk.ms / total) * 100) : 0;
+    var perHour = restPerHourMs(cmp.cur);
+    var habitPerHour = A.study90 > 0 ? Math.round(A.brk90 / (A.study90 / HOUR)) : 0;
+    var html = '<div class="card"><h2 class="cardTitle">الراحة مقابل عادتك</h2>' +
+      '<div class="advBig">نسبة الراحة في الفترة: <b>' + pctHtml(restPct) + '</b></div><div class="inset" style="margin-top:12px">' +
+      '<div class="advRow"><span class="advK">عادتك في آخر 90 يوم</span><span class="advV">' + pctHtml(A.habitRestPct) + '</span></div>' +
+      '<div class="advRow"><span class="advK">راحة لكل ساعة مذاكرة</span><span class="advV">' + fmtDur(perHour) +
+      '</span><span class="advS">عادتك ' + fmtDur(habitPerHour) + '</span></div></div>';
+    html += A.leanest
+      ? '<div class="peak">أقل شهر راحة: <b>' + MONTHS[A.leanest.m] + ' ' + A.leanest.y + '</b> — ' + fmtDur(A.leanest.perHour) + ' لكل ساعة مذاكرة.</div>'
+      : '<div class="peak">لسه محتاج شهر فيه 5 أيام مذاكرة على الأقل.</div>';
+    return html + '</div>';
+  }
+
+  function advEntryHtml(){
+    return '<div class="card advEntry" id="advOpen" role="button" tabindex="0">' +
+      '<div class="advEntryHead"><h2 class="advEntryT">مقارنة مع نفسك</h2>' +
+        '<span class="advEntryPill">افتح</span></div>' +
+      '<p class="advEntrySub">أحسن يوم وأحسن أسبوع وأحسن شهر، وموقعك النهاردة بين أيامك.</p>' +
+    '</div>';
+  }
+
+  function advScreenHtml(st, now, cmp){
+    var A = advStats(st, now);
+    var html = '<div class="wrap" id="advScreen"><header class="nav">' +
+      '<button class="navBack" type="button" id="advBack">' + SVG.back + '<span>رجوع</span></button>' +
+      '<h1 class="navTitle">مقارنة مع نفسك</h1>' + hdrTools() +
+      '</header><div class="body">' +
+      '<p class="advSub">كل رقم هنا بيتقارن بأحسن نسخة منك انت. مفيش حد تاني في الصورة.</p>';
+    // 4.2.2.1 no history at all: one card, no numbers, and the way out still there
+    if(!A.hasData){
+      html += '<div class="card"><h2 class="cardTitle">أفضل نسخة منك</h2>' +
+              '<div class="empty plain" style="margin-top:0">لسه مفيش بيانات. أول جلسة تسجلها هي أول يوم في تاريخك.</div></div>' +
+              '<button class="bigBtn" type="button" id="advBack2">رجوع للإحصائيات</button>';
+      return html + '</div></div>';
+    }
+    html += advBestCard(A);
+    html += advTodayCard(A);
+    html += advDistCard(A);
+    html += advWeeksCard(A);
+    html += advRhythmCard(A);
+    html += advCalendarCard(A);
+    html += advMonthCard(A, cmp);
+    html += advWeekdayCard(A);
+    html += advSubjectCard(A, st, cmp);
+    html += advRestCard(A, cmp);
+    html += '<button class="bigBtn" type="button" id="advBack2">رجوع للإحصائيات</button>';
+    return html + '</div></div>';
+  }
+
+  function advScrollGet(){
+    return window.scrollY || (document.scrollingElement ? document.scrollingElement.scrollTop : 0) || 0;
+  }
+  function advScrollSet(y){
+    try{ window.scrollTo(0, y || 0); }catch(e){}
+  }
+  // Paints the new screen. Called from the view branch in renderStats() (a
+  // repaint: the 30-second tick, a remote refresh, a day change) and from
+  // advEnter() (the first paint).
+  function advPaint(now, cmp){
+    now = now || Date.now();
+    if(!cmp) cmp = periodCompare(state, statsKind, periodOffset, now, false);
+    var keepY = advScrollGet();
+    var fkDay = (document.activeElement && document.activeElement.getAttribute)
+      ? document.activeElement.getAttribute('data-advday') : null;
+    var oldRead = document.getElementById('advCalRead');
+    var selDay = oldRead ? oldRead.getAttribute('data-advsel') : null;
+    app.innerHTML = L(advScreenHtml(state, now, cmp));
+    staggerIn(app);
+    advBind(app, now);
+    if(selDay){
+      var selCell = app.querySelector('[data-advday="' + selDay + '"]');
+      var readEl = document.getElementById('advCalRead');
+      if(selCell && readEl){
+        var selMs = parseInt(selCell.getAttribute('data-advms'), 10) || 0;
+        setAr(readEl, selMs > 0 ? fmtDayLong(parseDay(selDay)) + ' — ' + fmtDur(selMs)
+          : fmtDayLong(parseDay(selDay)) + ' — مفيش مذاكرة');
+        readEl.setAttribute('data-advsel', selDay);
+        readEl.classList.add('on');
+      }
+    }
+    advScrollSet(keepY);
+    if(fkDay){
+      var fe = app.querySelector('[data-advday="' + fkDay + '"]');
+      if(fe && fe.focus){ try{ fe.focus({ preventScroll: true }); }catch(e){} }
+    }
+    paintedSig = screenSig(now);
+  }
+  function advEnter(){
+    if(advView) return;
+    advReturnY = advScrollGet();
+    advView = true;
+    haptic(8);
+    advPaint(Date.now());
+    advScrollSet(0);                      // the new screen opens at its top
+    var b = document.getElementById('advBack');
+    if(b && b.focus){ try{ b.focus({ preventScroll: true }); }catch(e){} }
+  }
+  function advLeave(){
+    if(!advView) return;
+    advView = false;
+    haptic(8);
+    renderStats();
+    advScrollSet(advReturnY);             // the statistics screen comes back where it was
+    var o = document.getElementById('advOpen');
+    if(o && o.focus){ try{ o.focus({ preventScroll: true }); }catch(e){} }
+  }
+
+  function advBind(root, now){
+    var open = document.getElementById('advOpen');
+    if(open){
+      open.addEventListener('click', function(){ advEnter(); });
+      open.addEventListener('keydown', function(e){
+        if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){ e.preventDefault(); open.click(); }
+      });
+    }
+    var backs = [document.getElementById('advBack'), document.getElementById('advBack2')];
+    for(var b = 0; b < backs.length; b++){
+      if(!backs[b]) continue;
+      (function(el){ el.addEventListener('click', function(){ advLeave(); }); })(backs[b]);
+    }
+    var cells = root.querySelectorAll('[data-advday]');
+    for(var i = 0; i < cells.length; i++){
+      (function(el){
+        el.addEventListener('click', function(){
+          if(el.classList.contains('empty')) return;
+          haptic(8);
+          var key = el.getAttribute('data-advday'), ms = parseInt(el.getAttribute('data-advms'), 10) || 0;
+          var rd = document.getElementById('advCalRead');
+          if(!rd) return;
+          setAr(rd, ms > 0 ? fmtDayLong(parseDay(key)) + ' — ' + fmtDur(ms) : fmtDayLong(parseDay(key)) + ' — مفيش مذاكرة');
+          rd.setAttribute('data-advsel', key);
+          rd.classList.add('on');
+          for(var z = 0; z < cells.length; z++) cells[z].setAttribute('tabindex', cells[z] === el ? '0' : '-1');
+        });
+        el.addEventListener('keydown', function(e){
+          if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){ e.preventDefault(); el.click(); return; }
+          var step = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1
+            : e.key === 'ArrowDown' ? 7 : e.key === 'ArrowUp' ? -7 : 0;
+          if(!step) return;
+          e.preventDefault();
+          var idx = Array.prototype.indexOf.call(cells, el);
+          var next = cells[idx + step];
+          if(!next) return;
+          for(var z = 0; z < cells.length; z++) cells[z].setAttribute('tabindex', cells[z] === next ? '0' : '-1');
+          next.focus();
+        });
+      })(cells[i]);
+    }
+  }
+
   function renderStats(){
     syncWakeLock();   // ST-12
     var fkStats = captureFocus();
@@ -6361,6 +7129,7 @@
     var cmp = periodCompare(state, statsKind, periodOffset, now, false);
     var r = cmp.r;
     statsRange = r;
+    if(advView){ advPaint(now, cmp); return; }
     var cur = cmp.cur, prev = cmp.prev, prevFull = cmp.prevFull;
     var stk = streaks(state, now);
     var tabName = { day: 'النهاردة', week: 'الأسبوع', month: 'الشهر', all: 'الكل' };
@@ -6400,6 +7169,7 @@
           '<button type="button" id="stNext"' + (periodOffset >= 0 ? ' disabled aria-disabled="true"' : '') + '>الفترة التالية ›</button>' +
         '</div>') +
 
+      advEntryHtml() +
       /* hero infographic: total + trend pill + focus/break stacked bar */
       '<div class="card heroCard">' +
         '<h2 class="cardTitle">إجمالي المذاكرة · <b>' + r.label + '</b></h2>' +
@@ -6789,6 +7559,7 @@
         }
       });
     }
+    advBind(app, now);
   }
 
   /* ---------- sessions screen ---------- */
@@ -8132,7 +8903,7 @@
     }catch(e){}
   }
   function paintScreenById(id){
-    if(id === 'screen:stats'){ screen = 'stats'; renderStats(); }
+    if(id === 'screen:stats'){ screen = 'stats'; advView = false; renderStats(); }
     else if(id === 'screen:sessions'){ screen = 'sessions'; renderSessions(); }
     else if(id === 'screen:subjects'){ screen = 'subjects'; renderSubjects(); }
     else render();
@@ -15778,6 +16549,7 @@
     return hit;
   }
   function runDiagnosticsInner(){
+    advView = false;
     var out = [], chain = Promise.resolve();
     var savedRev = rev;
     accCacheClear();
