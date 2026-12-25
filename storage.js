@@ -106,8 +106,14 @@
           // MZK-02: a failed open is not cached for the life of the page.
           // Clearing the promise lets the next caller retry the open; the
           // success path above treats that retry as a late open and merges.
-          // onblocked is deliberately not cleared: that request may still
-          // succeed, and the late-open path already recovers it.
+          // onblocked is deliberately not cleared (re-verified round 2 with
+          // a fake-IndexedDB harness): a blocked request is still pending
+          // and succeeds by itself when the other connection lets go, and
+          // the late-open path above recovers it with one lateReopen.
+          // Clearing the cache here would start a second parallel open
+          // that cannot succeed while the blocker holds either, and when
+          // both later succeed there are two handles and lateReopen runs
+          // twice. Blocked is not failed; only onerror retries.
           if(myGen === S.gen){ S.dbState = 'blocked'; if(!S.db) S.dbPromise = null; }
           done(null);
         };
@@ -840,7 +846,7 @@
           // MZK-07: an abandoned swap must not leave its scratch database
           // (a second copy of the data) behind. Fire and forget: the
           // generation bump in abort() already supersedes anything late.
-          try{ window.indexedDB.deleteDatabase(name); }catch(e){}
+          try{ window.indexedDB.deleteDatabase(name); }catch(e){ /* scratch cleanup is best-effort; abort already restored the real database */ }
         }
         function abort(){
           if(finished) return;
@@ -853,6 +859,11 @@
         var timer = setTimeout(abort, 5000);
         var del;
         try{ del = window.indexedDB.deleteDatabase(name); }catch(e){ clearTimeout(timer); abort(); return; }
+        // Round 2: dbState is deliberately not set to 'blocked' here. No
+        // UI reads it during a swap, and persistTarget() would divert any
+        // write in the wait to the localStorage fallback mirror — fixture
+        // state must never land there. restoreSaved() puts the saved
+        // state back on abort; the 5s timer is the way out.
         del.onblocked = function(){ /* wait: never open over a blocked delete; the 5s timer above aborts the swap if it stays blocked */ };
         del.onerror = function(){ clearTimeout(timer); abort(); };
         del.onsuccess = function(){

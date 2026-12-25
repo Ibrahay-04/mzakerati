@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.39';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.40';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -14059,8 +14059,11 @@
             return STORAGE.dbGet('snapshots', strId).then(function(byString){
               return restoreSnapshot(strId).then(function(restored){
                 return deleteSnapshot(strId).then(function(deleted){
+                  // MZK-01 round 2: a failed read ({__error:true}) is not
+                  // "nothing found" — name it, and the check fails on it.
                   add('snapshot-id-type', byString === null && restored === true && deleted === true,
-                    'snapshot ' + id + ': read by its attribute string = ' + (byString === null ? 'nothing' : 'found') +
+                    'snapshot ' + id + ': read by its attribute string = ' +
+                    (byString === null ? 'nothing' : (byString && byString.__error ? 'read failed' : 'found')) +
                     ', restore by it = ' + restored + ', delete by it = ' + deleted);
                 });
               });
@@ -14350,7 +14353,13 @@
       return scratch(function(){
         var st = STORAGE.emptyState(); st.subjects = oneSubj();
         store = st; mem = st; hydrated = true;
-        function ep(){ return STORAGE.dbGet('meta', 'epoch').then(function(r){ return (r && typeof r.n === 'number') ? r.n : 0; }); }
+        // MZK-01 round 2: a failed read is not epoch 0. -1 can never be a
+        // real epoch, so the monotonic check below fails honestly on it;
+        // a genuinely missing record (null) still reads as 0.
+        function ep(){ return STORAGE.dbGet('meta', 'epoch').then(function(r){
+          if(r && r.__error) return -1;
+          return (r && typeof r.n === 'number') ? r.n : 0;
+        }); }
         var seen = [];
         function bump(){ replaceEpoch = 0; loadedEpoch = 0; replaceNextWrite = { state: st }; return writeAll(st).then(ep).then(function(v){ seen.push(v); }); }
         return bump().then(bump).then(bump).then(function(){
@@ -15270,6 +15279,10 @@
         return writeAll(disk).then(function(){
           return STORAGE.dbGet('meta', 'epoch');
         }).then(function(ep){
+          // MZK-01 round 2: if the epoch read failed, this check cannot
+          // build its fixture honestly — fail it instead of stamping the
+          // payload with a made-up epoch 0.
+          if(ep && ep.__error){ add('b1-fallback-reconcile', false, 'epoch read failed; fixture not built'); return; }
           var fb = JSON.parse(JSON.stringify(disk));
           fb.sessions.push({ id: 'rF', sid: 's1', s: t0 + 43200000, e: t0 + 46800000, upd: 2 });
           fb._epoch = (ep && ep.n) || 0; fb._tomb = { v: 1, ids: {} };
