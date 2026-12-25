@@ -8,7 +8,7 @@ the `deps` object below, and everything the app needs back is on the object
 this factory returns.
 
    The seam: window.MZK_ASSIST_FACTORY(deps) -> { answer, knowledge, html,
-plain, corpus, fx, methods, period, markNames }. index.html calls it once,
+plain, corpus, fx, methods, period, markNames }. app.js calls it once,
 right where the block used to sit, and keeps the result in a local. If this
 file is missing the app still boots and still tracks; only the assistant is
 gone, and the `assistant-module` diagnostics check says so.
@@ -4804,7 +4804,7 @@ window.MZK_ASSIST_FACTORY = function(deps){
     // that must be bumped together. The app checks this one against its own
     // APP_VERSION at boot and a check reads sw.js, so a mismatch cannot ship
     // quietly.
-    version: 'v24.8.38',
+    version: 'v24.8.39',
     owner: BOT_OWNER,
     routeKey: botRouteKey,
     // LE-11: the mirrored exam plan, exposed so a diagnostic can lock it

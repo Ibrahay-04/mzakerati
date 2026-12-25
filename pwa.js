@@ -101,6 +101,6 @@
           if(nw.state === 'installed' && navigator.serviceWorker.controller) showUpd();
         });
       });
-    }).catch(function(){});
+    }).catch(function(e){ if(window.console && console.warn) console.warn('service worker registration failed', e && e.name); });
   });
 })();

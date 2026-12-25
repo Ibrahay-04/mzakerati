@@ -156,9 +156,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.38** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.39** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which proves purity by hashing the real stores' content before and after (snapshot bodies are compared by key plus their metadata rows, not re-read whole); the same run puts the assistant through its 279-case corpus. Checks that cannot assert on the current device report **skip**, never a vacuous pass.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,053 bytes on disk), `styles.css` (1,702 lines, 107,174 bytes), `app.js` (18,625 lines, 1,018,626 bytes), `assistant.js` (4,821 lines, 369,207 bytes), `storage.js` (876 lines, 47,269 bytes), `ui.js` (390 lines, 21,958 bytes), `pwa.js` (106 lines, 4,374 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,127 bytes on disk), `styles.css` (1,702 lines, 107,174 bytes), `app.js` (18,626 lines, 1,018,684 bytes), `assistant.js` (4,821 lines, 369,203 bytes), `storage.js` (904 lines, 48,975 bytes), `ui.js` (392 lines, 22,205 bytes), `pwa.js` (106 lines, 4,476 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -182,7 +182,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.38. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.39. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -333,7 +333,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.38**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.39**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.39: storage open failures recover; audit cleanup (MZK-01/02/04-09/13/14)
+
+- Cache `mzakerati-v24.8.39`: an external audit of v24.8.38 (17 items) was verified item by item; the confirmed important-and-safe subset ships here and the rest (mass renames, commenting 161 empty catches, removing unused declarations, deleting the English paths, regex-escape churn, adding build/test tooling, splitting `app.js`) was deliberately left alone. `dbGet` now reports an unavailable database as `{__error:true}` instead of `null`, so a failed read can never be read as "no record" (every caller already checked `__error`); a failed database open is no longer cached for the life of the page — the next caller retries, and a retry that succeeds merges like a late open instead of silently becoming the write handle, while a blocked open that later succeeds keeps its existing recovery. An abandoned diagnostics scratch-database swap deletes its scratch copy. Small safe items: a dead duplicate declaration and a duplicate diagnostics hook key removed, the intentional XML control-character strip documented, assistant/service-worker failures now `console.warn` the error name only (no user data), the diagnostics-only `MZK_BOT` global documented, and social-preview images use the absolute live URL. Corpus unchanged at 279. DB v4, schema/canon 5 unchanged; old backups still import.
 
 ### v24.8.38: self-comparison statistics (no social layer)
 
