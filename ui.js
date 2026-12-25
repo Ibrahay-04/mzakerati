@@ -331,7 +331,7 @@
       sayText(q, 'me');
       var st = deps.load(), now = Date.now(), r = null;
       var askCtx = { period: ctx.period, subject: ctx.subject, intent: ctx.intent, turns: ctx.turns, forceSid: forceSid || null };
-      try{ r = botAnswer(q, st, now, askCtx); }catch(e){ r = null; }
+      try{ r = botAnswer(q, st, now, askCtx); }catch(e){ r = null; if(window.console && console.warn) console.warn('assistant answer failed', e && e.name); }
       if(!r){
         // the typed text stays in the box when nothing rendered
         sayLang('حصلت مشكلة صغيرة، جرّب صيغة تانية.', 'Something went wrong, try another phrasing.');
@@ -381,7 +381,9 @@
     var sendBtn = document.getElementById('botSend');
     if(sendBtn) sendBtn.addEventListener('click', function(){ ask(inp.value); });
     inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); ask(inp.value); } });
-    // exposed for the diagnostics corpus, and only there
+    // Exposed for the diagnostics corpus, and only there: app.js reads
+    // answer/html/plain/knowledge/coverage from this object in its checks.
+    // Nothing here is a secret, but it is not a public API either.
     window.MZK_BOT = { ask: ask, answer: botAnswer, html: botHtml, plain: botPlain, knowledge: botKnowledge, coverage: coverage };
     return true;
     }

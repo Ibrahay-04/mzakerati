@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.38';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.39';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -418,7 +418,9 @@
   function raw(html){ return '<span data-raw>' + html + '</span>'; }
   // C05: a control character or a lone surrogate is not text. It used to reach
   // the SVG/PNG builder and break it outright; it is removed before anything
-  // renders or escapes the string. Not an XSS rule — a validity one.
+  // renders or escapes the string. Not an XSS rule — a validity one. The
+  // control-character range in the first regex is intentional: it strips
+  // exactly the characters XML 1.0 forbids.
   function xmlSafe(str){
     return String(str === null || str === undefined ? '' : str)
       .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
@@ -13937,7 +13939,6 @@
     // V18-26: exporting does not record a backup until the user says it landed.
     step(function(){
       var ls0 = lsSnapshot();
-      var before = null;
       var before = settingsGet('lastExport');   // ls-ok: read through the adapter
       screen = 'home'; refreshScreen();
       var btn = document.getElementById('btnExport');
@@ -18614,7 +18615,7 @@
       botRouteKey: BOT ? BOT.routeKey : function(){ return null; },
       canonicalState: canonicalState, canonicalStateV5: canonicalStateV5,
       canonicalStateV5Chunked: canonicalStateV5Chunked, canonicalLegacyChunked: canonicalLegacyChunked,
-      canonicalStateV3: canonicalStateV3, canonicalStateV111: canonicalStateV111,
+      canonicalStateV3: canonicalStateV3,
       cloneStateChunked: cloneStateChunked,
       sha256Hex: sha256Hex, verifyImport: verifyImport,
       csvCell: csvCell, clockDrift: clockDrift, guardClock: guardClock,

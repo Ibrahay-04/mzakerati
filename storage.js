@@ -19,14 +19,20 @@
     function idbOpen(){
       if(S.dbPromise) return S.dbPromise;
       var myGen = S.gen;
+      // MZK-02: an open that follows a failed or blocked one is a recovery,
+      // not a first open: the app already painted from the mirror, so a
+      // success here must merge like a late open instead of silently
+      // becoming the handle writes go to.
+      var retryAfterFailure = (S.dbState === 'blocked' || S.dbState === 'late');
       S.dbState = 'pending';
-      S.dbPromise = new Promise(function(res){
+      var syncFail = false;
+      var promise = new Promise(function(res){
         var IDB = window.indexedDB;
-        if(!IDB){ S.dbState = 'blocked'; res(null); return; }
+        if(!IDB){ S.dbState = 'blocked'; syncFail = true; res(null); return; }
         var settled = false;
         function done(v){ if(!settled){ settled = true; res(v); } }
         var req;
-        try{ req = IDB.open(deps.DB_NAME, deps.DB_VERSION); }catch(e){ S.dbState = 'blocked'; done(null); return; }
+        try{ req = IDB.open(deps.DB_NAME, deps.DB_VERSION); }catch(e){ S.dbState = 'blocked'; syncFail = true; done(null); return; }
         req.onupgradeneeded = function(){
           var d = req.result;
           try{
@@ -79,7 +85,7 @@
           // (the other tab closed). The old code cached that null for the life
           // of the page, so every read and every write after it failed until a
           // reload. A blocked open that later succeeds is a late open.
-          if((S.dbState === 'late' || S.dbState === 'blocked') && !S.swapped){
+          if((S.dbState === 'late' || S.dbState === 'blocked' || retryAfterFailure) && !S.swapped){
             // D-06: the timeout answered `null` while this request was still
             // running, and that resolved promise used to outlive the real open:
             // every later idbOpen() handed the app null, so the read meant to
@@ -96,7 +102,15 @@
           }
           done(S.db);
         };
-        req.onerror = function(){ if(myGen === S.gen) S.dbState = 'blocked'; done(null); };
+        req.onerror = function(){
+          // MZK-02: a failed open is not cached for the life of the page.
+          // Clearing the promise lets the next caller retry the open; the
+          // success path above treats that retry as a late open and merges.
+          // onblocked is deliberately not cleared: that request may still
+          // succeed, and the late-open path already recovers it.
+          if(myGen === S.gen){ S.dbState = 'blocked'; if(!S.db) S.dbPromise = null; }
+          done(null);
+        };
         req.onblocked = function(){ if(myGen === S.gen) S.dbState = 'blocked'; done(null); };
         // A wedged database must never hold the app hostage — but a late answer
         // must not be allowed to overwrite the record it was meant to read.
@@ -106,11 +120,17 @@
           done(S.db || null);
         }, 2500);
       });
-      return S.dbPromise;
+      // A synchronous failure (no IndexedDB, open threw) settled before the
+      // assignment below could run; do not cache it either (MZK-02).
+      S.dbPromise = syncFail ? null : promise;
+      return promise;
     }
     function dbGet(storeName, key){
       return idbOpen().then(function(d){
-        if(!d) return null;
+        // MZK-01: no database is a failed read, not a missing key (the same
+        // rule dbAll already followed). Callers check __error before they
+        // treat a value as "no record".
+        if(!d) return { __error: true };
         return new Promise(function(res){
           try{
             var r = d.transaction(storeName, 'readonly').objectStore(storeName).get(key);
@@ -816,9 +836,16 @@
       return new Promise(function(res){
         var finished = false, opened = false;
         function settle(v){ if(finished) return; finished = true; res(v); }
+        function deleteScratch(){
+          // MZK-07: an abandoned swap must not leave its scratch database
+          // (a second copy of the data) behind. Fire and forget: the
+          // generation bump in abort() already supersedes anything late.
+          try{ window.indexedDB.deleteDatabase(name); }catch(e){}
+        }
         function abort(){
           if(finished) return;
           S.gen++;               // supersede anything still in flight
+          if(opened) deleteScratch();
           restoreSaved();
           S.swapActive = false;
           settle(null);
@@ -826,7 +853,7 @@
         var timer = setTimeout(abort, 5000);
         var del;
         try{ del = window.indexedDB.deleteDatabase(name); }catch(e){ clearTimeout(timer); abort(); return; }
-        del.onblocked = function(){ /* wait: never open over a blocked delete */ };
+        del.onblocked = function(){ /* wait: never open over a blocked delete; the 5s timer above aborts the swap if it stays blocked */ };
         del.onerror = function(){ clearTimeout(timer); abort(); };
         del.onsuccess = function(){
           if(finished || gen !== S.gen) return;
@@ -838,6 +865,7 @@
             clearTimeout(timer);
             if(finished || gen !== S.gen){
               try{ if(d) d.close(); }catch(e){}
+              deleteScratch();
               return;
             }
             if(!d){ abort(); return; }
