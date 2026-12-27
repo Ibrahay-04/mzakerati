@@ -156,9 +156,9 @@ These are properties of the design, not settings: there is nothing to switch on,
 
 ## Where it stands now
 
-- **This build is v24.8.40** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
+- **This build is v24.8.41** (`APP_VERSION`, the service-worker cache name and the assistant's version all say so). GitHub Pages serves `main`; a build reaches it when its pull request merges.
 - **Self-checks run in a scratch database** via `APP.runDiagnostics()`, which proves purity by hashing the real stores' content before and after (snapshot bodies are compared by key plus their metadata rows, not re-read whole); the same run puts the assistant through its 279-case corpus. Checks that cannot assert on the current device report **skip**, never a vacuous pass.
-- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,127 bytes on disk), `styles.css` (1,702 lines, 107,174 bytes), `app.js` (18,639 lines, 1,019,488 bytes), `assistant.js` (4,821 lines, 369,203 bytes), `storage.js` (915 lines, 49,854 bytes), `ui.js` (392 lines, 22,205 bytes), `pwa.js` (106 lines, 4,476 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
+- **A shell, a stylesheet, six scripts and a service worker**: `index.html` (227 lines, 20,127 bytes on disk), `styles.css` (1,702 lines, 107,174 bytes), `app.js` (18,646 lines, 1,020,112 bytes), `assistant.js` (4,821 lines, 369,203 bytes), `storage.js` (915 lines, 49,854 bytes), `ui.js` (392 lines, 22,205 bytes), `pwa.js` (106 lines, 4,476 bytes), `lang.js` (15 lines, 614 bytes), `sw.js` (199 lines, 9,185 bytes). No dependencies, no build step, no CI: the files in the repository are the files the site serves.
 - **Arabic only, right to left, ES5 JavaScript on purpose**, so it runs on the browsers these phones actually have.
 - **One student's app in daily use.** The first commit is from 15 December 2026 and v24.7 landed on 19 December 2026; every release since came from that use.
 
@@ -182,7 +182,7 @@ The whole app is a shell, a stylesheet, six scripts and a service worker. There 
 
 ### Start here
 
-Read these in this order and the rest follows. The structure below is the one that ships in v24.8.40. Line numbers are deliberately left out: they move with every release, and the names do not.
+Read these in this order and the rest follows. The structure below is the one that ships in v24.8.41. Line numbers are deliberately left out: they move with every release, and the names do not.
 
 1. **`boot()` in `app.js`**: what happens on load, in the order it happens: mirror paint, hydrate from IndexedDB, first render, ticker.
 2. **`render()`**: one function paints the current screen from the live state. If you want to know how a screen is built, start here.
@@ -333,7 +333,11 @@ Then open `http://localhost:8000`. Use a server rather than opening the file dir
 
 ## Changelog
 
-Latest release **v24.8.40**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+Latest release **v24.8.41**. The v24.8.x and v24.7 releases are open; v24.6.9 and older are folded by series. Every release has its own entry, newest first, and from v23 on the first bullet is the cache name it shipped with.
+
+### v24.8.41: locked-phone time stays in the timer
+
+- Cache `mzakerati-v24.8.41`: a bug reported from real use — locking the phone while a timer ran erased the locked stretch from the session on unlock, as if the timer had paused. The clock guard compared the wall clock against a `performance.now()` anchor on the visibility-return edge; sleep pauses `performance.now()` on real phones while `Date.now()` advances, so every lock over a minute read as a device-clock jump and the open session's start was slid forward by the locked duration. The visibility handler now re-anchors the guard across every hidden stretch without comparing drift, so locked time counts as real elapsed session time (the stored start timestamp never moves). Clock-jump protection while the page is visible is unchanged — the ticker and the timer actions still slide the start on a genuine jump. Accepted trade-off, documented in the code: a manual device-clock change made specifically while the screen is locked is indistinguishable from sleep and is no longer detected; that is preferable to erasing real study time on every lock. Verified with a headless harness simulating sleep (wall clock +30 min, monotonic paused): before the fix the session start slid +30 min and elapsed stayed at 10 min; after, the start is unchanged and elapsed includes the locked 30 min, a visible +1 h jump still slides, and sub-minute drift is still ignored. No DB/schema/canon/CSP/Arabic-copy change; old backups still import.
 
 ### v24.8.40: round-2 audit follow-up; diagnostics read failures are honest
 
