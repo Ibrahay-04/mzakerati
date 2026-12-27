@@ -93,7 +93,7 @@
     });
   }
 
-  var APP_VERSION = 'v24.8.40';      // one source of truth, shown in the data card
+  var APP_VERSION = 'v24.8.41';      // one source of truth, shown in the data card
   // F2: 4 adds lessons + lid; see STORAGE.migrateState(). F3 deliberately
   // does not bump SCHEMA: review fields are optional on the lesson, so a
   // Stage-A build normalising one drops the scheduling but keeps the lesson
@@ -4662,24 +4662,29 @@
     // unchanged, then re-anchor. Nothing on screen moves.
     // ST-11: stamp the correction. Without upd, a second tab holding the
     // pre-slide timer could win the merge and revert the correction.
-    // (Whether sleep pauses performance.now() on a given device is
-    // verify-first on real hardware; the visibility re-anchor below is
-    // what keeps ordinary sleep from reading as a jump.)
+    // Sleep pauses performance.now() on real phones (confirmed on the
+    // owner's device, v24.8.41), so this guard only ever runs while the
+    // page is visible: the visibility handler below re-anchors across
+    // every hidden stretch instead of calling in here, and locked time
+    // stays in the session where it belongs.
     if(store && store.active){ store.active.s += d; store.active.upd = STORAGE.updNow(); }
     monoRearm();
     if(store && store.active) save(store);
     return d;
   }
   if(document.addEventListener){
-    // A sleep is not a clock change: re-anchor across every visibility edge so
-    // time spent suspended is never mistaken for a jump.
-    // R1.8: re-anchoring first threw the evidence away. A clock that moved while
-    // the tab was hidden was absorbed into the new anchor, and the open session
-    // kept a duration that never happened. The drift is compared first.
+    // A sleep is not a clock change. performance.now() pauses while the
+    // phone is locked and Date.now() does not, so on the way back the two
+    // disagree by exactly the locked stretch. Comparing that drift first
+    // (the old R1.8 behaviour) read every lock as a clock jump and slid
+    // the open session's start forward, erasing the locked time from the
+    // timer — the bug reported from real use. Re-anchor across every
+    // visibility edge without comparing: locked time is real elapsed
+    // session time. The accepted trade-off is that a manual device-clock
+    // change made while the screen is locked is indistinguishable from
+    // sleep and is no longer detected; a jump while the page is visible
+    // is still caught by the ticker and the timer actions.
     document.addEventListener('visibilitychange', function(){
-      if(!document.hidden){
-        try{ guardClock(); }catch(e){}
-      }
       monoRearm();
     });
   }
@@ -4763,8 +4768,9 @@
   // its real end time is asked for first and the switch waits for that. Anything
   // else is closed as a normal record. False means the switch must wait.
   function settleActiveBeforeSwitch(now){
-    // A11: a clock jump that happened while the app was hidden is absorbed here,
-    // before the duration decides whether this is a mis-tap.
+    // A11: a clock jump is absorbed here before the duration decides
+    // whether this is a mis-tap. (A jump made while hidden is absorbed
+    // by the visibility re-anchor instead; see the clock guard.)
     guardClock();
     if(!state || !state.active) return true;
     now = Date.now();
@@ -4871,7 +4877,8 @@
     haptic([14, 45, 18]);
     captureLiveNote();
     // A11: the guard runs before stop, switch and cancel, not only from a tick
-    // on a screen that happens to be visible.
+    // on a screen that happens to be visible. It can only see jumps made
+    // while visible; the hidden stretch was re-anchored on return.
     guardClock();
     state = load();
     var a = state.active, now = Date.now();
@@ -5944,8 +5951,8 @@
       // session ran — a wake-up, a title write and a clock check every second,
       // for hours, for a screen nobody is looking at. Browsers throttle
       // background timers; they do not stop them. The first fire while hidden
-      // ends the ticker, and the visibilitychange handler starts it again on
-      // the way back, where guardClock() puts the clock right.
+      // ends the ticker, and the visibilitychange handlers re-anchor the
+      // clock guard and start it again on the way back.
       if(document.hidden){ clearInterval(tickTimer); tickTimer = null; return; }
       if(!state || !state.active){ syncTitle(); clearInterval(tickTimer); tickTimer = null; return; }
       guardClock();
